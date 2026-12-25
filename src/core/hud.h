@@ -1,0 +1,10 @@
+// How much of the game's interface is visible.
+#pragma once
+#include "sdk.h"
+#include <string>
+
+namespace hud {
+// Main thread only. "full", "killfeed" or "none"; nothing the game saves is changed.
+bool Set(const std::string &choice, std::string &error);
+void Command(const sdk::CCommand &args); // afx_hud
+} // namespace hud

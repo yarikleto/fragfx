@@ -1,0 +1,418 @@
+[
+  {
+    "name": "mirv_camio",
+    "summary": "Exports and imports camera motion in HLAE's own format",
+    "usage": [
+      {"args": "export start <file name>", "text": "Starts exporting to file <file name>"},
+      {"args": "export end", "text": "Stops exporting"},
+      {"args": "import start <file name>", "text": "Starts importing cam from file <file name>"},
+      {"args": "import end", "text": "Stops importing"}
+    ]
+  },
+  {
+    "name": "mirv_campath",
+    "summary": "Smooth camera paths through keyframes",
+    "usage": [
+      {"args": "add", "text": "Add the current time and view as a keyframe"},
+      {"args": "edit interp position default|linear|cubic", "text": "Set how the position is interpolated"},
+      {"args": "edit interp fov default|linear|cubic", "text": "Set how the field of view is interpolated"},
+      {"args": "edit interp rotation default|sLinear|sCubic", "text": "Set how the rotation is interpolated"},
+      {"args": "draw enabled 0|1", "text": "Draw the path on the screen"},
+      {"args": "draw keyAxis 0|1", "text": "Draw an axis at every keyframe"},
+      {"args": "draw keyCam 0|1", "text": "Draw a camera at every keyframe"},
+      {"args": "draw keyIndex <height>", "text": "Text height of the keyframe numbers"},
+      {"args": "edit start", "text": "Sets current demo time as new start time for the path or the selected keyframes"},
+      {"args": "edit start abs <value>", "text": "Sets a given floating point value as new start time for the path or the selected keyframes"},
+      {"args": "edit start delta(+|-)<value>", "text": "Move the path or the selected keyframes in time"},
+      {"args": "edit duration <value>", "text": "Set floating point value <value> as new duration for the path or the selected keyframes (in seconds). Please see remarks in the HLAE manual."},
+      {"args": "edit position current|(<X>|* <Y>|* <Z>|*)", "text": "Move the path or the selected keyframes, so that their middle is here. * keeps an axis as it is."},
+      {"args": "edit angles current|(<pitch Y>|* <yaw Z>|* <roll X>|*)", "text": "Give the path or the selected keyframes these angles. * keeps an axis as it is."},
+      {"args": "edit fov current|<fov>", "text": "Give the path or the selected keyframes this field of view"},
+      {"args": "edit rotate <pitch Y> <yaw Z> <roll X>", "text": "Rotate path or the selected keyframes around the middle of their bounding box by the given angles in degrees"},
+      {"args": "edit anchor #<anchor id>|(<anchor X> <anchor Y> <anchor Z> <anchor pitch Y> <anchor yaw Z> <anchor roll X>) current|(<dest X> <dest Y> <dest Z> <dest pitch Y> <dest yaw Z> <dest roll X>)", "text": "Move and turn the path, so that the anchor (a keyframe or a view) ends up at the given view"},
+      {"args": "select all", "text": "Select all points"},
+      {"args": "select none", "text": "Deselect all points"},
+      {"args": "select invert", "text": "Invert selection"},
+      {"args": "select [add] #<id begin> #<id end>", "text": "Select keyframes starting at id <id begin> and ending at id <id end>. If add is given, then selection is added to the current one."},
+      {"args": "select [add] current[(+|-)<ofs min>]|<min> #<count>", "text": "Select keyframes starting at given time and up to <count> number of keyframes. If add is given, then selection is added to the current one."},
+      {"args": "select [add] current[(+|-)<ofs min>]|<min> current[(+|-)<ofs max>]|<max>", "text": "Select keyframes between given start time and given end time. If add is given, then selection is added to the current one."},
+      {"args": "offset none|current[#<key frame nr>][(+|-)<seconds>]|<seconds>", "text": "Set an offset for the campath to be used (affects playback and various other operations)"},
+      {"args": "hold 0|1", "text": "Whether to hold the campath at start and end (1) or not (0, default)"},
+      {"args": "enabled 0|1", "text": "Set whether the camera path is active or not. Please note that at least 4 keyframes are required to activate it successfully!."},
+      {"args": "clear", "text": "Removes all or the selected keyframes"},
+      {"args": "print", "text": "Prints detailed information"},
+      {"args": "remove <id>", "text": "Removes a keyframe"},
+      {"args": "load <file name>", "text": "Loads the campath from the file (XML format)"},
+      {"args": "save <file name>", "text": "Saves the campath to the file (XML format)"}
+    ]
+  },
+  {
+    "name": "mirv_cmd",
+    "summary": "Runs console commands at chosen moments of a demo",
+    "usage": [
+      {"args": "enabled 0|1", "text": "Disable / enable command system"},
+      {"args": "addTick [commandPart1] [commandPart2] ... [commandPartN]", "text": "Adds commands at the current tick"},
+      {"args": "add [commandPart1] [commandPart2] ... [commandPartN]", "text": "Adds commands at the current time"},
+      {"args": "addAtTick <tick> [commandPart1] [commandPart2] ... [commandPartN]", "text": "Adds commands at the given tick"},
+      {"args": "addAtTime <time> [commandPart1] [commandPart2] ... [commandPartN]", "text": "Adds commands at the given time"},
+      {"args": "edit start", "text": "Set current time and tick as start time / tick"},
+      {"args": "edit startTime [fTime]", "text": "Set start time, current if argument not given"},
+      {"args": "edit startTick [fTick]", "text": "Set start tick, current if argument not given"},
+      {"args": "clear", "text": "Removes all commands"},
+      {"args": "print", "text": "Prints commands / state"},
+      {"args": "remove <index>", "text": "Removes a command by its index"},
+      {"args": "load <file name>", "text": "Loads commands from the file (XML format)"},
+      {"args": "save <file name>", "text": "Saves commands to the file (XML format)"},
+      {"args": "addCurves tick <start tick> <end tick> [\"-\" [interp=(linear|cubic)] [space=rel|abs] <curve time1> <curve value1> ... <curve time N> <curve value N>]* \"--\" <formated command1> ... <formated command M>", "text": "Adds a curve based on ticks, curveTime is in [0,1]"},
+      {"args": "addCurves time <start time> <end time> [\"-\" [interp=(linear|cubic)] [space=rel|abs] <curve time1> <curve value1> ... <curve time N> <curve value N>]* \"--\" <formated command1> ... <formated command M>", "text": "Adds a curve based on time, curveTime is in [0,1]"},
+      {"args": "edit cmd <index> start [noAuto] <value>", "text": "Set the start tick or time. The end moves along, unless noAuto is given."},
+      {"args": "edit cmd <index> end [noAuto] <value>", "text": "Set the end tick or time. The start moves along, unless noAuto is given."},
+      {"args": "edit cmd <index> epsilon 0|1", "text": "Use an open (0) or closed (1) interval end"},
+      {"args": "edit cmd <index> cmd <part 1> ... <part N>", "text": "Set the command string"},
+      {"args": "edit cmd <index> formated 0|1", "text": "Whether the command string contains curve values (1) or not (0)"},
+      {"args": "edit cmd <index> curves add <curve index>", "text": "Add a curve at this position; -1 adds it at the end"},
+      {"args": "edit cmd <index> curves edit <curve index> add [abs] <key> <value>", "text": "Insert a value. With abs, the key is in the tick or time space of the command."},
+      {"args": "edit cmd <index> curves edit <curve index> edit <value index> <value>", "text": "Change a value"},
+      {"args": "edit cmd <index> curves edit <curve index> remove <value index>", "text": "Remove a value"},
+      {"args": "edit cmd <index> curves edit <curve index> clear", "text": "Remove all values"},
+      {"args": "edit cmd <index> curves edit <curve index> print", "text": "Print the values"},
+      {"args": "edit cmd <index> curves remove <curve index>", "text": "Remove a curve"},
+      {"args": "edit cmd <index> curves interp <curve index> linear|cubic", "text": "Set the interpolation of a curve"},
+      {"args": "edit cmd <index> curves clear", "text": "Remove all curves"},
+      {"args": "edit cmd <index> curves print", "text": "Print the curves"}
+    ]
+  },
+  {
+    "name": "mirv_colors",
+    "summary": "Changes colors of glow, grenade trails, smoke and team marks",
+    "usage": [
+      {"args": "glow t|ct default|<color>", "text": "Glow color of a team: a color name, or red, green, blue and alpha from 0 to 255"},
+      {"args": "trails t|ct default|<color>", "text": "Color of the grenade trails of a team"},
+      {"args": "trails width <value>", "text": "Width of the trails (default: 1.0)"},
+      {"args": "smokes t|ct default|<color>", "text": "Smoke color of a team: a color name, or red, green and blue from 0 to 255"},
+      {"args": "teamid t|ct default|<color>", "text": "Color of the marks above the players of a team"}
+    ]
+  },
+  {
+    "name": "mirv_cvar_unhide_all",
+    "summary": "Shows hidden commands and variables",
+    "usage": [
+      {"args": "", "text": "Make hidden commands and variables visible"}
+    ]
+  },
+  {
+    "name": "mirv_cvar_unlock_sv_cheats",
+    "summary": "Unlocks cheat commands for demos",
+    "usage": [
+      {"args": "", "text": "Allow commands and variables that need sv_cheats, as far as possible on the client"}
+    ]
+  },
+  {
+    "name": "mirv_deathmsg",
+    "summary": "Filters, changes, highlights and fakes death messages",
+    "usage": [
+      {"args": "clear", "text": "Remove all death messages from the screen"},
+      {"args": "filter add <option>=<value> ...", "text": "Change or block matching death messages"},
+      {"args": "filter edit <list nr> <option>=<value> ...", "text": "Change an entry of the filter list"},
+      {"args": "filter move <list nr> <target list nr>", "text": "Move an entry"},
+      {"args": "filter remove <list nr>", "text": "Remove an entry"},
+      {"args": "filter clear", "text": "Clear the filter list"},
+      {"args": "filter print", "text": "Print the filter list"},
+      {"args": "lifetime default|<seconds>", "text": "How long death messages stay on the screen"},
+      {"args": "lifetimeMod default|<value>", "text": "Lifetime factor for death messages of the \"local\" player"},
+      {"args": "localPlayer default|<user id>|x<XUID>|k<spectator key>", "text": "Who counts as the \"local\" player, whose death messages are highlighted"},
+      {"args": "colors t|ct default|<color>", "text": "Name color of a team"},
+      {"args": "colors border default|<color>", "text": "Border color for the local player"},
+      {"args": "colors background default|<color>", "text": "Background color"},
+      {"args": "colors backgroundLocal default|<color>", "text": "Background color for the local player"},
+      {"args": "debug 0|1", "text": "Print debug information about death messages"},
+      {"args": "help id", "text": "Explain the ways to name a player"},
+      {"args": "help players", "text": "Print the players and their ids"}
+    ]
+  },
+  {
+    "name": "mirv_endofmatch",
+    "summary": "Controls what happens at the end of a match",
+    "usage": [
+      {"args": "0|1", "text": "Show the scene at the end of a match (default: 1)"},
+      {"args": "pause 0|1", "text": "Pause the demo at the end of playback (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_fix",
+    "summary": "Fixes for problems of the game",
+    "usage": [
+      {"args": "time enabled 0|1", "text": "Correct the time of the interface and the scene (default: 1)"},
+      {"args": "time mode auto|user", "text": "Take the time from the recording settings, or from the two settings below (default: auto)"},
+      {"args": "time factor <factor>", "text": "Real time multiplied by this factor"},
+      {"args": "time framerate <fps>", "text": "Time based on a frame rate"},
+      {"args": "demoClock 0|1", "text": "Correct the demo clock when pausing and when a recording starts (default: 1)"},
+      {"args": "forceClInterpRatio 0|1", "text": "Set cl_interp_ratio to 1 when it is 0, for smooth animations (default: 1)"},
+      {"args": "voiceUi 0|1", "text": "Show who is talking during demos (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_fov",
+    "summary": "Changes the field of view",
+    "usage": [
+      {"args": "handleZoom enabled 0|1", "text": "Enable (1), disable (0)"},
+      {"args": "handleZoom minUnzoomedFov current", "text": "Set current fov as threshold"},
+      {"args": "handleZoom minUnzoomedFov <f>", "text": "Set floating point value <f> as threshold"},
+      {"args": "<f>", "text": "Override fov with given floating point value <f>"},
+      {"args": "default", "text": "Revert to the game's default behaviour"}
+    ]
+  },
+  {
+    "name": "mirv_glow",
+    "summary": "Controls the glow around players, grenades and other things",
+    "usage": [
+      {"args": "projectiles smokes|grenades|flashbangs|molotovs|decoys T|CT 0|1", "text": "Glow of a team's grenades"},
+      {"args": "players set x<XUID> 0|1", "text": "Glow of one player"},
+      {"args": "players remove x<XUID>", "text": "Remove a player from the list"},
+      {"args": "players print|help", "text": "Print the list, or the players"},
+      {"args": "entities set <handle> 0|1", "text": "Glow of one entity; get the handle from mirv_listentities"},
+      {"args": "entities remove <handle>", "text": "Remove an entity from the list"},
+      {"args": "entities print", "text": "Print the list"}
+    ]
+  },
+  {
+    "name": "mirv_input",
+    "summary": "Free camera, controlled with keyboard and mouse",
+    "usage": [
+      {"args": "cfg smooth enabled 0|1", "text": "Disable / enable smoothing"},
+      {"args": "cfg smooth halfTime <half time secs>", "text": "Half time of the smoothing for position, angles and field of view"},
+      {"args": "cfg smooth halfTimeVec <half time secs>", "text": "Half time of the smoothing for the position"},
+      {"args": "cfg smooth halfTimeAng <half time secs>", "text": "Half time of the smoothing for the angles"},
+      {"args": "cfg smooth halfTimeFov <half time secs>", "text": "Half time of the smoothing for the field of view"},
+      {"args": "cfg smooth rotShortestPath 0|1", "text": "If to rotate shortest path"},
+      {"args": "cfg rotLocalSpace 0|1", "text": "Enable rotating in local space instead of global space"},
+      {"args": "cfg stepFactor <val>", "text": "Where 1 <= <val> <= 8"},
+      {"args": "cfg mouseMoveSupport 0|1", "text": "Disable / Enable mouse move support (use left / right mouse button)"},
+      {"args": "cfg offsetMode last|ownLast|game|current", "text": "Default: current, last = old method (last outputted), ownLast = as outputted by mirv_input, game = as outputted by game, current = as outputted by current overrides"},
+      {"args": "cfg msens <value>", "text": "Set mouse sensitivity"},
+      {"args": "cfg ksens <value>", "text": "Set keyboard sensitivity"},
+      {"args": "cfg kForwardSpeed <value>", "text": "Forward speed of the keyboard"},
+      {"args": "cfg kBackwardSpeed <value>", "text": "Backward speed of the keyboard"},
+      {"args": "cfg kLeftSpeed <value>", "text": "Left speed of the keyboard"},
+      {"args": "cfg kRightSpeed <value>", "text": "Right speed of the keyboard"},
+      {"args": "cfg kUpSpeed <value>", "text": "Up speed of the keyboard"},
+      {"args": "cfg kDownSpeed <value>", "text": "Down speed of the keyboard"},
+      {"args": "cfg kPitchPositiveSpeed <value>", "text": "Pitch positive speed of the keyboard"},
+      {"args": "cfg kPitchNegativeSpeed <value>", "text": "Pitch negative speed of the keyboard"},
+      {"args": "cfg kYawPositiveSpeed <value>", "text": "Yaw positive speed of the keyboard"},
+      {"args": "cfg kYawNegativeSpeed <value>", "text": "Yaw negative speed of the keyboard"},
+      {"args": "cfg kRollPositiveSpeed <value>", "text": "Roll positive speed of the keyboard"},
+      {"args": "cfg kRollNegativeSpeed <value>", "text": "Roll negative speed of the keyboard"},
+      {"args": "cfg kFovPositiveSpeed <value>", "text": "Fov positive speed of the keyboard"},
+      {"args": "cfg kFovNegativeSpeed <value>", "text": "Fov negative speed of the keyboard"},
+      {"args": "cfg mYawSpeed <value>", "text": "Yaw speed of the mouse"},
+      {"args": "cfg mPitchSpeed <value>", "text": "Pitch speed of the mouse"},
+      {"args": "cfg mFovPositiveSpeed <value>", "text": "Fov positive speed of the mouse"},
+      {"args": "cfg mFovNegativeSpeed <value>", "text": "Fov negative speed of the mouse"},
+      {"args": "cfg mForwardSpeed <value>", "text": "Forward speed of the mouse"},
+      {"args": "cfg mBackwardSpeed <value>", "text": "Backward speed of the mouse"},
+      {"args": "cfg mLeftSpeed <value>", "text": "Left speed of the mouse"},
+      {"args": "cfg mRightSpeed <value>", "text": "Right speed of the mouse"},
+      {"args": "cfg mUpSpeed <value>", "text": "Up speed of the mouse"},
+      {"args": "cfg mDownSpeed <value>", "text": "Down speed of the mouse"},
+      {"args": "position <x> <y> <z>", "text": "Set new position (only useful in camera input mode), use * where you don't want changes"},
+      {"args": "angles <y pitch> <x roll> <z yaw>", "text": "Set new angles (only useful in camera input mode), use * where you don't want changes"},
+      {"args": "fov [real] <fov>", "text": "Set new fov (only useful in camera input mode)"},
+      {"args": "camera", "text": "Enable camera input mode, see HLAE manual for keybinds etc"},
+      {"args": "end", "text": "End input mode(s)"},
+      {"args": "mem ...", "text": "Store, use, save and load camera views"}
+    ]
+  },
+  {
+    "name": "mirv_listentities",
+    "summary": "Lists the entities in the game",
+    "usage": [
+      {"args": "[isPlayer=1] [sort=distance] [limit=<number>]", "text": "List entities, optionally only players, the nearest first, or a limited number"},
+      {"args": "help", "text": "Explain the options"}
+    ]
+  },
+  {
+    "name": "mirv_loadlibrary",
+    "summary": "Loads a DLL into the game",
+    "usage": [
+      {"args": "<dll file path>", "text": "Load the DLL at this path"}
+    ]
+  },
+  {
+    "name": "mirv_noflash",
+    "summary": "Removes the flashbang effect",
+    "usage": [
+      {"args": "<amount>", "text": "How much of the flash to remove, from 0.0 to 1.0"}
+    ]
+  },
+  {
+    "name": "mirv_panorama",
+    "summary": "Changes the look of the interface",
+    "usage": [
+      {"args": "panelStyle <panel> <property>=<value> ...", "text": "Change the look of interface panels. Choose them with panelId=, panelClassName= or panelCssClass=; any Panorama CSS property works."},
+      {"args": "panelStyle <panel> reset[=<property>,...]", "text": "Undo all changes, or only the listed ones"},
+      {"args": "help styles [<property>]", "text": "List the style properties, or explain one"},
+      {"args": "help scopes", "text": "List the windows that can be searched"},
+      {"args": "help children <panel>", "text": "Print the panels inside a panel"}
+    ]
+  },
+  {
+    "name": "mirv_pov",
+    "summary": "Shows a CSTV demo from the view of one player",
+    "usage": [
+      {"args": "-1|<user id>|x<SteamID64>", "text": "Force the view of this player. Set it before loading the demo; -1 turns it off."}
+    ]
+  },
+  {
+    "name": "mirv_replace_name",
+    "summary": "Replaces player names and clan tags",
+    "usage": [
+      {"args": "byUserId add <user id> <name> [<clan tag>]", "text": "Replace a player's name and tag"},
+      {"args": "byUserId remove <user id>", "text": "Remove a replacement"},
+      {"args": "byUserId print", "text": "Print the replacements"},
+      {"args": "byXuid add x<SteamID64> <name> [<clan tag>]", "text": "Replace a player's name and tag by SteamID"},
+      {"args": "byXuid remove x<SteamID64>", "text": "Remove a replacement"},
+      {"args": "byXuid print", "text": "Print the replacements"},
+      {"args": "help players", "text": "Print the players and their ids"},
+      {"args": "debug 0|1", "text": "Print debug information"},
+      {"args": "oldDebug 0|1", "text": "Print debug information in the older form"}
+    ]
+  },
+  {
+    "name": "mirv_reshade",
+    "summary": "Controls the ReShade addon",
+    "usage": [
+      {"args": "enabled 0|1", "text": "Turn the ReShade addon on or off"},
+      {"args": "depthCompositeSmoke 0|1", "text": "Include smoke in the depth picture"},
+      {"args": "forceFullResSmoke 0|1", "text": "Draw smoke in full resolution"}
+    ]
+  },
+  {
+    "name": "mirv_script_exec",
+    "summary": "Runs script code",
+    "usage": [
+      {"args": "<code>", "text": "Run this script code"}
+    ]
+  },
+  {
+    "name": "mirv_script_load",
+    "summary": "Runs a script file",
+    "usage": [
+      {"args": "<file>", "text": "Load a script file and run it"}
+    ]
+  },
+  {
+    "name": "mirv_skip",
+    "summary": "Jumps through a demo by ticks or time",
+    "usage": [
+      {"args": "tick <value>", "text": "Skip a number of ticks; negative values go back"},
+      {"args": "tick to <value>", "text": "Go to a demo tick"},
+      {"args": "time <value>", "text": "Skip a number of seconds; negative values go back"},
+      {"args": "time to <value>", "text": "Go to a demo time in seconds"},
+      {"args": "time toGame <value>", "text": "Go to a game time in seconds"}
+    ]
+  },
+  {
+    "name": "mirv_sky",
+    "summary": "Changes the sky and the clouds",
+    "usage": [
+      {"args": "material <file>|default", "text": "Use another sky. Set it again after a map change."},
+      {"args": "color default|(<red> <green> <blue> <alpha>)", "text": "Color of the sky, with values from 0 to 255"},
+      {"args": "clouds color default|(<red> <green> <blue>)", "text": "Color of the clouds"},
+      {"args": "clouds draw 0|1", "text": "Draw clouds"}
+    ]
+  },
+  {
+    "name": "mirv_streams",
+    "summary": "Records the game in one or more layers, such as the world, the players or depth",
+    "usage": [
+      {"args": "record name <name>", "text": "Set record name to <name>, the full path of it is {RECORD_PATH}"},
+      {"args": "record take <name>", "text": "Set take name ({TAKE}) to <name>"},
+      {"args": "record format tga|bmp", "text": "Set record format to tga or bmp"},
+      {"args": "record startMovieWav 0|1", "text": "Whether to record WAV audio (1) or not (0)"},
+      {"args": "record fps default|<value>", "text": "Allows to override input FPS for games where we can not detect it (not needed for CS:GO)"},
+      {"args": "record campath enabled 0|1", "text": "Disable (0) or enable (1)"},
+      {"args": "record cam enabled 0|1", "text": "Disable (0) or enable (1)"},
+      {"args": "record start", "text": "Begin recording"},
+      {"args": "record end", "text": "End recording"},
+      {"args": "print", "text": "Print current streams"},
+      {"args": "previewEnd", "text": "End stream preview"},
+      {"args": "record startMovieWavPath <path>", "text": "Output file for the sound"},
+      {"args": "record campath path <path>", "text": "Output file for the camera path"},
+      {"args": "record cam path <path>", "text": "Output file for the camera motion"},
+      {"args": "record screen enabled 0|1", "text": "Record what the game shows on the screen (default: 0)"},
+      {"args": "record screen settings <name>", "text": "Recording settings to use"},
+      {"args": "record screen name <name>", "text": "Name used for {STREAM_NAME} in the output path (default: screen)"},
+      {"args": "add normal|depth|hudBlack|hudWhite|world|playersMatte|weaponsMatte|viewModelMatte|particlesBlack|particlesWhite <stream name>", "text": "Add a stream of this type"},
+      {"args": "remove <stream name>", "text": "Remove a stream"},
+      {"args": "preview <stream name>", "text": "Show a stream on the screen; \"\" ends the preview"},
+      {"args": "edit <stream name> settings <name>", "text": "Recording settings to use"},
+      {"args": "edit <stream name> capture beforePresent|beforeUi", "text": "Capture the finished picture, or the picture before the interface is drawn"},
+      {"args": "edit <stream name> captureType rgb|rgba|depthRgb|depth24|depth24ZIP|depthF|depthFZIP", "text": "What the stream captures"},
+      {"args": "edit <stream name> depthCompositeSmoke 0|1", "text": "Include smoke in the depth picture"},
+      {"args": "edit <stream name> depthVal <value>", "text": "Smallest depth value"},
+      {"args": "edit <stream name> depthValMax <value>", "text": "Largest depth value"},
+      {"args": "edit <stream name> depthChannels gray|splitRgb|dithered", "text": "How depth is turned into colors"},
+      {"args": "edit <stream name> depthMode inverse|linear|logE|pyramidalLinear|pyramidalLogE", "text": "How depth is scaled"},
+      {"args": "edit <stream name> clear default|(<red> <green> <blue> <alpha>)", "text": "Background color of the stream, with values from 0.0 to 1.0"},
+      {"args": "edit <stream name> clearBeforeUI none|(<red> <green> <blue> <alpha>)", "text": "Clear the picture with a color before the interface is drawn"},
+      {"args": "edit <stream name> autoForceFullResSmoke 0|1", "text": "Draw smoke in full resolution when capturing smoke depth (shared by all streams)"},
+      {"args": "edit <stream name> beforeCommands add <command> [<argument>] ...", "text": "Run a command before the stream is drawn"},
+      {"args": "edit <stream name> beforeCommands print|clear", "text": "Print or clear these commands"},
+      {"args": "edit <stream name> afterCommands add <command> [<argument>] ...", "text": "Run a command after the stream is drawn"},
+      {"args": "edit <stream name> afterCommands print|clear", "text": "Print or clear these commands"},
+      {"args": "edit <stream name> actionFilter addEx <option>=<value> ...", "text": "Draw or hide what matches. Options: handle, parentHandle, rootHandle, className, modelName, name, viewName, viewPass, scope, action."},
+      {"args": "edit <stream name> actionFilter remove <id>", "text": "Remove a filter"},
+      {"args": "edit <stream name> actionFilter move <id> <before id>", "text": "Change the order of the filters"},
+      {"args": "edit <stream name> actionFilter print|clear", "text": "Print or clear the filters"},
+      {"args": "edit <stream name> viewModelAction draw|noDraw|zOnly", "text": "Draw the weapon in the hand, hide it, or only use it to cover other things"},
+      {"args": "edit <stream name> particlesAction draw|noDraw|zOnly", "text": "Draw particles, hide them, or only use them to cover other things"},
+      {"args": "edit <stream name> firstPersonLegsAction draw|noDraw|zOnly", "text": "Draw the player's own legs, hide them, or only use them to cover other things"},
+      {"args": "edit <stream name> shellsAction draw|noDraw|zOnly", "text": "Draw bullet shells, hide them, or only use them to cover other things"},
+      {"args": "edit <stream name> weaponsAction draw|noDraw|zOnly", "text": "Draw weapons, hide them, or only use them to cover other things"},
+      {"args": "edit <stream name> playersAction draw|noDraw|zOnly", "text": "Draw players, hide them, or only use them to cover other things"},
+      {"args": "edit <stream name> worldAction draw|noDraw|zOnly", "text": "Draw the world, hide it, or only use it to cover other things"},
+      {"args": "edit <stream name> skyAction draw|noDraw|zOnly", "text": "Draw the sky, hide it, or only use it to cover other things"},
+      {"args": "edit <stream name> smokeAction draw|noDraw|zOnly", "text": "Draw smoke, hide it, or only use it to cover other things"},
+      {"args": "edit <stream name> overlaysAction draw|noDraw|zOnly", "text": "Draw overlays, hide them, or only use them to cover other things"},
+      {"args": "edit <stream name> scopeAction draw|noDraw|zOnly", "text": "Draw the sniper scope, hide it, or only use it to cover other things"},
+      {"args": "picker ent 0|1", "text": "Find an entity: say whether it is visible (1) or not (0)"},
+      {"args": "picker mat 0|1", "text": "Find a material: say whether it is visible (1) or not (0)"},
+      {"args": "picker print", "text": "Print what is left"},
+      {"args": "picker stop", "text": "Stop picking"},
+      {"args": "settings add ffmpeg <name> \"<your options here>\"", "text": "Add an FFmpeg setting with these output options. Variables: {QUOTE}, {AFX_OUTPUT_FILE}, {AFX_STREAM_PATH}; write {{ and }} for { and }."},
+      {"args": "settings add ffmpegEx <name> \"<your options here>\"", "text": "Add an extended FFmpeg setting. Variables: {QUOTE}, {AFX_OUTPUT_FILE}, {AFX_STREAM_PATH}, {FFMPEG_PATH}, {PIXEL_FORMAT}, {FRAMERATE}, {WIDTH}, {HEIGHT}."},
+      {"args": "settings add sampler <name>", "text": "Adds a sampler with 30 fps and default settings, edit it afterwards to change them"},
+      {"args": "settings add multi <name>", "text": "Adds multi settings, edit it afterwards to add settings to it"},
+      {"args": "settings add interleave <name> (<name X>)*", "text": "Add a setting that weaves several inputs into one video, in the given order"},
+      {"args": "settings print", "text": "List currently registered settings"},
+      {"args": "settings remove <name>", "text": "Remove setting"},
+      {"args": "settings edit <name> options \"<your options here>\"", "text": "Set the output options, with the same variables as above"},
+      {"args": "settings edit <name> options+ \"<your options here>\"", "text": "Append to options"},
+      {"args": "settings edit <name> path <path>", "text": "Output file"},
+      {"args": "settings edit <name> settings <settings name>", "text": "Use settings named <settings name> as default settings"},
+      {"args": "settings edit <name> add <settings name>", "text": "Add settings named <settings name>"},
+      {"args": "settings edit <name> remove <settings name>", "text": "Remove settings named <settings name>"},
+      {"args": "settings edit <name> print <settings name>", "text": "List settings"},
+      {"args": "settings edit <name> fps <value>", "text": "Output FPS, has to be greater than 0"},
+      {"args": "settings edit <name> method rectangle|trapezoid", "text": "Sampling method (default: trapezoid)"},
+      {"args": "settings edit <name> exposure <value>", "text": "Frame exposure (0.0 (0° shutter angle) - 1.0 (360° shutter angle), default: 1.0)"},
+      {"args": "settings edit <name> strength <value>", "text": "Frame strength (0.0 (max cross-frame blur) - 1.0 (no cross-frame blur), default: 1.0)"}
+    ]
+  },
+  {
+    "name": "mirv_viewmodel",
+    "summary": "Moves the weapon in the hand",
+    "usage": [
+      {"args": "enabled 0|1", "text": "Use your own weapon position"},
+      {"args": "set <X>|* <Y>|* <Z>|* <fov>|* <hand>|*", "text": "Set the offset, the field of view and the hand (0 right, 1 left). * keeps a value as it is."}
+    ]
+  },
+  {
+    "name": "mirv_vscript_exec",
+    "summary": "Runs one of the game's own script files",
+    "usage": [
+      {"args": "<script file name> [debug_print=0|1]", "text": "Run a script file"}
+    ]
+  }
+]

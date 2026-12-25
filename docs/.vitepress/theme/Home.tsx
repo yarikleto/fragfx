@@ -1,0 +1,132 @@
+// The home page. Its glass comes from ./liquid-glass; everything else is plain markup styled in style.css.
+import { withBase } from 'vitepress'
+import { useEffect, useRef, useState } from 'react'
+import { GlassButton } from './liquid-glass/glass-button'
+import { GlassCard } from './liquid-glass/glass-card'
+import { GlassTabs } from './liquid-glass/glass-tabs'
+
+const ORIGINAL = 'https://github.com/advancedfx/advancedfx'
+
+const platforms = {
+  macos: {
+    label: 'macOS',
+    status: 'Works today',
+    text: 'Runs inside the native macOS build of CS:GO on Apple Silicon (with Rosetta) and Intel Macs. No virtual machine, no Wine.',
+    link: { text: 'Install on macOS', href: '/guides/installation' },
+  },
+  linux: {
+    label: 'Linux',
+    status: 'Next',
+    text: 'The Ubuntu version comes after macOS, including rendering demos on a server. It is not available yet.',
+    link: { text: 'Read the plan', href: '/guides/hlae-on-macos-and-linux#platforms' },
+  },
+  windows: {
+    label: 'Windows',
+    status: 'Planned',
+    text: 'Planned, so that the same commands and job files work everywhere. Until then, the original HLAE is the right tool on Windows.',
+    link: { text: 'Get the original HLAE', href: ORIGINAL },
+  },
+}
+type Platform = keyof typeof platforms
+
+const features = [
+  ['Every frame, recorded', 'Video with synchronized sound, in H.264 or ProRes. If your computer is slow, the game waits and the video stays smooth.', '/commands/afx_record'],
+  ['Smooth camera paths', 'Store views along the demo and let the camera glide exactly through them. Save a path and play it again later.', '/commands/afx_path'],
+  ['Free camera', 'Fly through a demo with keyboard and mouse, while it plays or while it is paused.', '/commands/afx_cam'],
+  ['Clean picture', 'Show the full HUD, only the kill feed, or nothing at all.', '/commands/afx_hud'],
+  ['Clips without typing', 'Describe your clips in a job file. One command starts the game, records them all and reports the result.', '/guides/render-jobs'],
+  ['Your game stays as it is', 'No game files are changed. The game always starts with -insecure, for demos and movies only.', '/faq/#is-it-safe-for-my-account'],
+]
+
+const href = (path: string) => (path.startsWith('/') ? withBase(path) : path)
+
+// A clip that was recorded with the tool, with a lens that floats over it.
+function Clip() {
+  const video = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    video.current!.muted = true // browsers only start silent videos by themselves
+    video.current!.play().catch(() => {}) // the picture stays when the browser says no
+  }, [])
+  return (
+    <div className="clip" aria-hidden="true">
+      <video ref={video} src={withBase('/hero.mp4')} poster={withBase('/hero.jpg')} width="1280" height="640" muted loop playsInline />
+      <div className="killfeed">
+        <b className="t">you</b>
+        <svg viewBox="0 0 64 20" width="48" height="15" fill="currentColor">
+          <path d="M0 6h9l3-2h17l2 2h15V4h2v2h15v2H48v1H37l-1 2h-5l2 7h-6l-4-8h-3l-3 6h-5l2-6h-3L2 14H0z" />
+        </svg>
+        <b className="ct">them</b>
+      </div>
+      <div className="lens">
+        <GlassCard surface="clear" live className="size-full rounded-full" />
+      </div>
+    </div>
+  )
+}
+
+export function Home() {
+  const [platform, setPlatform] = useState<Platform>('macos')
+  const shown = platforms[platform]
+  return (
+    <div className="home">
+      <section className="hero dark">
+        <Clip />
+        <div className="title">
+          <h1>FragFX</h1>
+          <p className="tagline">Cinematic movies from CS:GO demos, on your own platform.</p>
+          <p>
+            An independent alternative to <a href={ORIGINAL}>HLAE (advancedfx)</a>. It runs natively on macOS today. Linux is
+            next, and Windows is planned.
+          </p>
+          <div className="actions">
+            <GlassButton asChild size="lg" material="tinted" className="bg-[#c43629] text-white">
+              <a href={href('/guides/')}>Get started</a>
+            </GlassButton>
+            <GlassButton asChild size="lg">
+              <a href={href('/commands/')}>See the commands</a>
+            </GlassButton>
+          </div>
+        </div>
+      </section>
+      <p className="credit">Recorded on a Mac with FragFX. Slow motion and colors were added afterwards.</p>
+
+      <section className="platforms">
+        <h2>One tool, three platforms</h2>
+        <GlassTabs
+          aria-label="Platform"
+          size="lg"
+          value={platform}
+          onValueChange={setPlatform}
+          options={(Object.keys(platforms) as Platform[]).map((value) => ({ value, label: platforms[value].label }))}
+        />
+        <div className="platform" aria-live="polite">
+          <strong>{shown.status}</strong>
+          <p>{shown.text}</p>
+          <a href={href(shown.link.href)}>{shown.link.text}</a>
+        </div>
+      </section>
+
+      <section>
+        <h2>What it does</h2>
+        <div className="features">
+          {features.map(([title, text, link]) => (
+            <GlassCard key={title} className="p-6">
+              <h3><a href={href(link)}>{title}</a></h3>
+              <p>{text}</p>
+            </GlassCard>
+          ))}
+        </div>
+      </section>
+
+      <section className="origin">
+        <h2>Why not just HLAE?</h2>
+        <p>
+          <a href={ORIGINAL}>HLAE</a> is the original, and it is great, but it is made for Windows. FragFX exists so that
+          movie makers on macOS and Linux get a native tool too. As a separate project, it can also grow its own commands.
+        </p>
+        <p><a href={href('/guides/hlae-on-macos-and-linux')}>Read the whole story</a> or <a href={href('/guides/from-hlae')}>compare the commands</a>.</p>
+      </section>
+    </div>
+  )
+}

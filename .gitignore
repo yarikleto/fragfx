@@ -1,0 +1,32 @@
+# Build output and private test data
+build/
+__pycache__/
+
+# Documentation site
+node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+
+# Demos, and what render.sh writes next to a job file
+*.dem
+*.result.json
+*.game.log
+
+# Files for coding agents: instructions, skills, plans and tool data
+AGENTS.md
+CLAUDE.md
+.agents/
+.claude/
+openspec/
+.codegraph/
+.playwright-mcp/
+
+# Secrets
+.env
+.env.*
+
+# Editors and macOS
+.DS_Store
+.idea/
+.vscode/
+*.swp

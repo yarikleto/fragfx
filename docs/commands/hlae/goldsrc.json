@@ -1,0 +1,983 @@
+[
+  {
+    "name": "mirv_agr",
+    "summary": "Records the game state for 3D programs",
+    "usage": [
+      {"args": "start <file path>", "text": "Start recording to an .agr file. Set a low host_framerate first."},
+      {"args": "stop", "text": "Stop recording"}
+    ]
+  },
+  {
+    "name": "+mirv_aim",
+    "summary": "Aims the camera while a key is held",
+    "usage": [
+      {"args": "", "text": "Bind it to a key: holding it is mirv_aim_start, releasing it is mirv_aim_stop"}
+    ]
+  },
+  {
+    "name": "__mirv_aim_accel",
+    "summary": "How fast the aiming speeds up",
+    "usage": [
+      {"args": "<value>", "text": "Smaller is slower (default: 0.01). For mirv_aim_snapto 0."}
+    ]
+  },
+  {
+    "name": "__mirv_aim_deaccel",
+    "summary": "How fast the aiming slows down",
+    "usage": [
+      {"args": "<value>", "text": "Smaller is slower (default: 0.01). For mirv_aim_snapto 0."}
+    ]
+  },
+  {
+    "name": "mirv_aim_layers",
+    "summary": "List of entities to aim at",
+    "usage": [
+      {"args": "add <slot> <entity id>", "text": "Put an entity into a slot"},
+      {"args": "del <slot>", "text": "Empty a slot"},
+      {"args": "list", "text": "Print the list"}
+    ]
+  },
+  {
+    "name": "mirv_aim_lingertime",
+    "summary": "Wait before aiming at the next target",
+    "usage": [
+      {"args": "<value>", "text": "Time after the current target is gone (default: 50)"}
+    ]
+  },
+  {
+    "name": "mirv_aim_offset",
+    "summary": "Aims beside the target",
+    "usage": [
+      {"args": "<right> <up> <forward>", "text": "Offset from the middle of the entity"}
+    ]
+  },
+  {
+    "name": "mirv_aim_oneway",
+    "summary": "Never aims back at an earlier target of the list",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_aim_onlyvisible",
+    "summary": "Aims only at targets that the camera can see",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "__mirv_aim_rest_x",
+    "summary": "When sideways aiming stops",
+    "usage": [
+      {"args": "<degrees>", "text": "Distance from the target at which it stops (default: 4.0)"}
+    ]
+  },
+  {
+    "name": "__mirv_aim_rest_y",
+    "summary": "When up and down aiming stops",
+    "usage": [
+      {"args": "<degrees>", "text": "Distance from the target at which it stops (default: 4.0)"}
+    ]
+  },
+  {
+    "name": "mirv_aim_snapto",
+    "summary": "Locks the camera onto the target",
+    "usage": [
+      {"args": "0|1", "text": "Move smoothly (0) or lock at once (1) (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_aim_start",
+    "summary": "Starts aiming the camera",
+    "usage": [
+      {"args": "", "text": "Aim at the targets of mirv_aim_layers"}
+    ]
+  },
+  {
+    "name": "mirv_aim_stop",
+    "summary": "Stops aiming the camera",
+    "usage": [
+      {"args": "", "text": "Give the camera free again"}
+    ]
+  },
+  {
+    "name": "__mirv_aim_wake_x",
+    "summary": "When sideways aiming starts again",
+    "usage": [
+      {"args": "<degrees>", "text": "Distance from the target at which it starts (default: 10.0)"}
+    ]
+  },
+  {
+    "name": "__mirv_aim_wake_y",
+    "summary": "When up and down aiming starts again",
+    "usage": [
+      {"args": "<degrees>", "text": "Distance from the target at which it starts (default: 20.0)"}
+    ]
+  },
+  {
+    "name": "mirv_cameraofs_cs",
+    "summary": "Moves the camera away from its normal place",
+    "usage": [
+      {"args": "<right> <up> <forward> [<pitch> <yaw> <roll>]", "text": "Offset and, optionally, rotation"}
+    ]
+  },
+  {
+    "name": "mirv_camexport_mode",
+    "summary": "Exports the camera motion to a BVH file while recording",
+    "usage": [
+      {"args": "0|1|2|3", "text": "Nothing, the view, the left and right views, or all three. 2 and 3 need stereo mode (default: 0)."}
+    ]
+  },
+  {
+    "name": "mirv_camexport_timeinfo",
+    "summary": "Shows the current camera time",
+    "usage": [
+      {"args": "", "text": "Print it, to use with mirv_camimport_basetime"}
+    ]
+  },
+  {
+    "name": "mirv_camimport_basetime",
+    "summary": "Sets when imported camera motion starts",
+    "usage": [
+      {"args": "<time>|current", "text": "Start time"}
+    ]
+  },
+  {
+    "name": "mirv_camimport_end",
+    "summary": "Stops imported camera motion",
+    "usage": [
+      {"args": "", "text": "Give the camera back to the game"}
+    ]
+  },
+  {
+    "name": "mirv_camimport_load",
+    "summary": "Plays camera motion from a BVH file",
+    "usage": [
+      {"args": "<file> [<start time>]", "text": "Load the file"}
+    ]
+  },
+  {
+    "name": "mirv_campath",
+    "summary": "Smooth camera paths through keyframes",
+    "usage": [
+      {"args": "add", "text": "Add the current time and view as a keyframe"},
+      {"args": "edit interp position default|linear|cubic", "text": "Set how the position is interpolated"},
+      {"args": "edit interp fov default|linear|cubic", "text": "Set how the field of view is interpolated"},
+      {"args": "edit interp rotation default|sLinear|sCubic", "text": "Set how the rotation is interpolated"},
+      {"args": "draw enabled 0|1", "text": "Draw the path on the screen"},
+      {"args": "draw keyAxis 0|1", "text": "Draw an axis at every keyframe"},
+      {"args": "draw keyCam 0|1", "text": "Draw a camera at every keyframe"},
+      {"args": "draw keyIndex <height>", "text": "Text height of the keyframe numbers"},
+      {"args": "edit start", "text": "Sets current demo time as new start time for the path or the selected keyframes"},
+      {"args": "edit start abs <value>", "text": "Sets a given floating point value as new start time for the path or the selected keyframes"},
+      {"args": "edit start delta(+|-)<value>", "text": "Move the path or the selected keyframes in time"},
+      {"args": "edit duration <value>", "text": "Set floating point value <value> as new duration for the path or the selected keyframes (in seconds). Please see remarks in the HLAE manual."},
+      {"args": "edit position current|(<X>|* <Y>|* <Z>|*)", "text": "Move the path or the selected keyframes, so that their middle is here. * keeps an axis as it is."},
+      {"args": "edit angles current|(<pitch Y>|* <yaw Z>|* <roll X>|*)", "text": "Give the path or the selected keyframes these angles. * keeps an axis as it is."},
+      {"args": "edit fov current|<fov>", "text": "Give the path or the selected keyframes this field of view"},
+      {"args": "edit rotate <pitch Y> <yaw Z> <roll X>", "text": "Rotate path or the selected keyframes around the middle of their bounding box by the given angles in degrees"},
+      {"args": "edit anchor #<anchor id>|(<anchor X> <anchor Y> <anchor Z> <anchor pitch Y> <anchor yaw Z> <anchor roll X>) current|(<dest X> <dest Y> <dest Z> <dest pitch Y> <dest yaw Z> <dest roll X>)", "text": "Move and turn the path, so that the anchor (a keyframe or a view) ends up at the given view"},
+      {"args": "select all", "text": "Select all points"},
+      {"args": "select none", "text": "Deselect all points"},
+      {"args": "select invert", "text": "Invert selection"},
+      {"args": "select [add] #<id begin> #<id end>", "text": "Select keyframes starting at id <id begin> and ending at id <id end>. If add is given, then selection is added to the current one."},
+      {"args": "select [add] current[(+|-)<ofs min>]|<min> #<count>", "text": "Select keyframes starting at given time and up to <count> number of keyframes. If add is given, then selection is added to the current one."},
+      {"args": "select [add] current[(+|-)<ofs min>]|<min> current[(+|-)<ofs max>]|<max>", "text": "Select keyframes between given start time and given end time. If add is given, then selection is added to the current one."},
+      {"args": "offset none|current[#<key frame nr>][(+|-)<seconds>]|<seconds>", "text": "Set an offset for the campath to be used (affects playback and various other operations)"},
+      {"args": "hold 0|1", "text": "Whether to hold the campath at start and end (1) or not (0, default)"},
+      {"args": "enabled 0|1", "text": "Set whether the camera path is active or not. Please note that at least 4 keyframes are required to activate it successfully!."},
+      {"args": "clear", "text": "Removes all or the selected keyframes"},
+      {"args": "print", "text": "Prints detailed information"},
+      {"args": "remove <id>", "text": "Removes a keyframe"},
+      {"args": "load <file name>", "text": "Loads the campath from the file (XML format)"},
+      {"args": "save <file name>", "text": "Saves the campath to the file (XML format)"}
+    ]
+  },
+  {
+    "name": "mirv_crop_height",
+    "summary": "Cuts recorded pictures to a height",
+    "usage": [
+      {"args": "<pixels>", "text": "-1 keeps the full height (default: -1)"}
+    ]
+  },
+  {
+    "name": "mirv_crop_yofs",
+    "summary": "Where the pictures are cut",
+    "usage": [
+      {"args": "<pixels>", "text": "Distance from the top; -1 keeps the middle (default: -1)"}
+    ]
+  },
+  {
+    "name": "__mirv_cstrike_ch_fps",
+    "summary": "Makes the crosshair of CS 1.6 behave as at another frame rate",
+    "usage": [
+      {"args": "<fps>", "text": "Frame rate to imitate; 0.0 turns the fix off"}
+    ]
+  },
+  {
+    "name": "mirv_cstrike_deathmsg",
+    "summary": "Older name of mirv_deathmsg",
+    "usage": [
+      {"args": "", "text": "Takes the same options as mirv_deathmsg"}
+    ]
+  },
+  {
+    "name": "mirv_cstrike_force_knife_righthand",
+    "summary": "Keeps the knife in the right hand in CS 1.6",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_cstrike_hltv_animation_fix",
+    "summary": "Brings back weapon animations in HLTV demos of CS 1.6",
+    "usage": [
+      {"args": "enabled 0|1", "text": "Turn it off or on"},
+      {"args": "primary 0|1|2", "text": "Primary weapon: as last fired, without silencer, or with silencer"},
+      {"args": "secondary 0|1|2", "text": "Secondary weapon: as last fired, without silencer, or with silencer"}
+    ]
+  },
+  {
+    "name": "mirv_cstrike_smoke",
+    "summary": "Blocks or creates smoke in CS 1.6",
+    "usage": [
+      {"args": "block 0|1", "text": "Block new smoke"},
+      {"args": "create <x> <y> <z> <pitch> <yaw> <roll>", "text": "Create smoke here"}
+    ]
+  },
+  {
+    "name": "mirv_cstrike_spectator_fix",
+    "summary": "Frees the spectator camera when it is stuck in the ground",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 1)"}
+    ]
+  },
+  {
+    "name": "mirv_deathmsg",
+    "summary": "Blocks and fakes death messages, or shows more of them",
+    "usage": [
+      {"args": "block <attacker id> <victim id>", "text": "Block these messages. * is anyone, !x is anyone except x."},
+      {"args": "block list", "text": "Print the blocks"},
+      {"args": "block clear", "text": "Remove all blocks"},
+      {"args": "fake <attacker id> <victim id> 0|1 <weapon>", "text": "Show a made-up death message"},
+      {"args": "max <count>", "text": "Largest number of messages on the screen"},
+      {"args": "offset default|<value>", "text": "Move the messages up or down"}
+    ]
+  },
+  {
+    "name": "mirv_decalfilter",
+    "summary": "Replaces decals, such as bullet holes and sprays",
+    "usage": [
+      {"args": "add <mask> <decal name>", "text": "Replace decals whose name matches the mask"},
+      {"args": "remove <mask>", "text": "Remove a filter"},
+      {"args": "clearall", "text": "Remove all filters"}
+    ]
+  },
+  {
+    "name": "__mirv_demozoom",
+    "summary": "Overrides the zoom that a demo sets",
+    "usage": [
+      {"args": "block", "text": "Ignore the zoom of the demo"},
+      {"args": "set <fov>", "text": "Use this field of view instead"},
+      {"args": "default", "text": "Follow the demo again"}
+    ]
+  },
+  {
+    "name": "__mirv_depth_bpp",
+    "summary": "Precision of depth pictures",
+    "usage": [
+      {"args": "8|16|24", "text": "Bits per pixel (default: 8)"}
+    ]
+  },
+  {
+    "name": "mirv_depth_exr",
+    "summary": "Saves depth pictures as OpenEXR files",
+    "usage": [
+      {"args": "0|1|2", "text": "Off, on, or on with compression (default: 0)"}
+    ]
+  },
+  {
+    "name": "__mirv_depth_info",
+    "summary": "Shows facts about depth pictures on this map",
+    "usage": [
+      {"args": "", "text": "Print the nearest and farthest distance and the expected error"}
+    ]
+  },
+  {
+    "name": "__mirv_depth_slice_hi",
+    "summary": "Far end of the captured depth",
+    "usage": [
+      {"args": "<value>", "text": "From 0.0 to 1.0 (default: 1.0)"}
+    ]
+  },
+  {
+    "name": "__mirv_depth_slice_lo",
+    "summary": "Near end of the captured depth",
+    "usage": [
+      {"args": "<value>", "text": "From 0.0 to 1.0 (default: 0.0)"}
+    ]
+  },
+  {
+    "name": "mirv_depth_streams",
+    "summary": "Which depth pictures are saved",
+    "usage": [
+      {"args": "1|2|3", "text": "Only the world, only everything together, or all of them (default: 3)"}
+    ]
+  },
+  {
+    "name": "mirv_disable_specmenu",
+    "summary": "Hides the spectator menu",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_disableautodirector",
+    "summary": "Keeps the automatic director off",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_draw_sv_hitboxes_enable",
+    "summary": "Draws the hitboxes of a game on your own computer",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_draw_sv_hitboxes_ignore1",
+    "summary": "Leaves out the hitboxes of player 1, usually yourself",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_draw_sv_hitboxes_seticolor",
+    "summary": "Color of hitboxes that are not being updated",
+    "usage": [
+      {"args": "<red> <green> <blue>", "text": "Values from 0 to 255"}
+    ]
+  },
+  {
+    "name": "mirv_draw_sv_hitboxes_setucolor",
+    "summary": "Color of hitboxes that are being updated",
+    "usage": [
+      {"args": "<red> <green> <blue>", "text": "Values from 0 to 255"}
+    ]
+  },
+  {
+    "name": "mirv_draw_sv_hitboxes_width",
+    "summary": "Line width of the hitboxes",
+    "usage": [
+      {"args": "<value>", "text": "Width (default: 1.0)"}
+    ]
+  },
+  {
+    "name": "mirv_entity_jump",
+    "summary": "Looks at an entity",
+    "usage": [
+      {"args": "<entity number>", "text": "Choose this entity and turn the camera to it"}
+    ]
+  },
+  {
+    "name": "mirv_entity_lookat",
+    "summary": "Looks at the chosen entity",
+    "usage": [
+      {"args": "", "text": "Turn the camera to it"}
+    ]
+  },
+  {
+    "name": "mirv_entity_next",
+    "summary": "Looks at the next entity",
+    "usage": [
+      {"args": "", "text": "Choose it and turn the camera to it"}
+    ]
+  },
+  {
+    "name": "mirv_entity_prev",
+    "summary": "Looks at the previous entity",
+    "usage": [
+      {"args": "", "text": "Choose it and turn the camera to it"}
+    ]
+  },
+  {
+    "name": "__mirv_fixforcehltv",
+    "summary": "Fix for demos played with dem_forcehltv",
+    "usage": [
+      {"args": "0|1", "text": "Turn the fix off or on (default: 1)"}
+    ]
+  },
+  {
+    "name": "__mirv_force_players_solid",
+    "summary": "Makes players solid, so that they can be spectated",
+    "usage": [
+      {"args": "0|1", "text": "For HLTV demos of climbing maps (default: 0)"}
+    ]
+  },
+  {
+    "name": "__mirv_force_thirdperson",
+    "summary": "Forces the third-person state",
+    "usage": [
+      {"args": "0|1|2", "text": "No change, always on, or always off (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_fov",
+    "summary": "Changes the field of view",
+    "usage": [
+      {"args": "<value>", "text": "Field of view in degrees"},
+      {"args": "default", "text": "Follow the game again"},
+      {"args": "handleZoom enabled 0|1", "text": "Let the game zoom as usual"},
+      {"args": "handleZoom minUnzoomedFov <degrees>", "text": "Below this value the player counts as zoomed"}
+    ]
+  },
+  {
+    "name": "mirv_fx_lightmap",
+    "summary": "Shows only the light, or removes it",
+    "usage": [
+      {"args": "0|1|2", "text": "Off, show light maps, or full brightness (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_fx_noblend",
+    "summary": "Blocks full-screen effects, such as flashbangs",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_fx_skyhd",
+    "summary": "High-resolution sky",
+    "usage": [
+      {"args": "0|1|2", "text": "Off, load a sky from files, or load an old HLAE sky (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_fx_viewmodel_lightmap",
+    "summary": "Shows only the light on the weapon in the hand, or removes it",
+    "usage": [
+      {"args": "0|1|2", "text": "Off, show light maps, or full brightness (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_fx_wh_additive",
+    "summary": "How transparent walls are drawn",
+    "usage": [
+      {"args": "0|1", "text": "Turn additive drawing off or on (default: 1)"}
+    ]
+  },
+  {
+    "name": "mirv_fx_wh_alpha",
+    "summary": "How transparent walls are",
+    "usage": [
+      {"args": "<value>", "text": "From 0.0 to 1.0; higher is less transparent (default: 0.5)"}
+    ]
+  },
+  {
+    "name": "mirv_fx_wh_enable",
+    "summary": "Draws walls transparent in recordings of demos",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_fx_wh_noquads",
+    "summary": "Hides sprites and similar things with transparent walls",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_fx_wh_tint_colorf",
+    "summary": "Color of transparent walls",
+    "usage": [
+      {"args": "<red> <green> <blue>", "text": "Values from 0.0 to 1.0"}
+    ]
+  },
+  {
+    "name": "mirv_fx_wh_tint_enable",
+    "summary": "Colors transparent walls",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_fx_wh_xtendvis",
+    "summary": "Draws everything on the map with transparent walls",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 1)"}
+    ]
+  },
+  {
+    "name": "mirv_fx_xtendvis",
+    "summary": "Draws everything on the map, also what the game would skip",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_gameoverlay",
+    "summary": "Turns the Steam overlay on or off",
+    "usage": [
+      {"args": "enable 0|1", "text": "Works only if the overlay was on at the start"}
+    ]
+  },
+  {
+    "name": "__mirv_gl_force_noztrick",
+    "summary": "Keeps gl_ztrick_old off",
+    "usage": [
+      {"args": "0|1", "text": "Depth pictures need this (default: 1)"}
+    ]
+  },
+  {
+    "name": "__mirv_info",
+    "summary": "Shows information for bug reports",
+    "usage": [
+      {"args": "", "text": "Print it to the console"}
+    ]
+  },
+  {
+    "name": "mirv_input",
+    "summary": "Free camera, controlled with keyboard and mouse",
+    "usage": [
+      {"args": "cfg smooth enabled 0|1", "text": "Disable / enable smoothing"},
+      {"args": "cfg smooth halfTime <half time secs>", "text": "Half time of the smoothing for position, angles and field of view"},
+      {"args": "cfg smooth halfTimeVec <half time secs>", "text": "Half time of the smoothing for the position"},
+      {"args": "cfg smooth halfTimeAng <half time secs>", "text": "Half time of the smoothing for the angles"},
+      {"args": "cfg smooth halfTimeFov <half time secs>", "text": "Half time of the smoothing for the field of view"},
+      {"args": "cfg smooth rotShortestPath 0|1", "text": "If to rotate shortest path"},
+      {"args": "cfg rotLocalSpace 0|1", "text": "Enable rotating in local space instead of global space"},
+      {"args": "cfg stepFactor <val>", "text": "Where 1 <= <val> <= 8"},
+      {"args": "cfg mouseMoveSupport 0|1", "text": "Disable / Enable mouse move support (use left / right mouse button)"},
+      {"args": "cfg offsetMode last|ownLast|game|current", "text": "Default: current, last = old method (last outputted), ownLast = as outputted by mirv_input, game = as outputted by game, current = as outputted by current overrides"},
+      {"args": "cfg msens <value>", "text": "Set mouse sensitivity"},
+      {"args": "cfg ksens <value>", "text": "Set keyboard sensitivity"},
+      {"args": "cfg kForwardSpeed <value>", "text": "Forward speed of the keyboard"},
+      {"args": "cfg kBackwardSpeed <value>", "text": "Backward speed of the keyboard"},
+      {"args": "cfg kLeftSpeed <value>", "text": "Left speed of the keyboard"},
+      {"args": "cfg kRightSpeed <value>", "text": "Right speed of the keyboard"},
+      {"args": "cfg kUpSpeed <value>", "text": "Up speed of the keyboard"},
+      {"args": "cfg kDownSpeed <value>", "text": "Down speed of the keyboard"},
+      {"args": "cfg kPitchPositiveSpeed <value>", "text": "Pitch positive speed of the keyboard"},
+      {"args": "cfg kPitchNegativeSpeed <value>", "text": "Pitch negative speed of the keyboard"},
+      {"args": "cfg kYawPositiveSpeed <value>", "text": "Yaw positive speed of the keyboard"},
+      {"args": "cfg kYawNegativeSpeed <value>", "text": "Yaw negative speed of the keyboard"},
+      {"args": "cfg kRollPositiveSpeed <value>", "text": "Roll positive speed of the keyboard"},
+      {"args": "cfg kRollNegativeSpeed <value>", "text": "Roll negative speed of the keyboard"},
+      {"args": "cfg kFovPositiveSpeed <value>", "text": "Fov positive speed of the keyboard"},
+      {"args": "cfg kFovNegativeSpeed <value>", "text": "Fov negative speed of the keyboard"},
+      {"args": "cfg mYawSpeed <value>", "text": "Yaw speed of the mouse"},
+      {"args": "cfg mPitchSpeed <value>", "text": "Pitch speed of the mouse"},
+      {"args": "cfg mFovPositiveSpeed <value>", "text": "Fov positive speed of the mouse"},
+      {"args": "cfg mFovNegativeSpeed <value>", "text": "Fov negative speed of the mouse"},
+      {"args": "cfg mForwardSpeed <value>", "text": "Forward speed of the mouse"},
+      {"args": "cfg mBackwardSpeed <value>", "text": "Backward speed of the mouse"},
+      {"args": "cfg mLeftSpeed <value>", "text": "Left speed of the mouse"},
+      {"args": "cfg mRightSpeed <value>", "text": "Right speed of the mouse"},
+      {"args": "cfg mUpSpeed <value>", "text": "Up speed of the mouse"},
+      {"args": "cfg mDownSpeed <value>", "text": "Down speed of the mouse"},
+      {"args": "position <x> <y> <z>", "text": "Set new position (only useful in camera input mode), use * where you don't want changes"},
+      {"args": "angles <y pitch> <x roll> <z yaw>", "text": "Set new angles (only useful in camera input mode), use * where you don't want changes"},
+      {"args": "fov [real] <fov>", "text": "Set new fov (only useful in camera input mode)"},
+      {"args": "camera", "text": "Enable camera input mode, see HLAE manual for keybinds etc"},
+      {"args": "end", "text": "End input mode(s)"},
+      {"args": "mem ...", "text": "Store, use, save and load camera views"}
+    ]
+  },
+  {
+    "name": "mirv_listplayers",
+    "summary": "Lists the players, also in demos",
+    "usage": [
+      {"args": "", "text": "Print them to the console"}
+    ]
+  },
+  {
+    "name": "mirv_matte_entities",
+    "summary": "Limits the entity layer to some entities",
+    "usage": [
+      {"args": "add <id>", "text": "Add an entity"},
+      {"args": "del <id>", "text": "Remove an entity"},
+      {"args": "list", "text": "Print the list"},
+      {"args": "clear", "text": "Clear the list, so that all entities show up"}
+    ]
+  },
+  {
+    "name": "mirv_matte_entityquads",
+    "summary": "Which layer shows blood and other sprites",
+    "usage": [
+      {"args": "0|1|2|3", "text": "None, the world, the entities, or both (default: 2)"}
+    ]
+  },
+  {
+    "name": "mirv_matte_method",
+    "summary": "How layers are separated",
+    "usage": [
+      {"args": "1|2", "text": "By a key color, or by a transparency picture (default: 1)"}
+    ]
+  },
+  {
+    "name": "mirv_matte_particles",
+    "summary": "Which layer shows particles",
+    "usage": [
+      {"args": "0|1|2|3", "text": "None, the world, the entities, or both (default: 2)"}
+    ]
+  },
+  {
+    "name": "mirv_matte_setcolor",
+    "summary": "Key color of the layers",
+    "usage": [
+      {"args": "<red> <green> <blue>", "text": "Values from 0 to 255"}
+    ]
+  },
+  {
+    "name": "mirv_matte_setcolorf",
+    "summary": "Key color of the layers",
+    "usage": [
+      {"args": "<red> <green> <blue>", "text": "Values from 0.0 to 1.0"}
+    ]
+  },
+  {
+    "name": "mirv_matte_viewmodel",
+    "summary": "Which layer shows the weapon in the hand",
+    "usage": [
+      {"args": "0|1|2|3", "text": "None, the world, the entities, or both (default: 2)"}
+    ]
+  },
+  {
+    "name": "mirv_matte_worldmodels",
+    "summary": "Which layer shows doors, crates and similar things",
+    "usage": [
+      {"args": "0|1|2|3", "text": "None, the world, the entities, or both (default: 1)"}
+    ]
+  },
+  {
+    "name": "mirv_matte_xray",
+    "summary": "Shows entities also where walls would cover them",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "__mirv_moveto",
+    "summary": "Moves the free camera to a place",
+    "usage": [
+      {"args": "<x> <y> <z> [<pitch> <yaw> <roll>]", "text": "Go to this position, optionally with these angles"}
+    ]
+  },
+  {
+    "name": "mirv_movie_bmp",
+    "summary": "Picture format of recordings",
+    "usage": [
+      {"args": "0|1", "text": "TGA or BMP (default: 1)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_campath",
+    "summary": "Saves the camera path while recording",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_clearscreen",
+    "summary": "Hides HUD and crosshair when a recording starts",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_depthdump",
+    "summary": "Records depth pictures",
+    "usage": [
+      {"args": "0|1|2|3", "text": "Off, linear, logarithmic, or inverse (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_export_sound",
+    "summary": "Records sound to a WAV file",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_ffmpeg",
+    "summary": "Records straight to video with FFmpeg",
+    "usage": [
+      {"args": "all|allColor|allMain|allWorld|allEntity|allDepth enabled 0|1", "text": "Use FFmpeg for a group of layers"},
+      {"args": "<layer> enabled 0|1", "text": "Use FFmpeg for one layer, such as main, world, entity, depthMain or hudColor"},
+      {"args": "<layer> options <options>", "text": "Output options for a layer or a group"},
+      {"args": "<layer> optionsEx <options>", "text": "Extended options for a layer or a group"}
+    ]
+  },
+  {
+    "name": "mirv_movie_filename",
+    "summary": "Folder and name of recordings",
+    "usage": [
+      {"args": "<name>", "text": "Name or path (default: untitled_rec)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_fps",
+    "summary": "Frame rate of recordings",
+    "usage": [
+      {"args": "<fps>", "text": "Frames per second (default: 30)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_hidepanels",
+    "summary": "Hides menus in recordings",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_playdemostop",
+    "summary": "Stops recording at the end of the demo",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_separate_hud",
+    "summary": "Records the HUD as its own layer",
+    "usage": [
+      {"args": "0|1|2", "text": "Off, with transparency, or without transparency (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_simulate",
+    "summary": "Records without writing files, as a rehearsal",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_simulate_delay",
+    "summary": "Slows the rehearsal down",
+    "usage": [
+      {"args": "<milliseconds>", "text": "Extra time for each frame (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_sound_extra",
+    "summary": "Records sound a little longer than the picture",
+    "usage": [
+      {"args": "<seconds>", "text": "Extra time, saved to its own file (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_sound_volume",
+    "summary": "Volume of recorded sound",
+    "usage": [
+      {"args": "<value>", "text": "Volume (default: 0.4)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_splitstreams",
+    "summary": "Which layers are recorded",
+    "usage": [
+      {"args": "0|1|2|3|4", "text": "The normal picture, the world, the entities, both layers, or none (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_stereo_centerdist",
+    "summary": "Distance of each eye from the middle in stereo mode",
+    "usage": [
+      {"args": "<inches>", "text": "Distance (default: 1.3)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_stereo_yawdegrees",
+    "summary": "How far each eye turns inwards in stereo mode",
+    "usage": [
+      {"args": "<degrees>", "text": "Angle (default: 0.0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_stereomode",
+    "summary": "Records a left and a right picture",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_wireframe",
+    "summary": "Draws only the lines of the models",
+    "usage": [
+      {"args": "0|1|2|3", "text": "Off, the world, the entities, or both (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_movie_wireframesize",
+    "summary": "Width of these lines",
+    "usage": [
+      {"args": "<value>", "text": "Width (default: 1)"}
+    ]
+  },
+  {
+    "name": "mirv_noadverts",
+    "summary": "Removes adverts from the walls",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on. The demo must already be playing."}
+    ]
+  },
+  {
+    "name": "__mirv_print_pos",
+    "summary": "Shows the position of the camera all the time",
+    "usage": [
+      {"args": "0|1", "text": "Print position and angles to the console (default: 0)"}
+    ]
+  },
+  {
+    "name": "+mirv_recordmovie",
+    "summary": "Records while a key is held",
+    "usage": [
+      {"args": "", "text": "Bind it to a key: holding it is mirv_recordmovie_start, releasing it is mirv_recordmovie_stop"}
+    ]
+  },
+  {
+    "name": "mirv_recordmovie_start",
+    "summary": "Starts recording",
+    "usage": [
+      {"args": "", "text": "Start with the current mirv_movie settings"}
+    ]
+  },
+  {
+    "name": "mirv_recordmovie_stop",
+    "summary": "Stops recording",
+    "usage": [
+      {"args": "", "text": "Stop and close the files"}
+    ]
+  },
+  {
+    "name": "mirv_roll",
+    "summary": "Tilts the camera",
+    "usage": [
+      {"args": "<degrees>", "text": "Use this angle"},
+      {"args": "default", "text": "Follow the game again"}
+    ]
+  },
+  {
+    "name": "mirv_sample_enable",
+    "summary": "Blends many frames into one, for motion blur",
+    "usage": [
+      {"args": "0|1", "text": "Turn it off or on (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_sample_exposure",
+    "summary": "How long each frame is exposed",
+    "usage": [
+      {"args": "<value>", "text": "From 0.0 to 1.0; higher is more blur (default: 1.0)"}
+    ]
+  },
+  {
+    "name": "__mirv_sample_frame_strength",
+    "summary": "How much earlier frames shine through when sampling",
+    "usage": [
+      {"args": "<value>", "text": "From 0.0 to 1.0 (default: 1.0)"}
+    ]
+  },
+  {
+    "name": "__mirv_sample_smethod",
+    "summary": "How samples are added up",
+    "usage": [
+      {"args": "0|1", "text": "Rectangle or trapezoid method (default: 1)"}
+    ]
+  },
+  {
+    "name": "mirv_sample_sps",
+    "summary": "How many frames per second are blended",
+    "usage": [
+      {"args": "<samples per second>", "text": "At least three times the frame rate of the video is best (default: 180)"}
+    ]
+  },
+  {
+    "name": "mirv_showentities",
+    "summary": "Lists the entities that have a model",
+    "usage": [
+      {"args": "", "text": "Print them with their numbers"}
+    ]
+  },
+  {
+    "name": "mirv_tas_mode",
+    "summary": "For recording tool-assisted speedruns while they are played",
+    "usage": [
+      {"args": "0|1", "text": "Leave host_framerate alone (default: 0)"}
+    ]
+  },
+  {
+    "name": "mirv_voice_block",
+    "summary": "Blocks the voices of players in demos",
+    "usage": [
+      {"args": "add <id>", "text": "Block a player"},
+      {"args": "del <id>", "text": "Allow a player again"},
+      {"args": "list", "text": "Print the blocked players"},
+      {"args": "clear", "text": "Allow all players again"}
+    ]
+  },
+  {
+    "name": "mirv_whereami",
+    "summary": "Shows where the camera is",
+    "usage": [
+      {"args": "", "text": "Print position and angles"}
+    ]
+  },
+  {
+    "name": "+mirv_zoom",
+    "summary": "Zooms while a key is held",
+    "usage": [
+      {"args": "", "text": "Bind it to a key: holding it is mirv_zoom_start, releasing it is mirv_zoom_stop"}
+    ]
+  },
+  {
+    "name": "mirv_zoom_digital",
+    "summary": "Zooms the whole picture, with the HUD",
+    "usage": [
+      {"args": "<value>", "text": "From 0 to 100 (default: 100)"}
+    ]
+  },
+  {
+    "name": "mirv_zoom_digital_x",
+    "summary": "Middle of the digital zoom, from left to right",
+    "usage": [
+      {"args": "<value>", "text": "From 0.0 to 1.0 (default: 0.5)"}
+    ]
+  },
+  {
+    "name": "mirv_zoom_digital_y",
+    "summary": "Middle of the digital zoom, from bottom to top",
+    "usage": [
+      {"args": "<value>", "text": "From 0.0 to 1.0 (default: 0.5)"}
+    ]
+  },
+  {
+    "name": "mirv_zoom_optical",
+    "summary": "Zooms the view, but not the HUD",
+    "usage": [
+      {"args": "<value>", "text": "From 0 to 100 (default: 20)"}
+    ]
+  },
+  {
+    "name": "mirv_zoom_speed",
+    "summary": "How fast the zoom changes",
+    "usage": [
+      {"args": "<value>", "text": "Speed (default: 200)"}
+    ]
+  },
+  {
+    "name": "mirv_zoom_start",
+    "summary": "Starts zooming in",
+    "usage": [
+      {"args": "", "text": "Zoom in until the limit or until mirv_zoom_stop"}
+    ]
+  },
+  {
+    "name": "mirv_zoom_stop",
+    "summary": "Zooms out again",
+    "usage": [
+      {"args": "", "text": "Go back to the normal view"}
+    ]
+  }
+]

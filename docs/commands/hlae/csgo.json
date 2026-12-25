@@ -1,0 +1,775 @@
+[
+  {
+    "name": "afx_interop",
+    "summary": "Connects other programs, such as game engines, to the game",
+    "usage": [
+      {"args": "clients add <pipe name>", "text": "Add a client and set its pipe name"},
+      {"args": "clients clear", "text": "Remove all clients, also the default one"},
+      {"args": "clients remove <number>", "text": "Remove a client"},
+      {"args": "clients edit <number> ...", "text": "Edit a client; 0 is the default one"}
+    ]
+  },
+  {
+    "name": "mirv_agr",
+    "summary": "Records the game state (players, weapons, camera) for 3D programs",
+    "usage": [
+      {"args": "enabled 0|1", "text": "Enable / disable recording (Has to be enabled before loading the demo if you want to use AGR!)"},
+      {"args": "start <file path>", "text": "Start recording to file <file path>, you should set a low host_framerate before (e.g. 30) and give the \".agr\" file extension."},
+      {"args": "stop", "text": "Stop recording"},
+      {"args": "recordCamera 0|1", "text": "Enable (1) / Disable (0) recording of main camera (includes FOV)"},
+      {"args": "recordPlayers 0|1", "text": "Enable (1) / Disable (0) recording of players"},
+      {"args": "recordPlayerCameras 0|<ent index>|-1", "text": "Disable (0), all (-1, default) or entity index of player camera to record. Needs recordPlayers enabled to work."},
+      {"args": "recordWeapons 0|1", "text": "Enable (1) / Disable (0) recording of weapons"},
+      {"args": "recordProjectiles 0|1", "text": "Enable (1) / Disable (0) recording of Projectiles"},
+      {"args": "recordViewModel 0|1", "text": "Enable (1) / Disable (0) recording of viewmodel(s)"},
+      {"args": "recordViewModels 0|<player ent index>|-1", "text": "Disable (0), all (-1, default) or entity index (CS:GO only) of player of whom record view models"},
+      {"args": "recordInvisible 0|1", "text": "Enable (1) / Disable (0) recording of invisible entities. (Enabling it can cause AGRs with trash data.)."},
+      {"args": "debug 0|1|2", "text": "Debug level"}
+    ]
+  },
+  {
+    "name": "mirv_aim",
+    "summary": "Keeps the camera aimed at an entity or a point",
+    "usage": [
+      {"args": "active 0|1", "text": "Whether aiming is active (1) or not (0)"},
+      {"args": "softDeactivate 0|1", "text": "Whether to support soft deactivation (1) or not (0)"},
+      {"args": "calcVecAng <calc vec ang name>", "text": "Calc to use as source (<calc vec ang name> is name from mirv_calcs vecAng)"},
+      {"args": "entityIndex <n>", "text": "Entity index to aim after (use mirv_listentities to get one). Use invalid index (i.e. -1) to deactivate re-targeting."},
+      {"args": "point abs <X> <Y> <Z>", "text": "Absolute point in world coordinates"},
+      {"args": "point cam [<offset X> <offset Y> <offset Z>]", "text": "Aim at current camera position with optional offset in world coordinates"},
+      {"args": "point last [<offset X> <offset Y> <offset Z>]", "text": "Aim at last target position with optional offset in world coordinates"},
+      {"args": "offset <x> <y> <z>", "text": "Offset in target local space to aim at (3 floating point values)"},
+      {"args": "snapTo 0|1", "text": "Whether to aim non-soft (1) or not (0)"},
+      {"args": "velLimit <value>", "text": "Max velocity (in angle degrees per second^1) possible (floating point value)"},
+      {"args": "accelLimit <value>", "text": "Max acceleration (in angle degrees per second^2) possible (floating point value)"},
+      {"args": "jerkLimit <value>", "text": "Max jerk (in angle degrees per second^3) possible (floating point value)"},
+      {"args": "origin net|view", "text": "Target origin to use"},
+      {"args": "angles net|view", "text": "Target angles to use"},
+      {"args": "up input|world", "text": "Camera up direction to use"},
+      {"args": "calcVecAngClear", "text": "Clears source for target (no target) (overrides entityIndex, point, origin, angles)"}
+    ]
+  },
+  {
+    "name": "mirv_block_commands",
+    "summary": "Blocks console commands that servers or demos run",
+    "usage": [
+      {"args": "logFile \"\"|<file path>", "text": "Write executed commands to a file; \"\" stops that"},
+      {"args": "debug 0|1", "text": "Debug commands being executed"},
+      {"args": "print [<stack>]", "text": "Prints command blocks"},
+      {"args": "clear [<stack>]", "text": "Clears command blocks"},
+      {"args": "remove <stack> <nr>", "text": "Removes a block"},
+      {"args": "move <stack> <source nr> <target nr>", "text": "Moves a block"},
+      {"args": "add <stack> <wild card>", "text": "Adds a block"}
+    ]
+  },
+  {
+    "name": "mirv_calcs",
+    "summary": "Calculations that other commands can use as a source of positions, angles and more",
+    "usage": [
+      {"args": "handle add value <name> <handle>", "text": "Add a new calc with a constant value"},
+      {"args": "handle add index <name> <index>", "text": "Add a new index calc"},
+      {"args": "handle add key <name> <key number>", "text": "Add a new key calc (like spectator HUD)"},
+      {"args": "handle add activeWeapon <name> <parent calc handle name> <get world>", "text": "Add an active weapon calc, <get world> is 0 or 1"},
+      {"args": "handle add localPlayer <name>", "text": "Add localPlayer calc"},
+      {"args": "handle add observerTarget <name> <parent calc handle name>", "text": "Add observer target calc (use e.g. localPlayer calc as parent name)."},
+      {"args": "handle add or <name> <name A> <name B>", "text": "Add an OR calc"},
+      {"args": "handle add ownerEntity <name> <calc handle name> <max depth>", "text": "The owner of an entity"},
+      {"args": "handle remove <calc name>", "text": "Remove calc named <calc name>"},
+      {"args": "handle print", "text": "Print calcs"},
+      {"args": "handle test <calc name>", "text": "Test a calc"},
+      {"args": "handle edit <calc name> handle <handle>", "text": "Set handle"},
+      {"args": "handle edit <calc name> index <index>", "text": "Set index"},
+      {"args": "handle edit <calc name> key <key>", "text": "Set key"},
+      {"args": "handle edit <calc name> getWorld 0|1", "text": "Use the world model of the weapon"},
+      {"args": "vecAng add value <name> <X> <Y> <Z> <r X> <r Y> <r Z>", "text": "Add a new calc with a constant value"},
+      {"args": "vecAng add offset <name> <parent name> <offset name> <order>", "text": "Add a new offset calc, <order>: 0 rotate first then offset, 1: offset first then rotate"},
+      {"args": "vecAng add add <name> <name A> <name B>", "text": "A + B"},
+      {"args": "vecAng add subtract <name> <name A> <name B>", "text": "A - B"},
+      {"args": "vecAng add handle <name> <handle calc name>", "text": "Add a calc that gets its values from an entity using a handle calc named <handle calc name>"},
+      {"args": "vecAng add handleEye <name> <handle calc name>", "text": "Add a calc that gets its values from an entity's eye point using a handle calc named <handle calc name>"},
+      {"args": "vecAng add handleAttachment <name> <handle calc name> <attachment name>", "text": "Add a calc that gets its values from an entity's attachment"},
+      {"args": "vecAng add or <name> <name A> <name B>", "text": "Add an OR calc"},
+      {"args": "vecAng add cam <name> <cam calc name>", "text": "Adds a calc that gets its values from a cam calc named <cam calc name>"},
+      {"args": "vecAng add motionProfile2 <name> <parent name> <track handle name>", "text": "Add a velocity motion profile calc, <parent name> is the motion target, <track handle name> is used to detect target changes (reset)"},
+      {"args": "vecAng add switchInterp <name> <source vec ang name> <switch handle name> <reset handle name> <hold time> <interp time>", "text": "When the switch handle changes, hold the last value for the hold time, then blend to the new one over the interp time. A change of the reset handle takes effect at once."},
+      {"args": "vecAng add localToGlobal <name> <source vec ang name> <handle name>", "text": "Add a calc that transforms from local <switch handle name> space <source vec ang name> to global space"},
+      {"args": "vecAng add globalToLocal <name> <source vec ang name> <handle name>", "text": "Add a calc that transforms to local <switch handle name> space <source vec ang name> from global space"},
+      {"args": "vecAng add collisionClip <name> <source vec ang name> <clip to vec ang name> <ignore handle name> <safe zone dist>", "text": "Checks for collisions between source and clipTo and if there are any moves source nearer to clip accordingly"},
+      {"args": "vecAng remove <calc name>", "text": "Remove calc named <calc name>"},
+      {"args": "vecAng print", "text": "Print calcs"},
+      {"args": "vecAng test <calc name>", "text": "Test a calc"},
+      {"args": "vecAng edit <calc name> x <value>", "text": "Set x"},
+      {"args": "vecAng edit <calc name> y <value>", "text": "Set y"},
+      {"args": "vecAng edit <calc name> z <value>", "text": "Set z"},
+      {"args": "vecAng edit <calc name> rX <value>", "text": "Set r x"},
+      {"args": "vecAng edit <calc name> rY <value>", "text": "Set r y"},
+      {"args": "vecAng edit <calc name> rZ <value>", "text": "Set r z"},
+      {"args": "vecAng edit <calc name> order <value>", "text": "Set order"},
+      {"args": "vecAng edit <calc name> eyeVec <value>", "text": "Set eye vec"},
+      {"args": "vecAng edit <calc name> eyeAng <value>", "text": "Set eye ang"},
+      {"args": "vecAng edit <calc name> attachmentName <value>", "text": "Set attachment name"},
+      {"args": "vecAng edit <calc name> limXVelo <value>", "text": "X-location velocity limit in inch"},
+      {"args": "vecAng edit <calc name> limXAcel <value>", "text": "X-location acceleration limit in inch"},
+      {"args": "vecAng edit <calc name> limYVelo <value>", "text": "Y-location velocity limit in inch"},
+      {"args": "vecAng edit <calc name> limYAcel <value>", "text": "Y-location acceleration limit in inch"},
+      {"args": "vecAng edit <calc name> limZVelo <value>", "text": "Z-location velocity limit in inch"},
+      {"args": "vecAng edit <calc name> limZAcel <value>", "text": "Z-location acceleration limit in inch"},
+      {"args": "vecAng edit <calc name> limAngVelo <value>", "text": "Angular velocity limit in degrees"},
+      {"args": "vecAng edit <calc name> limAngAcel <value>", "text": "Angular acceleration limit in degrees"},
+      {"args": "vecAng edit <calc name> rotShortestPath 0|1", "text": "If to rotate shortest path"},
+      {"args": "vecAng edit <calc name> holdTime <value>", "text": "Set hold time"},
+      {"args": "vecAng edit <calc name> interpTime <value>", "text": "Set interp time"},
+      {"args": "vecAng edit <calc name> safeZoneDist <safe zone dist>", "text": "Set safe zone distance"},
+      {"args": "vecAng edit <calc name> smoothTime <value>", "text": "Set 0 to disable, greater than 0 for smoothing out time in seconds"},
+      {"args": "vecAng edit <calc name> sleepTime <value>", "text": "Set time to hold before smoothing out"},
+      {"args": "vecAng edit <calc name> ignoreSome 0|1", "text": "If to ignore some more entities"},
+      {"args": "cam add cam <name> <file path> <start time>|current", "text": "Adds a mirv_camio file as calc"},
+      {"args": "cam add game <name>", "text": "Current game camera"},
+      {"args": "cam add current <name>", "text": "Current camera (depends on mirv_cam order and overrides)"},
+      {"args": "cam add player <name> <player handle calc name>", "text": "Camera of player"},
+      {"args": "cam add smooth <name> <parent cam calc name> <track handle calc name>", "text": "Smooth calc"},
+      {"args": "cam add vecAngFov <name> <vec ang calc name> <fov calc name>", "text": "Combine a vecAng and a fov calc into a cam calc"},
+      {"args": "cam remove <calc name>", "text": "Remove calc named <calc name>"},
+      {"args": "cam print", "text": "Print calcs"},
+      {"args": "cam test <calc name>", "text": "Test a calc"},
+      {"args": "cam edit <calc name> halfTime <half time secs>", "text": "Half time of the smoothing for position, angles and field of view"},
+      {"args": "cam edit <calc name> halfTimeVec <half time secs>", "text": "Half time for the position"},
+      {"args": "cam edit <calc name> halfTimeAng <half time secs>", "text": "Half time for the angles"},
+      {"args": "cam edit <calc name> halfTimeFov <half time secs>", "text": "Half time for the field of view"},
+      {"args": "cam edit <calc name> rotShortestPath 0|1", "text": "If to rotate shortest path"},
+      {"args": "cam edit <calc name> filePath <file path>", "text": "Set mirv_camio input file name / path"},
+      {"args": "cam edit <calc name> startTime <start time>|current", "text": "Set the time at which the file starts"},
+      {"args": "fov add cam <name> <cam calc name>", "text": "Adds a calc that gets its values from a cam calc named <cam calc name>"},
+      {"args": "fov remove <calc name>", "text": "Remove calc named <calc name>"},
+      {"args": "fov print", "text": "Print calcs"},
+      {"args": "fov test <calc name>", "text": "Test a calc"},
+      {"args": "fov edit <calc name> <option> <value>", "text": "Edit a calc"},
+      {"args": "bool add and <name> <bool calc name A> <bool calc name B>", "text": "Returns AND of the bool calcs if valid"},
+      {"args": "bool add or <name> <bool calc name A> <bool calc name B>", "text": "Returns OR of the bool calcs if valid"},
+      {"args": "bool add not <name> <bool calc name>", "text": "Returns NOT of bool calc if valid"},
+      {"args": "bool add handle <name> <handle calc name>", "text": "Returns true if handleCalc is valid"},
+      {"args": "bool add vecAng <name> <vec ang calc name>", "text": "Returns true if vecAngCalc is valid"},
+      {"args": "bool add alive <name> <handle calc name>", "text": "Returns true if alive"},
+      {"args": "bool add handlesEqual <name> <handle calc name A> <handle calc name B>", "text": "True if both handles are equal"},
+      {"args": "bool add intsEqual <name> <int calc name A> <int calc name B>", "text": "True if both integers are equal"},
+      {"args": "bool add classnameMatches <name> <handle calc name> <wild card string>", "text": "True if the entity's class name matches the wildcard string"},
+      {"args": "bool remove <calc name>", "text": "Remove calc named <calc name>"},
+      {"args": "bool print", "text": "Print calcs"},
+      {"args": "bool test <calc name>", "text": "Test a calc"},
+      {"args": "bool edit <calc name> <option> <value>", "text": "Edit a calc"},
+      {"args": "int add value <name> <value>", "text": "A constant integer"},
+      {"args": "int add teamNumber <name> <handle calc name>", "text": "Returns team number (1 = spec, 2 = T, 3 = CT)"},
+      {"args": "int remove <calc name>", "text": "Remove calc named <calc name>"},
+      {"args": "int print", "text": "Print calcs"},
+      {"args": "int test <calc name>", "text": "Test a calc"},
+      {"args": "int edit <calc name> <option> <value>", "text": "Edit a calc"},
+      {"args": "float add value <name> <value>", "text": "A constant number"},
+      {"args": "float add if <name> <bool calc name condition> <float calc name true> <float calc name false>", "text": "One of two values, depending on a bool calc"},
+      {"args": "float remove <calc name>", "text": "Remove calc named <calc name>"},
+      {"args": "float print", "text": "Print calcs"},
+      {"args": "float test <calc name>", "text": "Test a calc"},
+      {"args": "float edit <calc name> <option> <value>", "text": "Edit a calc"}
+    ]
+  },
+  {
+    "name": "mirv_cam",
+    "summary": "Attaches the camera to an entity, moves it and changes its field of view",
+    "usage": [
+      {"args": "source calcVecAng <vec ang calc name>", "text": "Calc to use as source (<vec ang calc name> is name from mirv_calcs vecAng)"},
+      {"args": "source handle none|<n>", "text": "Handle to use as source, use mirv_listentities to find the entityHandle or mirv_streams ... picker."},
+      {"args": "source origin net|view", "text": "Source origin to use"},
+      {"args": "source angles net|view", "text": "Source angles to use"},
+      {"args": "source attachment <name>", "text": "Use e.g. \"muzzle_flash\" for 3rd person weapon entities for great results."},
+      {"args": "source originUse <use X> <use Y> <use Z>", "text": "Use 0 for don't use, 1 for use"},
+      {"args": "source anglesUse <use rot X> <use rot Y> <use rot Z>", "text": "Use 0 for don't use, 1 for use"},
+      {"args": "source calcVecAngClear", "text": "Clear source (overrides handle, origin, angles, attachment, attachmentNone)"},
+      {"args": "source attachmentNone", "text": "Use no attachment"},
+      {"args": "fov calc <fov calc name>", "text": "Calc to use as source (<fov calc name> is name from mirv_calcs fov)"},
+      {"args": "fov calcClear", "text": "Clear calc"},
+      {"args": "offset none", "text": "No camera offset"},
+      {"args": "offset <X forward> <Y left> <Z up> [<rot XForward> <rot YLeft> <rot ZUp>]", "text": "Camera offset location, rotation optional, floating point values"},
+      {"args": "order default", "text": "Restore default override order"},
+      {"args": "order print", "text": "Print current override order"},
+      {"args": "order move <override name> <pos>", "text": "Move override <override name> to position <pos>"}
+    ]
+  },
+  {
+    "name": "mirv_camexport",
+    "summary": "Exports the camera motion to a BVH file",
+    "usage": [
+      {"args": "start <filename> <fps>", "text": "Start exporting to a BVH file"},
+      {"args": "stop", "text": "Stop exporting"},
+      {"args": "timeinfo", "text": "Print the current time"}
+    ]
+  },
+  {
+    "name": "mirv_camimport",
+    "summary": "Plays camera motion from a BVH file",
+    "usage": [
+      {"args": "basetime <new time>|current", "text": "Set the time at which the motion starts"},
+      {"args": "start <filename>", "text": "Play the motion from a BVH file"},
+      {"args": "stop", "text": "Stop playing"},
+      {"args": "toCamPath 0|1 <fov>", "text": "Convert to mirv_campath, 0 = no interp adjust | 1 (recommended) = adjust campath interpolation (to linear), <fov> Field Of View value to use (90 recommended)"}
+    ]
+  },
+  {
+    "name": "mirv_camio",
+    "summary": "Exports and imports camera motion in HLAE's own format",
+    "usage": [
+      {"args": "export start <file name>", "text": "Starts exporting to file <file name>"},
+      {"args": "export end", "text": "Stops exporting"},
+      {"args": "import start <file name>", "text": "Starts importing cam from file <file name>"},
+      {"args": "import end", "text": "Stops importing"}
+    ]
+  },
+  {
+    "name": "mirv_campath",
+    "summary": "Smooth camera paths through keyframes",
+    "usage": [
+      {"args": "add", "text": "Add the current time and view as a keyframe", "available": "afx_path add"},
+      {"args": "edit interp position default|linear|cubic", "text": "Set how the position is interpolated"},
+      {"args": "edit interp fov default|linear|cubic", "text": "Set how the field of view is interpolated"},
+      {"args": "edit interp rotation default|sLinear|sCubic", "text": "Set how the rotation is interpolated"},
+      {"args": "draw enabled 0|1", "text": "Draw the path on the screen"},
+      {"args": "draw keyAxis 0|1", "text": "Draw an axis at every keyframe"},
+      {"args": "draw keyCam 0|1", "text": "Draw a camera at every keyframe"},
+      {"args": "draw keyIndex <height>", "text": "Text height of the keyframe numbers"},
+      {"args": "edit start", "text": "Sets current demo time as new start time for the path or the selected keyframes"},
+      {"args": "edit start abs <value>", "text": "Sets a given floating point value as new start time for the path or the selected keyframes"},
+      {"args": "edit start delta(+|-)<value>", "text": "Move the path or the selected keyframes in time"},
+      {"args": "edit duration <value>", "text": "Set floating point value <value> as new duration for the path or the selected keyframes (in seconds). Please see remarks in the HLAE manual."},
+      {"args": "edit position current|(<X>|* <Y>|* <Z>|*)", "text": "Move the path or the selected keyframes, so that their middle is here. * keeps an axis as it is."},
+      {"args": "edit angles current|(<pitch Y>|* <yaw Z>|* <roll X>|*)", "text": "Give the path or the selected keyframes these angles. * keeps an axis as it is."},
+      {"args": "edit fov current|<fov>", "text": "Give the path or the selected keyframes this field of view"},
+      {"args": "edit rotate <pitch Y> <yaw Z> <roll X>", "text": "Rotate path or the selected keyframes around the middle of their bounding box by the given angles in degrees"},
+      {"args": "edit anchor #<anchor id>|(<anchor X> <anchor Y> <anchor Z> <anchor pitch Y> <anchor yaw Z> <anchor roll X>) current|(<dest X> <dest Y> <dest Z> <dest pitch Y> <dest yaw Z> <dest roll X>)", "text": "Move and turn the path, so that the anchor (a keyframe or a view) ends up at the given view"},
+      {"args": "select all", "text": "Select all points"},
+      {"args": "select none", "text": "Deselect all points"},
+      {"args": "select invert", "text": "Invert selection"},
+      {"args": "select [add] #<id begin> #<id end>", "text": "Select keyframes starting at id <id begin> and ending at id <id end>. If add is given, then selection is added to the current one."},
+      {"args": "select [add] current[(+|-)<ofs min>]|<min> #<count>", "text": "Select keyframes starting at given time and up to <count> number of keyframes. If add is given, then selection is added to the current one."},
+      {"args": "select [add] current[(+|-)<ofs min>]|<min> current[(+|-)<ofs max>]|<max>", "text": "Select keyframes between given start time and given end time. If add is given, then selection is added to the current one."},
+      {"args": "offset none|current[#<key frame nr>][(+|-)<seconds>]|<seconds>", "text": "Set an offset for the campath to be used (affects playback and various other operations)"},
+      {"args": "hold 0|1", "text": "Whether to hold the campath at start and end (1) or not (0, default)"},
+      {"args": "enabled 0|1", "text": "Set whether the camera path is active or not. Please note that at least 4 keyframes are required to activate it successfully!.", "available": "afx_path play"},
+      {"args": "clear", "text": "Removes all or the selected keyframes", "available": "afx_path clear"},
+      {"args": "print", "text": "Prints detailed information", "available": "afx_path list"},
+      {"args": "remove <id>", "text": "Removes a keyframe", "available": "afx_path remove"},
+      {"args": "load <file name>", "text": "Loads the campath from the file (XML format)", "available": "afx_path load"},
+      {"args": "save <file name>", "text": "Saves the campath to the file (XML format)", "available": "afx_path save"}
+    ]
+  },
+  {
+    "name": "mirv_cfg",
+    "summary": "General settings of HLAE",
+    "usage": [
+      {"args": "mirvForceSpectatorToolsMapOverviewShowAll 0|1", "text": "Switch mirv force spectator tools map overview show all off or on"},
+      {"args": "forceViewOverride 0|1", "text": "Switch force view override off or on"},
+      {"args": "forceViewOverrideHltv 0|1", "text": "Switch force view override hltv off or on"},
+      {"args": "viewOverrideReset 0|1", "text": "Switch view override reset off or on"},
+      {"args": "mirvPov interpDefault", "text": "Restore default interp settings"},
+      {"args": "mirvPov interpCompensateLatencyOn", "text": "Enable (approximate) latency compensation interp settings"},
+      {"args": "mirvPov interpCompensateLatencyOff", "text": "Disable (approximate) latency compensation interp settings"},
+      {"args": "mirvPov interpPingFac local|other <value>", "text": "Delay by the ping times this factor. Default: local 1, other 0."},
+      {"args": "mirvPov interpOffset local|other <value>", "text": "Constant added to the interpolation. Default: 0."},
+      {"args": "mirvPov interpFacOrg local|other <value>", "text": "Factor for the engine's own value, which depends on cl_interp. Default: 1."},
+      {"args": "fovScaling default|none|alienSwarm|sdk2013Restricted", "text": "Set default fov scaling"}
+    ]
+  },
+  {
+    "name": "mirv_cmd",
+    "summary": "Runs console commands at chosen moments of a demo",
+    "usage": [
+      {"args": "enabled 0|1", "text": "Disable / enable command system"},
+      {"args": "addTick [commandPart1] [commandPart2] ... [commandPartN]", "text": "Adds commands at the current tick"},
+      {"args": "add [commandPart1] [commandPart2] ... [commandPartN]", "text": "Adds commands at the current time"},
+      {"args": "addAtTick <tick> [commandPart1] [commandPart2] ... [commandPartN]", "text": "Adds commands at the given tick"},
+      {"args": "addAtTime <time> [commandPart1] [commandPart2] ... [commandPartN]", "text": "Adds commands at the given time"},
+      {"args": "edit start", "text": "Set current time and tick as start time / tick"},
+      {"args": "edit startTime [fTime]", "text": "Set start time, current if argument not given"},
+      {"args": "edit startTick [fTick]", "text": "Set start tick, current if argument not given"},
+      {"args": "clear", "text": "Removes all commands"},
+      {"args": "print", "text": "Prints commands / state"},
+      {"args": "remove <index>", "text": "Removes a command by its index"},
+      {"args": "load <file name>", "text": "Loads commands from the file (XML format)"},
+      {"args": "save <file name>", "text": "Saves commands to the file (XML format)"},
+      {"args": "addCurves tick <start tick> <end tick> [\"-\" [interp=(linear|cubic)] [space=rel|abs] <curve time1> <curve value1> ... <curve time N> <curve value N>]* \"--\" <formated command1> ... <formated command M>", "text": "Adds a curve based on ticks, curveTime is in [0,1]"},
+      {"args": "addCurves time <start time> <end time> [\"-\" [interp=(linear|cubic)] [space=rel|abs] <curve time1> <curve value1> ... <curve time N> <curve value N>]* \"--\" <formated command1> ... <formated command M>", "text": "Adds a curve based on time, curveTime is in [0,1]"},
+      {"args": "edit cmd <index> start [noAuto] <value>", "text": "Set the start tick or time. The end moves along, unless noAuto is given."},
+      {"args": "edit cmd <index> end [noAuto] <value>", "text": "Set the end tick or time. The start moves along, unless noAuto is given."},
+      {"args": "edit cmd <index> epsilon 0|1", "text": "Use an open (0) or closed (1) interval end"},
+      {"args": "edit cmd <index> cmd <part 1> ... <part N>", "text": "Set the command string"},
+      {"args": "edit cmd <index> formated 0|1", "text": "Whether the command string contains curve values (1) or not (0)"},
+      {"args": "edit cmd <index> curves add <curve index>", "text": "Add a curve at this position; -1 adds it at the end"},
+      {"args": "edit cmd <index> curves edit <curve index> add [abs] <key> <value>", "text": "Insert a value. With abs, the key is in the tick or time space of the command."},
+      {"args": "edit cmd <index> curves edit <curve index> edit <value index> <value>", "text": "Change a value"},
+      {"args": "edit cmd <index> curves edit <curve index> remove <value index>", "text": "Remove a value"},
+      {"args": "edit cmd <index> curves edit <curve index> clear", "text": "Remove all values"},
+      {"args": "edit cmd <index> curves edit <curve index> print", "text": "Print the values"},
+      {"args": "edit cmd <index> curves remove <curve index>", "text": "Remove a curve"},
+      {"args": "edit cmd <index> curves interp <curve index> linear|cubic", "text": "Set the interpolation of a curve"},
+      {"args": "edit cmd <index> curves clear", "text": "Remove all curves"},
+      {"args": "edit cmd <index> curves print", "text": "Print the curves"}
+    ]
+  },
+  {
+    "name": "mirv_cvar_hack",
+    "summary": "Forces the value of a console variable",
+    "usage": [
+      {"args": "<cvar name> <float value>", "text": "Force value directly, this will only work for true cvars (not cmds) and only for a subset of those, might have unwanted side effects - use with caution!"}
+    ]
+  },
+  {
+    "name": "mirv_cvar_unhide_all",
+    "summary": "Shows hidden console variables",
+    "usage": [
+      {"args": "", "text": "Make hidden and development-only variables visible"}
+    ]
+  },
+  {
+    "name": "mirv_deathmsg",
+    "summary": "Filters, changes, highlights and fakes death messages",
+    "usage": [
+      {"args": "filter add <option>=<value> ...", "text": "Change or block matching death messages. Options: attackerName, attackerId, attackerIsLocal, assisterName, assisterId, victimName, victimId, victimIsLocal, assistedflash, weapon, headshot, penetrated, dominated, revenge, wipe, noscope, thrusmoke, attackerblind."},
+      {"args": "filter edit <list nr> <option>=<value> ...", "text": "Change an entry of the filter list"},
+      {"args": "fake <option>=<value> ...", "text": "Show a made-up death message. It needs a real one earlier in the demo."},
+      {"args": "lifetime default|<seconds>", "text": "How long death messages stay on the screen"},
+      {"args": "lifetimeMod default|<value>", "text": "Lifetime factor for death messages of the \"local\" player"},
+      {"args": "localPlayer default|<user id>|x<XUID>|k<spectator key>", "text": "Who counts as the \"local\" player, whose death messages are highlighted"},
+      {"args": "help id", "text": "Explain the ways to name a player"},
+      {"args": "filter move <list nr> <target list nr>", "text": "Move entry in list"},
+      {"args": "filter remove <list nr>", "text": "Remove entry in list"},
+      {"args": "filter clear", "text": "Clear filter list"},
+      {"args": "filter print", "text": "Print current list entries"},
+      {"args": "debug 0|1", "text": "Print debug information about death messages"},
+      {"args": "showNumbers 0|1|2", "text": "Default (0), only numbers (1), prepend numbers (2)"}
+    ]
+  },
+  {
+    "name": "mirv_exec",
+    "summary": "Runs a command with arguments that contain special characters",
+    "usage": [
+      {"args": "<command name> \"<arg1>\" ... \"<arg N>\"", "text": "Pass arguments <arg1> to <arg N> to command named <command name>, use {QUOTE} for \", \\{ for {, \\} for }"}
+    ]
+  },
+  {
+    "name": "mirv_fix",
+    "summary": "Fixes for problems of the game",
+    "usage": [
+      {"args": "physicsMaxFps <float FPSval>", "text": "Set the FPS limit for physics"},
+      {"args": "blockObserverTarget 0|1", "text": "Fixes unwanted player switching e.g. upon bomb plant (blocks C_BasePlayer::RecvProxy_ObserverTarget)."},
+      {"args": "oldDuckFix 0|1", "text": "Can fix player stuck in duck for old demos"},
+      {"args": "playerAnimState 0|1|2|3", "text": "Fixes twitching of player arms, see https://github.com/advancedfx/advancedfx/wiki/Source:Smoother-Demos , 0 - disabled, 1 - enabled, 2/3 - debug"},
+      {"args": "demoIndexTicks <value>", "text": "Set to 1 or greater to enable indexing (sane values are 1920 ticks or greater), set 0 or less to disable"},
+      {"args": "forcePostDataUpdateChanged -1|<entity index>", "text": "Force data updates for one entity; -1 turns it off"},
+      {"args": "suppressFileCRCCheck 0|1", "text": "This is only useful with HLAE special builds and it's on by default"},
+      {"args": "panoramaTiming 0", "text": "Shortcut for mirv_fix panoramaTiming disable"},
+      {"args": "panoramaTiming 1", "text": "Shortcut for mirv_fix panoramaTiming factor 1"},
+      {"args": "panoramaTiming factor <factor>", "text": "Use realtime multiplied with <factor>"},
+      {"args": "panoramaTiming framerate <frame rate or fps>", "text": "Fix Panorama UI timing (default: 1)"},
+      {"args": "panoramaTiming disable", "text": "Restore original broken behavior"},
+      {"args": "selectedPlayerGlow 0|1|2", "text": "1: Game default, 2: Always glow, 0 : never glow"},
+      {"args": "forceDoAnimationEvents 0|1", "text": "Only useful in combination with replacing old models with new ones for forcing animation events to be played, default is 0 (off)"},
+      {"args": "suppressHostError 0|1", "text": "Switch suppress host error off or on"}
+    ]
+  },
+  {
+    "name": "mirv_force_spectatortools",
+    "summary": "Forces the spectator tools on",
+    "usage": [
+      {"args": "0|1", "text": "If to force spectator tools"}
+    ]
+  },
+  {
+    "name": "mirv_fov",
+    "summary": "Changes the field of view",
+    "usage": [
+      {"args": "handleZoom enabled 0|1", "text": "Enable (1), disable (0)"},
+      {"args": "handleZoom minUnzoomedFov current", "text": "Set current fov as threshold"},
+      {"args": "handleZoom minUnzoomedFov [real] <f>", "text": "Set floating point value <f> as threshold"},
+      {"args": "[real] <f>", "text": "Override fov with given floating point value <f>"},
+      {"args": "default", "text": "Revert to the game's default behaviour"}
+    ]
+  },
+  {
+    "name": "mirv_gameoverlay",
+    "summary": "Turns the Steam overlay on or off",
+    "usage": [
+      {"args": "enabled 0|1", "text": "Disable/Enable the GameOverlay (will only do something useful when it was enabled initially)"}
+    ]
+  },
+  {
+    "name": "mirv_guides",
+    "summary": "Draws guides on the screen, such as the rule of thirds",
+    "usage": [
+      {"args": "phiGrid enabled 0|1", "text": "Switch enabled off or on"},
+      {"args": "ruleOfThirds enabled 0|1", "text": "Switch enabled off or on"}
+    ]
+  },
+  {
+    "name": "mirv_input",
+    "summary": "Free camera, controlled with keyboard and mouse",
+    "usage": [
+      {"args": "cfg smooth enabled 0|1", "text": "Disable / enable smoothing"},
+      {"args": "cfg smooth halfTime <half time secs>", "text": "Half time of the smoothing for position, angles and field of view"},
+      {"args": "cfg smooth halfTimeVec <half time secs>", "text": "Half time of the smoothing for the position"},
+      {"args": "cfg smooth halfTimeAng <half time secs>", "text": "Half time of the smoothing for the angles"},
+      {"args": "cfg smooth halfTimeFov <half time secs>", "text": "Half time of the smoothing for the field of view"},
+      {"args": "cfg smooth rotShortestPath 0|1", "text": "If to rotate shortest path"},
+      {"args": "cfg rotLocalSpace 0|1", "text": "Enable rotating in local space instead of global space"},
+      {"args": "cfg stepFactor <val>", "text": "Where 1 <= <val> <= 8"},
+      {"args": "cfg mouseMoveSupport 0|1", "text": "Disable / Enable mouse move support (use left / right mouse button)"},
+      {"args": "cfg offsetMode last|ownLast|game|current", "text": "Default: current, last = old method (last outputted), ownLast = as outputted by mirv_input, game = as outputted by game, current = as outputted by current overrides"},
+      {"args": "cfg msens <value>", "text": "Set mouse sensitivity"},
+      {"args": "cfg ksens <value>", "text": "Set keyboard sensitivity"},
+      {"args": "cfg kForwardSpeed <value>", "text": "Forward speed of the keyboard"},
+      {"args": "cfg kBackwardSpeed <value>", "text": "Backward speed of the keyboard"},
+      {"args": "cfg kLeftSpeed <value>", "text": "Left speed of the keyboard"},
+      {"args": "cfg kRightSpeed <value>", "text": "Right speed of the keyboard"},
+      {"args": "cfg kUpSpeed <value>", "text": "Up speed of the keyboard"},
+      {"args": "cfg kDownSpeed <value>", "text": "Down speed of the keyboard"},
+      {"args": "cfg kPitchPositiveSpeed <value>", "text": "Pitch positive speed of the keyboard"},
+      {"args": "cfg kPitchNegativeSpeed <value>", "text": "Pitch negative speed of the keyboard"},
+      {"args": "cfg kYawPositiveSpeed <value>", "text": "Yaw positive speed of the keyboard"},
+      {"args": "cfg kYawNegativeSpeed <value>", "text": "Yaw negative speed of the keyboard"},
+      {"args": "cfg kRollPositiveSpeed <value>", "text": "Roll positive speed of the keyboard"},
+      {"args": "cfg kRollNegativeSpeed <value>", "text": "Roll negative speed of the keyboard"},
+      {"args": "cfg kFovPositiveSpeed <value>", "text": "Fov positive speed of the keyboard"},
+      {"args": "cfg kFovNegativeSpeed <value>", "text": "Fov negative speed of the keyboard"},
+      {"args": "cfg mYawSpeed <value>", "text": "Yaw speed of the mouse"},
+      {"args": "cfg mPitchSpeed <value>", "text": "Pitch speed of the mouse"},
+      {"args": "cfg mFovPositiveSpeed <value>", "text": "Fov positive speed of the mouse"},
+      {"args": "cfg mFovNegativeSpeed <value>", "text": "Fov negative speed of the mouse"},
+      {"args": "cfg mForwardSpeed <value>", "text": "Forward speed of the mouse"},
+      {"args": "cfg mBackwardSpeed <value>", "text": "Backward speed of the mouse"},
+      {"args": "cfg mLeftSpeed <value>", "text": "Left speed of the mouse"},
+      {"args": "cfg mRightSpeed <value>", "text": "Right speed of the mouse"},
+      {"args": "cfg mUpSpeed <value>", "text": "Up speed of the mouse"},
+      {"args": "cfg mDownSpeed <value>", "text": "Down speed of the mouse"},
+      {"args": "position <x> <y> <z>", "text": "Set new position (only useful in camera input mode), use * where you don't want changes"},
+      {"args": "angles <y pitch> <x roll> <z yaw>", "text": "Set new angles (only useful in camera input mode), use * where you don't want changes"},
+      {"args": "fov [real] <fov>", "text": "Set new fov (only useful in camera input mode)", "available": "afx_cam fov"},
+      {"args": "camera", "text": "Enable camera input mode, see HLAE manual for keybinds etc", "available": "afx_cam on"},
+      {"args": "end", "text": "End input mode(s)", "available": "afx_cam off"},
+      {"args": "mem ...", "text": "Store, use, save and load camera views"}
+    ]
+  },
+  {
+    "name": "mirv_listentities",
+    "summary": "Lists the entities in the game",
+    "usage": [
+      {"args": "[isPlayer=1] [sort=distance] [class=<class name>]", "text": "List entities, optionally only players, sorted by distance or of one class. * is a wildcard in the class name."}
+    ]
+  },
+  {
+    "name": "mirv_loadlibrary",
+    "summary": "Loads a DLL into the game",
+    "usage": [
+      {"args": "<dll file path>", "text": "Load DLL at given path"}
+    ]
+  },
+  {
+    "name": "mirv_models",
+    "summary": "Replaces models",
+    "usage": [
+      {"args": "replace byWcName debug 0|1", "text": "Switch debug off or on"},
+      {"args": "replace byWcName add <wild card name source> <name target> [<transparent=0|1>]", "text": "Add a replacement, <transparent> defaults to 1 if omitted and tries to hide the replacement a bit more from the engine"},
+      {"args": "replace byWcName remove <index>", "text": "Remove a replacement"},
+      {"args": "replace byWcName move <source index> <target index>", "text": "Move a replacement in the list"},
+      {"args": "replace byWcName print", "text": "Print the replacements"},
+      {"args": "replace byWcName clear", "text": "Remove all replacements"}
+    ]
+  },
+  {
+    "name": "mirv_panorama_toggledebugger",
+    "summary": "Opens the debugger of the game's interface",
+    "usage": [
+      {"args": "", "text": "Open or close the Panorama UI debugger"}
+    ]
+  },
+  {
+    "name": "mirv_pgl",
+    "summary": "Sends game data to other programs over a WebSocket",
+    "usage": [
+      {"args": "url <url>", "text": "Set url to use with start"},
+      {"args": "events enabled 0|1", "text": "Switch enabled off or on"},
+      {"args": "events useCache 0|1", "text": "Switch use cache off or on"},
+      {"args": "events whitelist clear", "text": "Clear"},
+      {"args": "events whitelist add <event name>", "text": "Add an event to the whitelist"},
+      {"args": "events whitelist remove <event name>", "text": "Remove an event from the whitelist"},
+      {"args": "events blacklist clear", "text": "Clear"},
+      {"args": "events blacklist add <event name>", "text": "Add an event to the blacklist"},
+      {"args": "events blacklist remove <event name>", "text": "Remove an event from the blacklist"},
+      {"args": "events enrich clear", "text": "Clear"},
+      {"args": "events enrich eventProperty useridWithSteamId|entnumWithOrigin|entnumWithAngles|useridWithEyePosition|useridWithEyeAngles <event name> <property>", "text": "Set event property"},
+      {"args": "events enrich clientTime 0|1", "text": "Switch client time off or on"},
+      {"args": "events enrich tick 0|1", "text": "Switch tick off or on"},
+      {"args": "events enrich systemtime 0|1", "text": "Switch systemtime off or on"},
+      {"args": "start", "text": "(Re-)Starts connection to websocket server"},
+      {"args": "stop", "text": "Stops connection to websocket server"},
+      {"args": "dataStart", "text": "Start sending data"},
+      {"args": "dataStop", "text": "Stop sending data"},
+      {"args": "draw <option> ...", "text": "Controls on-screen data drawing"}
+    ]
+  },
+  {
+    "name": "mirv_pov",
+    "summary": "Shows a GOTV demo from the view of one player",
+    "usage": [
+      {"args": "<player entity index>", "text": "Needs to be set before loading demo / connecting! Forces POV on a GOTV to the given player entity index, set 0 to disable"}
+    ]
+  },
+  {
+    "name": "mirv_replace_name",
+    "summary": "Replaces player names",
+    "usage": [
+      {"args": "filter add <id user>|trace|x<X uid>|xTrace|k<spectator key> <new name> [<mode>]", "text": "<mode>: 1 name only, 2 decorated, 3 both (default)"},
+      {"args": "filter edit <list nr> id <id user>|trace|x<X uid>|xTrace|k<spectator key>", "text": "Set new ID"},
+      {"args": "filter edit <list nr> name <name>", "text": "Set new name"},
+      {"args": "filter move <list nr> <target list nr>", "text": "Move entry in list"},
+      {"args": "filter remove <list nr>", "text": "Remove entry in list"},
+      {"args": "filter removeMatching <id user>|trace|x<X uid>|xTrace|k<spectator key>", "text": "Remove entries that currently match"},
+      {"args": "filter clear", "text": "Clear filter list"},
+      {"args": "filter print", "text": "Print current list entries"},
+      {"args": "debug 0|1", "text": "Print names as the game asks for them"},
+      {"args": "help id", "text": "Explain the ways to name a player"}
+    ]
+  },
+  {
+    "name": "mirv_replace_team_name",
+    "summary": "Replaces team names, flags and logos",
+    "usage": [
+      {"args": "add <team number> <team name> (\"clanName=<text>\"|\"flagImageString=<text>\"|\"logoImageString=<text>\")*", "text": "Replace team text(s) (team numbers: 1 = Spectator, 2 = TERRORIST, 3 = CT, ...)"},
+      {"args": "remove <team number>", "text": "Remove a team's replacement"},
+      {"args": "clear", "text": "Remove all replacements"},
+      {"args": "print", "text": "Print the replacements"},
+      {"args": "debug 0|1", "text": "Print debug information"}
+    ]
+  },
+  {
+    "name": "mirv_skip",
+    "summary": "Jumps through a demo by ticks or time",
+    "usage": [
+      {"args": "tick <value>", "text": "Skip a number of ticks; negative values go back"},
+      {"args": "tick to <value>", "text": "Go to a demo tick"},
+      {"args": "time <value>", "text": "Skip a number of seconds; negative values go back"},
+      {"args": "time to <value>", "text": "Go to a demo time in seconds"},
+      {"args": "time toGame <value>", "text": "Go to a game time in seconds"}
+    ]
+  },
+  {
+    "name": "mirv_snd_filter",
+    "summary": "Blocks sounds",
+    "usage": [
+      {"args": "block <mask>", "text": "Block sounds that match. * is a wildcard."},
+      {"args": "print", "text": "Prints current blocks"},
+      {"args": "remove <index>", "text": "Removes the block with index <index> (You can get that from the print sub-command)"},
+      {"args": "clear", "text": "Clears all blocks"},
+      {"args": "debug 0|1", "text": "Print sounds played into console"}
+    ]
+  },
+  {
+    "name": "mirv_snd_timescale",
+    "summary": "Changes the speed at which sounds play",
+    "usage": [
+      {"args": "<value>", "text": "Override sound system host_timescale value with floating point value <value>"},
+      {"args": "default", "text": "Don't override"}
+    ]
+  },
+  {
+    "name": "mirv_spec_player_key",
+    "summary": "Spectates the player in a slot",
+    "usage": [
+      {"args": "<key number>", "text": "Spectate player for given spectator slot key number"}
+    ]
+  },
+  {
+    "name": "mirv_streams",
+    "summary": "Records the game in one or more layers, such as the world, the players or depth",
+    "usage": [
+      {"args": "edit <stream name> forceBuildingCubeMaps 0|1", "text": "Always force building_cubemaps 1 for this stream, or let HLAE decide"},
+      {"args": "add normal <name>", "text": "Add a normal stream named <name>"},
+      {"args": "add baseFx <name>", "text": "Add a baseFx stream named <name>"},
+      {"args": "add hudWhite <name>", "text": "Add a hud stream on white background named <name>"},
+      {"args": "add hudBlack <name>", "text": "Add a hud stream on black background named <name>"},
+      {"args": "add depth <name> [draw]", "text": "Add a depth stream named <name>. Draw to force the old method."},
+      {"args": "add matteWorld <name>", "text": "Add a matte world stream named <name>"},
+      {"args": "add depthWorld <name> [draw]", "text": "Add a depth world stream named <name>. Draw to force the old method."},
+      {"args": "add matteEntity <name>", "text": "Add a matte entity stream named <name>"},
+      {"args": "add depthEntity <name> [draw]", "text": "Add a depth entity stream named <name>. Draw to force the old method."},
+      {"args": "add alphaMatteEntity <name>", "text": "Deprecated. Add an alpha matte entity stream named <name>."},
+      {"args": "add alphaMatte <name>", "text": "Deprecated. Add an alpha matte stream named <name>."},
+      {"args": "add alphaEntity <name>", "text": "Deprecated. Add an alpha entity stream named <name>."},
+      {"args": "add alphaWorld <name>", "text": "Deprecated. Add an alpha world stream named <name>."},
+      {"args": "add matte <name>", "text": "Add a matte stream named <name>"},
+      {"args": "remove <stream name>", "text": "Remove a stream named <stream name>, you can get the name from mirv_streams print"},
+      {"args": "preview <stream name> [<slot>]", "text": "Preview the stream named <stream name>, you can get the name from mirv_streams print. To end previewing enter \"\" (empty string) for <stream name>!."},
+      {"args": "previewSuspend 0|1", "text": "If to suspend preview of all streams"},
+      {"args": "record name <name>", "text": "Set record name to <name>, the full path of it is {RECORD_PATH}"},
+      {"args": "record take <name>", "text": "Set take name ({TAKE}) to <name>"},
+      {"args": "record format tga|bmp", "text": "Set record format to tga or bmp"},
+      {"args": "record presentOnScreen 0|1", "text": "Whether to show recording on screen (where possible) (1) [May cause epileptic seizures!] or not (0)"},
+      {"args": "record matPostprocessEnable <value>", "text": "Positive value: Force integer value <value> for mat_postprocess_enable during recording (changing not recommended)"},
+      {"args": "record matDynamicTonemapping <value>", "text": "Positive value: Force integer value <value> for mat_dynamic_tonemapping during recording (changing not recommended)"},
+      {"args": "record matMotionBlurEnabled <value>", "text": "Positive value: Force integer value <value> for mat_motion_blur_enabled during recording (changing not recommended)"},
+      {"args": "record matForceTonemapScale <value>", "text": "Positive value: Force floating point value <value> for mat_force_tonemap_scale during recording (can fix random bomb plant brightness if enabled, but breaks auto brightness adjustment)"},
+      {"args": "record startMovieWav 0|1", "text": "Whether to record WAV audio (1) or not (0)"},
+      {"args": "record voices 0|1", "text": "Whether to record voice WAV audio into separate files (1) or not (0)"},
+      {"args": "record campath enabled 0|1", "text": "Disable (0) or enable (1)"},
+      {"args": "record cam enabled 0|1", "text": "Disable (0) or enable (1)"},
+      {"args": "record fps default|<value>", "text": "Allows to override input FPS for games where we can not detect it (not needed for CS:GO)"},
+      {"args": "record start", "text": "Begin recording", "available": "afx_record start"},
+      {"args": "record end", "text": "End recording", "available": "afx_record stop"},
+      {"args": "actions print", "text": "Print available actions"},
+      {"args": "actions remove <action name>", "text": "Remove an action named <action name>"},
+      {"args": "previewEnd [<slot>]", "text": "End preview"},
+      {"args": "print", "text": "Print current streams"},
+      {"args": "print2", "text": "Print current streams"},
+      {"args": "record voices path <path>", "text": "Output file for the voice of each player"},
+      {"args": "record campath path <path>", "text": "Output file for the camera path"},
+      {"args": "record cam path <path>", "text": "Output file for the camera motion"},
+      {"args": "record startMovieWavPath <path>", "text": "Output file for the sound"},
+      {"args": "actions add glowColorMap <action name>", "text": "Add an action that maps glow colors; edit it after adding"},
+      {"args": "move <stream name> <move before id>", "text": "Move stream before <move before id>, get the ID from mirv_streams print (first column)"},
+      {"args": "mainStream none", "text": "Never use a main stream, instead always do a (hidden) render to cache the scene state"},
+      {"args": "mainStream firstActive", "text": "Default: The first stream recorded or previewed is considered the main stream"},
+      {"args": "mainStream first", "text": "The first stream in the list is considered the main stream"},
+      {"args": "mainStream set <stream name>", "text": "Set a stream named <stream name> to use as main stream"},
+      {"args": "edit <stream name> record 0|1", "text": "Whether to record this stream with mirv_streams record - 0 = record off, 1 = RECORD ON"},
+      {"args": "edit <stream name> settings <name>", "text": "Set recording settings to use from mirv_streams settings"},
+      {"args": "edit <stream name> streamA <option> ...", "text": "Edit the first of two combined streams"},
+      {"args": "edit <stream name> streamB <option> ...", "text": "Edit the second of two combined streams"},
+      {"args": "edit <stream name> streamCombineType aRedAsAlphaBColor|aColorBRedAsAlpha", "text": "Which of the two streams gives the color and which the transparency"},
+      {"args": "edit <stream name> attachCommands <command string1> [<command string2>] ... [<command string N>]", "text": "Set command strings to be executed when stream is attached"},
+      {"args": "edit <stream name> detachCommands <command string1> [<command string2>] ... [<command string N>]", "text": "Set command strings to be executed when stream is detached"},
+      {"args": "edit <stream name> drawHud -1|0|1", "text": "Whether to draw HUD for this stream - -1 = no change, 0 = don't draw, 1 = draw"},
+      {"args": "edit <stream name> drawViewModel -1|0|1", "text": "Whether to draw view model (in-eye weapon) for this stream - -1 = no change, 0 = don't draw, 1 = draw"},
+      {"args": "edit <stream name> captureType <type>", "text": "What the stream captures, for example normal or depth24"},
+      {"args": "edit <stream name> disableFastPath 0|1", "text": "Whether to disable fast path for this stream (required for some features, e.g. detailed entity handles)."},
+      {"args": "edit <stream name> picker ent 0|1", "text": "Tell picker if entity is visible (1) or not (0). (Or start picking with 1.)."},
+      {"args": "edit <stream name> picker mat 0|1", "text": "Tell picker if material is visible (1) or not (0). (Or start picking with 1.)."},
+      {"args": "edit <stream name> picker print", "text": "Prints currently picked result set (entities / materials)"},
+      {"args": "edit <stream name> picker stop", "text": "Stop picking"},
+      {"args": "edit <stream name> actionFilter add <material name mask> <action name>", "text": "Add a new filter action"},
+      {"args": "edit <stream name> actionFilter remove <action id>", "text": "Removes action with id number <action id>"},
+      {"args": "edit <stream name> actionFilter move <action id> <before id>", "text": "Moves action with id number <action id> before action with id <before id> (<before id> value can be 1 greater than the last id to move at the end)"},
+      {"args": "edit <stream name> actionFilter print", "text": "Print current filter actions"},
+      {"args": "edit <stream name> actionFilter clear", "text": "Remove all actions from actionfilter"},
+      {"args": "edit <stream name> clientEffectTexturesAction <action name>", "text": "How the stream draws client effect textures"},
+      {"args": "edit <stream name> worldTexturesAction <action name>", "text": "How the stream draws world textures"},
+      {"args": "edit <stream name> skyBoxTexturesAction <action name>", "text": "How the stream draws sky box textures"},
+      {"args": "edit <stream name> staticPropTexturesAction <action name>", "text": "How the stream draws static prop textures"},
+      {"args": "edit <stream name> cableAction <action name>", "text": "How the stream draws cable"},
+      {"args": "edit <stream name> playerModelsAction <action name>", "text": "How the stream draws player models"},
+      {"args": "edit <stream name> weaponModelsAction <action name>", "text": "How the stream draws weapon models"},
+      {"args": "edit <stream name> statTrakAction <action name>", "text": "How the stream draws stat trak"},
+      {"args": "edit <stream name> shellModelsAction <action name>", "text": "How the stream draws shell models"},
+      {"args": "edit <stream name> otherModelsAction <action name>", "text": "How the stream draws other models"},
+      {"args": "edit <stream name> decalTexturesAction <action name>", "text": "How the stream draws decal textures"},
+      {"args": "edit <stream name> effectsAction <action name>", "text": "How the stream draws effects"},
+      {"args": "edit <stream name> shellParticleAction <action name>", "text": "How the stream draws shell particle"},
+      {"args": "edit <stream name> otherParticleAction <action name>", "text": "How the stream draws other particle"},
+      {"args": "edit <stream name> stickerAction <action name>", "text": "How the stream draws sticker"},
+      {"args": "edit <stream name> errorMaterialAction <action name>", "text": "How the stream draws error material"},
+      {"args": "edit <stream name> otherAction <action name>", "text": "How the stream draws other"},
+      {"args": "edit <stream name> writeZAction <action name>", "text": "How the stream draws write z"},
+      {"args": "edit <stream name> devAction", "text": "How the stream draws dev (read only)"},
+      {"args": "edit <stream name> otherEngineAction", "text": "How the stream draws other engine (read only)"},
+      {"args": "edit <stream name> otherSpecialAction", "text": "How the stream draws other special (read only)"},
+      {"args": "edit <stream name> vguiAction <action name>", "text": "How the stream draws vgui"},
+      {"args": "edit <stream name> clear 0|1", "text": "Whether to clear (black) before rendering or not"},
+      {"args": "edit <stream name> clearBeforeHud none|black|white", "text": "Clear with color before HUD is drawn"},
+      {"args": "edit <stream name> depthVal <value>", "text": "Set new minimum depth floating point value <value>"},
+      {"args": "edit <stream name> depthValMax <value>", "text": "Set new maximum depth floating point value <value>"},
+      {"args": "edit <stream name> drawZ none|gray|rgb|dithered", "text": "Use special shader to draw the z-(depth) buffer (does not support HUD atm)"},
+      {"args": "edit <stream name> drawZMode inverse|linear|log|pyramidalLinear|pyramidalLog", "text": "Mode to use for drawZ"},
+      {"args": "edit <stream name> smokeOverlayAlphaFactor <value>", "text": "Set new factor that is multiplied with smoke overlay alpha (e.g. 0 would disable it completely)."},
+      {"args": "edit <stream name> shouldForceNoVisOverride 0|1", "text": "Useful for wallhack: If to force ShouldForceNoVisOverride to return true"},
+      {"args": "edit <stream name> debugPrint 0|1", "text": "Disable / enable debug console output"},
+      {"args": "edit <stream name> testAction 0|1", "text": "Disable / enable action for developer testing purposes"},
+      {"args": "edit <stream name> man toDepth", "text": "Convert drawDepth24 actions to drawDepth and set captureType normal"},
+      {"args": "edit <stream name> man toDepth24", "text": "Convert drawDepth actions to drawDepth24 and set captureType depth24"},
+      {"args": "edit <stream name> man toDepth24ZIP", "text": "Convert drawDepth actions to drawDepth24 and set captureType depth24ZIP (might be slower than depth24)"},
+      {"args": "edit <stream name> reshade enabled 0|1", "text": "Enable / disable reshade addon on this stream (usually you want to do this on the main stream)"},
+      {"args": "edit <stream name> invalidateMap", "text": "Invalidates the material map"},
+      {"args": "edit <stream name> actionFilter addEx <option>=<value> ...", "text": "Add a filter that can also match entities, not only material names"},
+      {"args": "edit <stream name> doBloomAndToneMapping <value>", "text": "Control bloom and tone mapping for this stream"},
+      {"args": "edit <stream name> doDepthOfField <value>", "text": "Control depth of field for this stream"},
+      {"args": "record screen enabled 0|1", "text": "Disable (0, default) or enable (1) game screen recording"},
+      {"args": "record screen settings <name>", "text": "Set recording settings to use from mirv_streams settings"},
+      {"args": "record screen afterSwap 0|1", "text": "If to record after (1) swapping buffers or before (0 - default)"},
+      {"args": "record screen name <name>", "text": "Set the name used for {STREAM_NAME} in the output path of the screen recording (default: screen)"},
+      {"args": "record bvh cam 0|1", "text": "Enable (1) / Disable (0) main camera export (overrides/uses mirv_camexport actually)"},
+      {"args": "record bvh ent add <entity index> <origin type> <angles type>", "text": "Add an entity to list, <origin type> and <angles type> can be \"net\" or \"view\""},
+      {"args": "record bvh ent del <entity index>", "text": "Remove given <entity index> from list"},
+      {"args": "record bvh ent list", "text": "List current entities being exported"},
+      {"args": "record bvh ent clear", "text": "Remove all from list"},
+      {"args": "record bvh cam path <path>", "text": "BVH output file of the main camera"},
+      {"args": "record bvh ent path <path>", "text": "BVH output file of the entities"},
+      {"args": "record agr enabled 0|1", "text": "Enable (1) / Disable (0) afxGameRecording (game state recording)"},
+      {"args": "record agr path <path>", "text": "Output file of the game state recording"},
+      {"args": "actions add replace <action name> <material name> [option]*", "text": "Add an action that replaces a material. Options: overrideColor, overrideBlend, overrideDepthWrite, overrideLightScale."},
+      {"args": "actions edit <action name> debugColor 0|1|2", "text": "Enable debug coloring (1: opaque color, 2: alpha value), combine with doBloomAndToneMapping 0 on a stream"},
+      {"args": "actions edit <action name> normalize 0|1", "text": "Enable alpha normalization for mapping"},
+      {"args": "actions edit <action name> load <file path>", "text": "Load color mapping tree form file"},
+      {"args": "actions edit <action name> clear", "text": "Clear color mapping tree"},
+      {"args": "settings add ffmpeg <name> \"<your options here>\"", "text": "Add an FFmpeg setting with these output options. Variables: {QUOTE}, {AFX_OUTPUT_FILE}, {AFX_STREAM_PATH}; write {{ and }} for { and }."},
+      {"args": "settings add ffmpegEx <name> \"<your options here>\"", "text": "Add an extended FFmpeg setting. Variables: {QUOTE}, {AFX_OUTPUT_FILE}, {AFX_STREAM_PATH}, {FFMPEG_PATH}, {PIXEL_FORMAT}, {FRAMERATE}, {WIDTH}, {HEIGHT}."},
+      {"args": "settings add sampler <name>", "text": "Adds a sampler with 30 fps and default settings, edit it afterwards to change them"},
+      {"args": "settings add multi <name>", "text": "Adds multi settings, edit it afterwards to add settings to it"},
+      {"args": "settings add interleave <name> (<name X>)*", "text": "Add a setting that weaves several inputs into one video, in the given order"},
+      {"args": "settings print", "text": "List currently registered settings"},
+      {"args": "settings remove <name>", "text": "Remove setting"},
+      {"args": "settings edit <name> options \"<your options here>\"", "text": "Set the output options, with the same variables as above"},
+      {"args": "settings edit <name> options+ \"<your options here>\"", "text": "Append to options"},
+      {"args": "settings edit <name> path <path>", "text": "Output file"},
+      {"args": "settings edit <name> settings <settings name>", "text": "Use settings named <settings name> as default settings"},
+      {"args": "settings edit <name> add <settings name>", "text": "Add settings named <settings name>"},
+      {"args": "settings edit <name> remove <settings name>", "text": "Remove settings named <settings name>"},
+      {"args": "settings edit <name> print <settings name>", "text": "List settings"},
+      {"args": "settings edit <name> fps <value>", "text": "Output FPS, has to be greater than 0"},
+      {"args": "settings edit <name> method rectangle|trapezoid", "text": "Sampling method (default: trapezoid)"},
+      {"args": "settings edit <name> exposure <value>", "text": "Frame exposure (0.0 (0° shutter angle) - 1.0 (360° shutter angle), default: 1.0)"},
+      {"args": "settings edit <name> strength <value>", "text": "Frame strength (0.0 (max cross-frame blur) - 1.0 (no cross-frame blur), default: 1.0)"}
+    ]
+  },
+  {
+    "name": "mirv_time",
+    "summary": "Controls the time that the interface uses",
+    "usage": [
+      {"args": "mode curTime|resumePaused", "text": "Time mode, curTime pauses when the demo pauses, resumePaused resumes even then. Default is curTime."},
+      {"args": "pausedTime <seconds>", "text": "Set currently added paused time"},
+      {"args": "drive <factor>", "text": "Set the time drive factor"},
+      {"args": "drive default", "text": "Disable time drive"}
+    ]
+  },
+  {
+    "name": "mirv_traceentity",
+    "summary": "Shows what is under the crosshair",
+    "usage": [
+      {"args": "", "text": "Show what is under the crosshair: index, distance, class, name and handle"}
+    ]
+  },
+  {
+    "name": "mirv_voice",
+    "summary": "Blocks and records player voices",
+    "usage": [
+      {"args": "block add <idx>", "text": "Add entity index as shown in voice_show_mute command"},
+      {"args": "block remove <idx>", "text": "Remove entity index as shown in voice_show_mute command"},
+      {"args": "block clear", "text": "Clear all blocks"},
+      {"args": "block list", "text": "List current blocks"},
+      {"args": "record timePadding <value>", "text": "Set time padding floating point value (in seconds)"},
+      {"args": "record start [<folder name>]", "text": "Start recording voices into <folder name> (if given) or the current folder (csgo.exe folder) otherwise"},
+      {"args": "record stop", "text": "Stop recording voices"}
+    ]
+  },
+  {
+    "name": "mirv_vpanel",
+    "summary": "Shows or hides parts of the old interface",
+    "usage": [
+      {"args": "hide <panel name>", "text": "Hide a panel"},
+      {"args": "show <panel name>", "text": "Show a panel"},
+      {"args": "command <panel name> <module> <command>", "text": "Execute <command> on panel named <panel name> in module <module> (options are case-sensitive, <module> can e.g. be BaseUI or ClientDLL)."}
+    ]
+  }
+]

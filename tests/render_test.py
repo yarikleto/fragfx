@@ -1,0 +1,197 @@
+"""Tests the job runner with generated demo headers and a fake game. Never starts CS:GO."""
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PLAYER = "76561198000000000"
+PATHS = os.path.join(ROOT, "tests", "paths")  # also read by tests/campath_test.cpp
+GOOD_PATH = os.path.join(PATHS, "good.json")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import render  # noqa: E402
+
+# Plays the part of the game: $FAKE decides what happens on each start.
+FAKE_GAME = r'''#!/bin/bash
+n=$(( $(cat "$FAKE_DIR/starts" 2>/dev/null || echo 0) + 1 )); echo $n > "$FAKE_DIR/starts"; cp "$AFX_JOB" "$FAKE_DIR/plan$n"
+say() { echo "$*" >> "$AFX_JOB_STATUS"; }
+[ "$FAKE" = refuse ] || echo "[afx-mac] loaded"
+clips() { grep ^clip "$AFX_JOB" | cut -d' ' -f2; }
+case "$FAKE" in
+ok) for c in $(clips); do say "done $c 600 1280 720 998 2282 0"; done; say finished;;
+missing) say "failed 1 player not in the demo; players: A (1)"; say "done 2 600 1280 720 1 2 1"; say finished;;
+crash_once) if [ $n = 1 ]; then say "done 1 600 1280 720 1 2 0"; exit 139; fi
+    for c in $(clips); do say "done $c 600 1280 720 1 2 0"; done; say finished;;
+early_exit) if [ $n = 1 ]; then exit 255; fi
+    for c in $(clips); do say "done $c 600 1280 720 1 2 0"; done; say finished;;
+crash) say "progress 1"; exit 139;;
+stuck) say "progress 1"; exec sleep 60;;
+refuse) echo "Start Steam and sign in first." >&2; exit 1;;
+esac
+'''
+
+
+def demo(magic=b"HL2DEMO\0", seconds=100.0, ticks=12800):
+    h = bytearray(1072)
+    h[:8] = magic
+    h[536:544] = b"de_dust2"
+    struct.pack_into("<fi", h, 1056, seconds, ticks)
+    return bytes(h)
+
+
+class RenderTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = os.path.realpath(self.tmp.name)
+        self.write("ok.dem", demo())
+        self.write("game.sh", FAKE_GAME.encode())
+        os.chmod(self.path("game.sh"), 0o755)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def path(self, name):
+        return os.path.join(self.dir, name)
+
+    def read(self, name):
+        with open(self.path(name), encoding="utf-8") as f:
+            return f.read()
+
+    def write(self, name, data):
+        with open(self.path(name), "wb") as f:
+            f.write(data)
+
+    def clip(self, n=1, **changes):
+        c = {"start": 1000, "end": 2280, "player": PLAYER, "output": f"clip{n}.mp4"}
+        c.update(changes)
+        return {k: v for k, v in c.items() if v is not None}
+
+    def render(self, job, fake="ok", timeout="1"):
+        self.write("job.json", job if isinstance(job, bytes) else json.dumps(job).encode())
+        env = dict(os.environ, AFX_LAUNCHER=self.path("game.sh"), FAKE=fake, FAKE_DIR=self.dir, GAME_DIR=self.dir)
+        return subprocess.run([ROOT + "/render.sh", self.path("job.json"), "--timeout", timeout], env=env,
+                              capture_output=True, text=True, timeout=30)
+
+    def starts(self):
+        return int(self.read("starts")) if os.path.exists(self.path("starts")) else 0
+
+    def result(self):
+        return json.loads(self.read("job.json.result.json"))
+
+    def test_invalid_jobs(self):
+        self.write("cs2.dem", demo(b"PBDEMS2\0"))
+        self.write("text.dem", b"hello")
+        self.write("cut.dem", demo(ticks=0))
+        self.write("old.mp4", b"x")
+        cases = {
+            "not valid JSON": b"{",
+            "cannot read": {"demo": "none.dem", "clips": [self.clip()]},
+            "CS2 demo": {"demo": "cs2.dem", "clips": [self.clip()]},
+            "not a CS:GO demo": {"demo": "text.dem", "clips": [self.clip()]},
+            "damaged": {"demo": "cut.dem", "clips": [self.clip()]},
+            "at least one clip": {"demo": "ok.dem", "clips": []},
+            "clip 2: end must be after start": {"demo": "ok.dem", "clips": [self.clip(), self.clip(2, end=1000)]},
+            "clip 1: end must be a whole number": {"demo": "ok.dem", "clips": [self.clip(end=12801)]},
+            "clip 1: start must be a whole number from 257": {"demo": "ok.dem", "clips": [self.clip(start=5)]},
+            "SteamID64": {"demo": "ok.dem", "clips": [self.clip(player="nickname")]},
+            "old.mp4 already exists": {"demo": "ok.dem", "clips": [self.clip(output="old.mp4")]},
+            "is used twice": {"demo": "ok.dem", "clips": [self.clip(), self.clip()]},
+            "must end in .mov": {"demo": "ok.dem", "preset": "prores", "clips": [self.clip()]},
+            "cannot write to folder": {"demo": "ok.dem", "clips": [self.clip(output="no/clip.mp4")]},
+            "clip 1: hud must be one of": {"demo": "ok.dem", "clips": [self.clip(hud="some")]},
+            "clip 1: needs either player or camera": {"demo": "ok.dem", "clips": [self.clip(player=None)]},
+            "clip 2: needs either player or camera": {"demo": "ok.dem", "clips": [self.clip(), self.clip(2, camera=GOOD_PATH)]},
+            "clip 1: camera: cannot read": {"demo": "ok.dem", "clips": [self.clip(player=None, camera="none.json")]},
+            "clip 1: camera is missing": {"demo": "ok.dem", "clips": [self.clip(player=None, camera=5)]},
+            "unknown setting: colour": {"demo": "ok.dem", "colour": 1, "clips": [self.clip()]},
+        }
+        for message, job in cases.items():
+            with self.subTest(message):
+                began = time.monotonic()
+                r = self.render(job)
+                self.assertLess(time.monotonic() - began, 1)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn(message, r.stderr)
+        self.assertEqual(self.starts(), 0)
+
+    def test_success(self):
+        r = self.render({"demo": "ok.dem", "clips": [self.clip(1), self.clip(2, start=400)]})
+        self.assertEqual((r.returncode, self.starts()), (0, 1), r.stdout + r.stderr)
+        self.assertEqual([c["duration"] for c in self.result()["clips"]], [10.0, 10.0])
+        plan = self.read("plan1")
+        self.assertIn(f"clip 2 400 2280 39734272 full {self.path('clip2.mp4')}\n", plan)
+
+    def test_camera_and_hud(self):
+        with open(GOOD_PATH, "rb") as f:
+            self.write("my path.json", f.read())
+        clips = [self.clip(1, player=None, camera="my path.json", hud="none"), self.clip(2, hud="killfeed")]
+        r = self.render({"demo": "ok.dem", "clips": clips})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"clip 1 1000 2280 0 none {self.path('clip1.mp4')}\n"
+                      "point 59000 -1553.5 2324.6 61.4 9.5 -14.5 0.0 90.0\n"
+                      "point 59640 -1000.0 2300.0 100.123456789012 0.0 350.0 -12.25 45.0\n"
+                      f"clip 2 1000 2280 39734272 killfeed {self.path('clip2.mp4')}\n", self.read("plan1"))
+
+    def test_path_files(self):
+        problems = {
+            "bad_cut": "not valid JSON", "bad_one_point": "at least two points", "bad_order": "point 2: ticks must increase",
+            "bad_fov": "point 2: fov must be from", "bad_no_fov": "point 2: fov is missing", "bad_list": "list named points",
+            "bad_position": "point 1: position must be three numbers", "bad_tick": "point 1: tick must be a whole number",
+            "bad_nan": "position must be three numbers", "bad_bool": "fov must be", "bad_unknown": "unknown setting: zoom",
+        }
+        bad = {name[:-5] for name in os.listdir(PATHS) if name.startswith("bad")}
+        self.assertEqual(bad, set(problems))
+        for name, problem in problems.items():
+            with self.subTest(name):
+                with self.assertRaises(render.JobError) as raised:
+                    render.load_path(os.path.join(PATHS, name + ".json"))
+                self.assertIn(problem, str(raised.exception))
+        r = self.render({"demo": "ok.dem", "clips": [self.clip(player=None, camera=os.path.join(PATHS, "bad_one_point.json"))]})
+        self.assertEqual((r.returncode, self.starts()), (2, 0))
+        self.assertRegex(r.stderr, "clip 1: camera: .*at least two points")
+
+    def test_size_warning(self):
+        self.render({"demo": "ok.dem", "width": 1920, "height": 1080, "clips": [self.clip()]})
+        self.assertIn("rendered at 1280x720", self.result()["clips"][0]["warning"])
+
+    def test_failed_clip_is_not_retried(self):
+        r = self.render({"demo": "ok.dem", "clips": [self.clip(1), self.clip(2)]}, "missing")
+        self.assertEqual((r.returncode, self.starts()), (1, 1))
+        self.assertEqual([c["status"] for c in self.result()["clips"]], ["failed", "finished"])
+        self.assertIn("may be dead", self.result()["clips"][1]["warning"])
+
+    def test_crash_keeps_finished_clips(self):
+        r = self.render({"demo": "ok.dem", "clips": [self.clip(1), self.clip(2)]}, "crash_once")
+        self.assertEqual((r.returncode, self.starts()), (0, 2), r.stdout)
+        self.assertNotIn("clip 1 ", self.read("plan2"))
+
+    def test_exit_during_startup_is_retried(self):
+        r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "early_exit")
+        self.assertEqual((r.returncode, self.starts()), (0, 2), r.stdout)
+        self.assertIn("exit code 255", r.stdout)
+        self.assertIn("loaded", self.read("job.json.game.log"))
+
+    def test_second_crash_fails(self):
+        self.write("clip1.mp4.part-video", b"x")
+        r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "crash")
+        self.assertEqual((r.returncode, self.starts()), (1, 2))
+        self.assertIn("ended unexpectedly", self.result()["clips"][0]["error"])
+        self.assertFalse(os.path.exists(self.path("clip1.mp4.part-video")))
+
+    def test_stuck_game_is_stopped(self):
+        r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "stuck")
+        self.assertEqual((r.returncode, self.starts()), (1, 2))
+        self.assertIn("no progress", self.result()["clips"][0]["error"])
+
+    def test_launcher_refusal_is_passed_on(self):
+        r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "refuse")
+        self.assertEqual((r.returncode, self.starts()), (1, 1))
+        self.assertIn("Start Steam", self.result()["clips"][0]["error"])
+
+
+if __name__ == "__main__":
+    sys.exit(unittest.main())

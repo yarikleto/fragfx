@@ -1,0 +1,43 @@
+---
+description: "Answers about FragFX: HLAE on macOS and Linux, Counter-Strike 2, account safety, speed and sound."
+---
+
+# FAQ
+
+## Can I run HLAE (advancedfx) on macOS or Linux?
+
+HLAE is made for Windows and has no macOS or Linux version. FragFX is an independent alternative: it works on macOS today, and Linux is next. See [HLAE on macOS and Linux](/guides/hlae-on-macos-and-linux).
+
+## Is this HLAE?
+
+No. FragFX is an independent project inspired by [HLAE (advancedfx)](https://github.com/advancedfx/advancedfx). It is not an official HLAE release.
+
+## Does it work on Linux or Windows?
+
+Not yet. Linux is next, and Windows is planned after that. On Windows, use the original HLAE for now.
+
+## Does it work with Counter-Strike 2?
+
+No. It supports only Counter-Strike: Global Offensive (Steam app 4465480), and CS2 demos are rejected.
+
+## Is it safe for my account?
+
+The tool only loads when the game is started with `-insecure`, and a game started that way cannot join VAC-secured servers. Use it only for watching demos and making movies, and do not try to get around this.
+
+To play normally, close the game and start it from Steam.
+
+## Does it change my game?
+
+No game files are changed. Starting CS:GO from Steam runs it without the tool.
+
+## Why is recording so slow?
+
+Every frame is rendered and saved, however long it takes. An M5 Mac records about 27 frames per second at 1710x1080, so a 60 fps clip takes a little more than twice its length. The finished video is smooth.
+
+## Why is my video smaller than I asked for?
+
+The video has the resolution of the game window, and the game limits it to the size of your display.
+
+## Why does my video have no sound?
+
+There is no sound while the demo is paused.

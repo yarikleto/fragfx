@@ -1,0 +1,32 @@
+---
+description: "The FragFX counterparts of mirv_streams, mirv_campath and mirv_input, and the HLAE features that are still to come."
+---
+
+# Coming from HLAE
+
+FragFX commands start with `afx_` instead of `mirv_`. They cover similar needs, but they are not copies: names, arguments and file formats are different.
+
+| You want to | HLAE | FragFX |
+| --- | --- | --- |
+| Record a video | `mirv_streams record` | [`afx_record`](/commands/afx_record) |
+| Make a camera path | `mirv_campath` | [`afx_path`](/commands/afx_path) |
+| Fly freely through a demo | `mirv_input camera` | [`afx_cam`](/commands/afx_cam) |
+| Render a list of clips with one command | Not built in | [`render.sh`](/guides/render-jobs) |
+
+## Good to know
+
+- **Camera paths need two points**, and they are stored by demo tick. Path files are JSON, so HLAE's XML files cannot be loaded.
+- **Recording gives you a finished video** with sound, not separate files to put together.
+
+The [list of all HLAE commands](/commands/hlae/csgo) shows the status of each one.
+
+## In progress
+
+These well-known HLAE features are still to come:
+
+- Several streams in one recording, such as depth, matte or world-only passes
+- Filtering single death notices
+- AGR export for Blender
+- Counter-Strike 2, Counter-Strike 1.6 and other games
+
+If you need them today, use [the original HLAE](https://github.com/advancedfx/advancedfx).
