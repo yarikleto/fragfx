@@ -8,18 +8,18 @@
 </p>
 
 <p align="center">
-  <a href="https://yarikleto.github.io/fragfx/"><img src=".github/readme/button-website.svg" height="46" alt="Open the website"></a>
-  <a href="https://yarikleto.github.io/fragfx/guides/installation"><img src=".github/readme/button-install.svg" height="46" alt="Install"></a>
-  <a href="https://yarikleto.github.io/fragfx/commands/"><img src=".github/readme/button-commands.svg" height="46" alt="Commands"></a>
+  <a href="https://yarikleto.github.io/fragfx/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-website-dark.svg"><img src=".github/readme/button-website-light.svg" height="56" alt="Open the website"></picture></a>
+  <a href="https://yarikleto.github.io/fragfx/guides/installation"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-install-dark.svg"><img src=".github/readme/button-install-light.svg" height="56" alt="Install"></picture></a>
+  <a href="https://yarikleto.github.io/fragfx/commands/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-commands-dark.svg"><img src=".github/readme/button-commands-light.svg" height="56" alt="Commands"></picture></a>
 </p>
 
 <p align="center">
-  <a href="https://yarikleto.github.io/fragfx/commands/afx_record"><img src=".github/readme/card-record.svg" width="270" alt="Recording: every frame, with sound, in H.264 or ProRes"></a>
-  <a href="https://yarikleto.github.io/fragfx/commands/afx_cam"><img src=".github/readme/card-camera.svg" width="270" alt="Free camera: fly through a demo, playing or paused"></a>
-  <a href="https://yarikleto.github.io/fragfx/commands/afx_path"><img src=".github/readme/card-path.svg" width="270" alt="Camera paths: smooth flights through the points you save"></a>
-  <a href="https://yarikleto.github.io/fragfx/commands/afx_hud"><img src=".github/readme/card-hud.svg" width="270" alt="HUD control: everything, only the kill feed, or a clean picture"></a>
-  <a href="https://yarikleto.github.io/fragfx/guides/render-jobs"><img src=".github/readme/card-jobs.svg" width="270" alt="Job files: render many clips with one command"></a>
-  <a href="https://yarikleto.github.io/fragfx/commands/hlae/csgo"><img src=".github/readme/card-hlae.svg" width="270" alt="HLAE commands: what already works, and what is still to come"></a>
+  <a href="https://yarikleto.github.io/fragfx/commands/afx_record"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/card-record-dark.svg"><img src=".github/readme/card-record-light.svg" width="270" alt="Recording: every frame, with sound, in H.264 or ProRes"></picture></a>
+  <a href="https://yarikleto.github.io/fragfx/commands/afx_cam"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/card-camera-dark.svg"><img src=".github/readme/card-camera-light.svg" width="270" alt="Free camera: fly through a demo, playing or paused"></picture></a>
+  <a href="https://yarikleto.github.io/fragfx/commands/afx_path"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/card-path-dark.svg"><img src=".github/readme/card-path-light.svg" width="270" alt="Camera paths: smooth flights through the points you save"></picture></a>
+  <a href="https://yarikleto.github.io/fragfx/commands/afx_hud"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/card-hud-dark.svg"><img src=".github/readme/card-hud-light.svg" width="270" alt="HUD control: everything, only the kill feed, or a clean picture"></picture></a>
+  <a href="https://yarikleto.github.io/fragfx/guides/render-jobs"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/card-jobs-dark.svg"><img src=".github/readme/card-jobs-light.svg" width="270" alt="Job files: render many clips with one command"></picture></a>
+  <a href="https://yarikleto.github.io/fragfx/commands/hlae/csgo"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/card-hlae-dark.svg"><img src=".github/readme/card-hlae-light.svg" width="270" alt="HLAE commands: what already works, and what is still to come"></picture></a>
 </p>
 
 ## Quick start
