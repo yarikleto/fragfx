@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 int main(int argc, char **argv) {
+    (void)argc;
     char script[4096];
     snprintf(script, sizeof script, "%s.sh", argv[0]);
     unsetenv("DYLD_INSERT_LIBRARIES"); // bash is another kind of program
