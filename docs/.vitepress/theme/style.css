@@ -187,13 +187,17 @@ body { background: transparent; }
 .home p { max-width: 62ch; line-height: 1.65; }
 .home p a,
 .platform a { color: var(--vp-c-brand-1); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
-.home .hero { position: relative; display: grid; align-items: end; min-height: min(600px, 78vh); margin-top: 24px; padding: clamp(20px, 4vw, 48px); overflow: hidden; border-radius: 32px; background: #0b1018; color: #fff; box-shadow: 0 24px 64px rgba(12, 24, 48, 0.3); }
+.stage { position: relative; margin-top: 24px; }
+.home .hero { position: relative; display: grid; align-items: end; min-height: min(600px, 78vh); margin: 0; padding: clamp(20px, 4vw, 48px); overflow: hidden; border-radius: 32px; background: #0b1018; color: #fff; }
 .hero .title { position: relative; max-width: 520px; }
 .home .hero p a { color: #ffcf73; }
 .home .tagline { margin: 16px 0 12px; font-size: clamp(22px, 2.6vw, 28px); line-height: 1.3; letter-spacing: -0.015em; text-wrap: balance; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 .home .credit { max-width: none; margin-top: 14px; padding: 0 8px; color: var(--vp-c-text-2); font-size: 14px; }
 
+/* The blur makes the light around the clip; Clip in Home.tsx paints it. */
+.light { position: absolute; inset: 0; width: 100%; height: 100%; filter: blur(48px) brightness(1.5) saturate(1.6); opacity: 0.7; }
+.dark .light { filter: blur(56px) saturate(1.8) brightness(1.15); transform: scale(1.03, 1.05); opacity: 0.8; }
 .clip { position: absolute; inset: 0; }
 .clip video { width: 100%; height: 100%; object-fit: cover; object-position: 72% 50%; }
 .clip::after { content: ''; position: absolute; inset: 0; background: linear-gradient(75deg, rgba(8, 13, 21, 0.9) 12%, rgba(8, 13, 21, 0.52) 45%, transparent 68%); }
@@ -207,9 +211,9 @@ body { background: transparent; }
 }
 @media (max-width: 639px) {
   .home .hero { min-height: 620px; }
-  .clip { bottom: 45%; }
-  .clip::after { background: linear-gradient(transparent 55%, #0b1018); }
-  .lens { left: 60%; top: 45%; animation: none; }
+  .clip video { height: 55%; }
+  .clip::after { background: linear-gradient(transparent 30%, #0b1018 55%); }
+  .lens { left: 60%; top: 25%; animation: none; }
 }
 
 .platforms { display: grid; justify-items: start; }

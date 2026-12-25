@@ -1,6 +1,6 @@
 // The home page. Its glass comes from ./liquid-glass; everything else is plain markup styled in style.css.
 import { withBase } from 'vitepress'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { GlassButton } from './liquid-glass/glass-button'
 import { GlassCard } from './liquid-glass/glass-card'
 import { GlassTabs } from './liquid-glass/glass-tabs'
@@ -40,9 +40,42 @@ const features = [
 
 const href = (path: string) => (path.startsWith('/') ? withBase(path) : path)
 
+// Light around the clip in the colors of its current picture: a tiny copy of the video, blurred by the style.
+function glow(canvas: HTMLCanvasElement, video: HTMLVideoElement) {
+  const ctx = canvas.getContext('2d')!
+  // The same part of the picture that `object-fit: cover` shows in the clip.
+  const draw = (source: CanvasImageSource, width: number, height: number) => {
+    const shape = video.clientWidth / video.clientHeight
+    const w = Math.min(width, height * shape)
+    const h = Math.min(height, width / shape)
+    ctx.drawImage(source, (width - w) * 0.72, (height - h) / 2, w, h, 0, 0, canvas.width, canvas.height)
+  }
+  let request = 0
+  let last = 0
+  const follow = (now: number) => {
+    if (now - last > 80) {
+      last = now
+      ctx.globalAlpha = 0.25 // blend into the picture before, so that the light changes softly
+      draw(video, video.videoWidth, video.videoHeight)
+    }
+    request = video.requestVideoFrameCallback(follow)
+  }
+  const poster = new Image()
+  poster.onload = () => {
+    if (!last) draw(poster, poster.width, poster.height)
+  }
+  poster.src = video.poster
+  if ('requestVideoFrameCallback' in video) request = video.requestVideoFrameCallback(follow)
+  return () => {
+    poster.onload = null
+    if (request) video.cancelVideoFrameCallback(request)
+  }
+}
+
 // A clip that was recorded with the tool, with a lens that floats over it.
-function Clip() {
+function Clip({ light }: { light: RefObject<HTMLCanvasElement | null> }) {
   const video = useRef<HTMLVideoElement>(null)
+  useEffect(() => glow(light.current!, video.current!), [light])
   useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     video.current!.muted = true // browsers only start silent videos by themselves
@@ -66,29 +99,33 @@ function Clip() {
 }
 
 export function Home() {
+  const light = useRef<HTMLCanvasElement>(null)
   const [platform, setPlatform] = useState<Platform>('macos')
   const shown = platforms[platform]
   return (
     <div className="home">
-      <section className="hero dark">
-        <Clip />
-        <div className="title">
-          <h1>Frag<span className="fx">FX</span></h1>
-          <p className="tagline">Cinematic movies from CS:GO demos, on your own platform.</p>
-          <p>
-            An independent alternative to <a href={ORIGINAL}>HLAE (advancedfx)</a>. It runs natively on macOS today. Linux is
-            next, and Windows is planned.
-          </p>
-          <div className="actions">
-            <GlassButton asChild size="lg" material="tinted" className="bg-[#f0a32b] text-[#141c28]">
-              <a href={href('/guides/')}>Get started</a>
-            </GlassButton>
-            <GlassButton asChild size="lg">
-              <a href={href('/commands/')}>See the commands</a>
-            </GlassButton>
+      <div className="stage">
+        <canvas ref={light} className="light" width="64" height="32" aria-hidden="true" />
+        <section className="hero dark">
+          <Clip light={light} />
+          <div className="title">
+            <h1>Frag<span className="fx">FX</span></h1>
+            <p className="tagline">Cinematic movies from CS:GO demos, on your own platform.</p>
+            <p>
+              An independent alternative to <a href={ORIGINAL}>HLAE (advancedfx)</a>. It runs natively on macOS today. Linux is
+              next, and Windows is planned.
+            </p>
+            <div className="actions">
+              <GlassButton asChild size="lg" material="tinted" className="bg-[#f0a32b] text-[#141c28]">
+                <a href={href('/guides/')}>Get started</a>
+              </GlassButton>
+              <GlassButton asChild size="lg">
+                <a href={href('/commands/')}>See the commands</a>
+              </GlassButton>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
       <p className="credit">Recorded on a Mac with FragFX. Slow motion and colors were added afterwards.</p>
 
       <section className="platforms">
