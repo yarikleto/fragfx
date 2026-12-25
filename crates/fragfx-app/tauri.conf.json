@@ -19,6 +19,7 @@
         "minHeight": 600,
         "backgroundColor": "#0c1119",
         "theme": "Dark",
+        "acceptFirstMouse": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": { "x": 20, "y": 32 }
