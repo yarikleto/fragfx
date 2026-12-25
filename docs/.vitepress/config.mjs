@@ -34,6 +34,7 @@ export default defineConfig({
   },
   themeConfig: {
     logo: '/logo.svg',
+    siteTitle: 'Frag<span class="fx">FX</span>',
     nav: [
       { text: 'Guides', link: '/guides/', activeMatch: '/guides/' },
       { text: 'Commands', link: '/commands/', activeMatch: '/commands/' },

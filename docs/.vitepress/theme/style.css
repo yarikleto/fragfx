@@ -5,31 +5,31 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --vp-c-brand-1: #ad2c20;
-  --vp-c-brand-2: #c43629;
-  --vp-c-brand-3: #c43629;
-  --vp-c-brand-soft: rgba(196, 54, 41, 0.12);
+  --vp-c-brand-1: #8a5200;
+  --vp-c-brand-2: #8a5200;
+  --vp-c-brand-3: #8a5200;
+  --vp-c-brand-soft: rgba(240, 163, 43, 0.18);
 
-  --page: #f7efe6;
-  --glow-1: #ffc27a;
-  --glow-2: #f2907a;
-  --glow-3: #9cc9d8;
+  --page: #edf1f6;
+  --glow-1: #ffcb66;
+  --glow-2: #8fb0e6;
+  --glow-3: #b3c6e0;
   --pane: rgba(255, 255, 255, 0.55);
-  --pane-strong: rgba(255, 252, 248, 0.94);
-  --bar: rgba(252, 243, 233, 0.82);
+  --pane-strong: rgba(250, 252, 255, 0.95);
+  --bar: rgba(240, 244, 249, 0.88);
   --edge: rgba(255, 255, 255, 0.75);
-  --line: rgba(74, 34, 20, 0.12);
-  --value: rgba(23, 103, 122, 0.1);
-  --value-edge: rgba(23, 103, 122, 0.45);
-  --value-text: #0f5265;
+  --line: rgba(24, 38, 62, 0.13);
+  --value: rgba(52, 98, 180, 0.1);
+  --value-edge: rgba(52, 98, 180, 0.42);
+  --value-text: #234a8f;
 
   --vp-c-bg: var(--page);
   --vp-c-bg-alt: var(--pane);
   --vp-c-bg-soft: var(--pane);
   --vp-c-bg-elv: var(--pane-strong);
-  --vp-c-text-1: #2a1712;
-  --vp-c-text-2: #5e463e;
-  --vp-c-text-3: #7a6058;
+  --vp-c-text-1: #141c28;
+  --vp-c-text-2: #414e61;
+  --vp-c-text-3: #5f6c80;
   --vp-c-divider: var(--line);
   --vp-c-gutter: var(--line);
   --vp-c-border: var(--line);
@@ -40,27 +40,27 @@
 }
 
 .dark {
-  --vp-c-brand-1: #ff9c8c;
-  --vp-c-brand-2: #dc4537;
-  --vp-c-brand-3: #c43629;
-  --vp-c-brand-soft: rgba(255, 122, 104, 0.16);
+  --vp-c-brand-1: #ffbf4d;
+  --vp-c-brand-2: #f0a32b;
+  --vp-c-brand-3: #d98a12;
+  --vp-c-brand-soft: rgba(255, 191, 77, 0.15);
 
-  --page: #140c10;
-  --glow-1: #8c3a1c;
-  --glow-2: #74202c;
-  --glow-3: #17434f;
+  --page: #0c1119;
+  --glow-1: #6e4a10;
+  --glow-2: #1f3f70;
+  --glow-3: #1b3554;
   --pane: rgba(255, 255, 255, 0.055);
-  --pane-strong: rgba(34, 22, 27, 0.96);
-  --bar: rgba(24, 14, 19, 0.8);
+  --pane-strong: rgba(20, 28, 40, 0.97);
+  --bar: rgba(13, 19, 28, 0.8);
   --edge: rgba(255, 255, 255, 0.12);
   --line: rgba(255, 255, 255, 0.1);
-  --value: rgba(126, 206, 224, 0.14);
-  --value-edge: rgba(126, 206, 224, 0.5);
-  --value-text: #a5e0ee;
+  --value: rgba(125, 170, 240, 0.14);
+  --value-edge: rgba(125, 170, 240, 0.5);
+  --value-text: #b5cffa;
 
-  --vp-c-text-1: #f8eeea;
-  --vp-c-text-2: #cdb9b2;
-  --vp-c-text-3: #a8938c;
+  --vp-c-text-1: #eef2f8;
+  --vp-c-text-2: #b7c2d2;
+  --vp-c-text-3: #8e9bb0;
   --vp-code-block-bg: rgba(0, 0, 0, 0.32);
 }
 
@@ -87,8 +87,12 @@
 html { background: var(--page); }
 body { background: transparent; }
 
+/* The name, in the colors of the logo */
+.fx { color: var(--vp-c-brand-1); }
+.hero .fx { background: linear-gradient(135deg, #ffd968, #f5a623 55%, #e08a14); background-clip: text; -webkit-background-clip: text; color: transparent; }
+
 /* Navigation */
-.VPNavBar.VPNavBar,
+.VPNavBar.VPNavBar.VPNavBar.VPNavBar.VPNavBar,
 .VPLocalNav.VPLocalNav {
   background: var(--bar);
   border-bottom: 1px solid var(--line);
@@ -115,7 +119,7 @@ body { background: transparent; }
 .vp-doc > div > .usage {
   border: 1px solid var(--edge);
   border-radius: 16px;
-  box-shadow: 0 8px 24px rgba(40, 10, 0, 0.06);
+  box-shadow: 0 8px 24px rgba(12, 24, 48, 0.06);
 }
 .vp-doc .custom-block { border-color: var(--line); }
 .vp-doc table { display: block; width: fit-content; max-width: 100%; overflow-x: auto; border-spacing: 0; background: var(--pane); }
@@ -183,17 +187,17 @@ body { background: transparent; }
 .home p { max-width: 62ch; line-height: 1.65; }
 .home p a,
 .platform a { color: var(--vp-c-brand-1); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
-.home .hero { position: relative; display: grid; align-items: end; min-height: min(600px, 78vh); margin-top: 24px; padding: clamp(20px, 4vw, 48px); overflow: hidden; border-radius: 32px; background: #120c0c; color: #fff; box-shadow: 0 24px 64px rgba(60, 10, 0, 0.3); }
-.title { position: relative; max-width: 520px; }
-.home .hero p a { color: #ffb3a6; }
+.home .hero { position: relative; display: grid; align-items: end; min-height: min(600px, 78vh); margin-top: 24px; padding: clamp(20px, 4vw, 48px); overflow: hidden; border-radius: 32px; background: #0b1018; color: #fff; box-shadow: 0 24px 64px rgba(12, 24, 48, 0.3); }
+.hero .title { position: relative; max-width: 520px; }
+.home .hero p a { color: #ffcf73; }
 .home .tagline { margin: 16px 0 12px; font-size: clamp(22px, 2.6vw, 28px); line-height: 1.3; letter-spacing: -0.015em; text-wrap: balance; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 .home .credit { max-width: none; margin-top: 14px; padding: 0 8px; color: var(--vp-c-text-2); font-size: 14px; }
 
 .clip { position: absolute; inset: 0; }
 .clip video { width: 100%; height: 100%; object-fit: cover; object-position: 72% 50%; }
-.clip::after { content: ''; position: absolute; inset: 0; background: linear-gradient(75deg, rgba(12, 6, 8, 0.88) 12%, rgba(12, 6, 8, 0.5) 45%, transparent 68%); }
-.killfeed { position: absolute; z-index: 1; top: 24px; right: 24px; display: flex; gap: 10px; align-items: center; padding: 5px 12px; border: 2px solid #d63324; border-radius: 6px; background: rgba(0, 0, 0, 0.72); font-size: 15px; line-height: 1.4; }
+.clip::after { content: ''; position: absolute; inset: 0; background: linear-gradient(75deg, rgba(8, 13, 21, 0.9) 12%, rgba(8, 13, 21, 0.52) 45%, transparent 68%); }
+.killfeed { position: absolute; z-index: 1; top: 24px; right: 24px; display: flex; gap: 10px; align-items: center; padding: 5px 12px; border: 2px solid #f0a32b; border-radius: 6px; background: rgba(0, 0, 0, 0.72); font-size: 15px; line-height: 1.4; }
 .killfeed .t { color: #eabe54; }
 .killfeed .ct { color: #7fb2ea; }
 .lens { position: absolute; z-index: 1; top: 44%; left: 74%; width: clamp(110px, 17vw, 200px); aspect-ratio: 1; transform: translate(-50%, -50%); }
@@ -204,7 +208,7 @@ body { background: transparent; }
 @media (max-width: 639px) {
   .home .hero { min-height: 620px; }
   .clip { bottom: 45%; }
-  .clip::after { background: linear-gradient(transparent 55%, #120c0c); }
+  .clip::after { background: linear-gradient(transparent 55%, #0b1018); }
   .lens { left: 60%; top: 45%; animation: none; }
 }
 

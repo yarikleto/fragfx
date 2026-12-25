@@ -73,14 +73,14 @@ export function Home() {
       <section className="hero dark">
         <Clip />
         <div className="title">
-          <h1>FragFX</h1>
+          <h1>Frag<span className="fx">FX</span></h1>
           <p className="tagline">Cinematic movies from CS:GO demos, on your own platform.</p>
           <p>
             An independent alternative to <a href={ORIGINAL}>HLAE (advancedfx)</a>. It runs natively on macOS today. Linux is
             next, and Windows is planned.
           </p>
           <div className="actions">
-            <GlassButton asChild size="lg" material="tinted" className="bg-[#c43629] text-white">
+            <GlassButton asChild size="lg" material="tinted" className="bg-[#f0a32b] text-[#141c28]">
               <a href={href('/guides/')}>Get started</a>
             </GlassButton>
             <GlassButton asChild size="lg">
