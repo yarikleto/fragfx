@@ -21,6 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: ${{ matrix.setup }}
+      - uses: actions/cache@v6 # compiled packages; our own code is always compiled again
+        with:
+          path: |
+            ~/.cargo/registry
+            build/cargo
+          key: cargo-${{ matrix.platform }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - run: make check
       - run: make dist
       - run: tests/brew_test.sh
