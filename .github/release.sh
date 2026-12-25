@@ -1,14 +1,18 @@
 #!/bin/bash
-# The steps of release.yml that are more than one command. Run from the project folder.
+# The steps of release.yml that are more than one command. Run from the project folder. After a failure the whole
+# workflow can run again.
 #   release.sh check TAG          fail unless TAG is this version of the program and the newest version tag
 #   release.sh notes TAG          print the text of the release
 #   release.sh formula TAG SUM    print the Homebrew formula; SUM is the SHA-256 of the CLI's archive
 #   release.sh readme TAG         put the address of the app into README.md
-#   release.sh find-build SHA     wait for the build of this commit in ci.yml and print the number of the run
+#   release.sh find-build TAG     wait for the build of its commit in ci.yml and print the number of the run
+#   release.sh publish TAG        create the release from files/, unless it is there already
+#   release.sh update-links TAG   push the formula and the README to main
 #   release.sh remove-older TAG   delete all other releases; their tags stay
 set -euo pipefail
 tag="$2"
-versions() { git tag --list 'v[0-9]*' --sort=-v:refname; }
+# The newest first. Tags such as v1.0.0-test are not versions.
+versions() { git tag --list --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'; }
 
 case "$1" in
 check)
@@ -18,7 +22,7 @@ check)
     [ "$tag" = "$newest" ] || { echo "$tag is older than $newest. Releasing it would remove the newer release." >&2; exit 1; }
     ;;
 notes)
-    before="$(versions | sed "1,/^$tag\$/d" | head -n 1)"
+    before="$(versions | grep -A 1 -Fx "$tag" | sed -n 2p)"
     cat <<END
 FragFX makes movies from CS:GO demos on macOS. You need Steam with CS:GO (app 4465480) and ffmpeg.
 
@@ -71,19 +75,44 @@ readme)
     grep -q "download/$tag/FragFX-${tag#v}-macos.dmg" README.md
     ;;
 find-build)
-    for _ in $(seq 30); do # the tag may arrive before the run has begun
-        run="$(gh run list --workflow ci.yml --commit "$2" --event push --limit 1 --json databaseId --jq '.[].databaseId')"
+    commit="$(git rev-parse "$tag^{commit}")"
+    for try in $(seq 30); do
+        run="$(gh run list --workflow ci.yml --commit "$commit" --json databaseId,conclusion,event \
+            --jq 'map(select(.conclusion != "cancelled" and .event != "pull_request")) | .[0].databaseId // empty')"
         [ -z "$run" ] || break
+        # The run of a push may be a moment late. Commits that change only documents have none.
+        [ "$try" != 6 ] || gh workflow run ci.yml --ref "$tag" >&2
         sleep 10
     done
-    [ -n "$run" ] || { echo "ci.yml has not built $2. Push the commit to main before its tag." >&2; exit 1; }
+    [ -n "$run" ] || { echo "There is no build of $tag in ci.yml." >&2; exit 1; }
     gh run watch "$run" --interval 20 --exit-status >&2
     echo "$run"
+    ;;
+publish)
+    # A draft is what an interrupted attempt leaves behind.
+    [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)" = false ] ||
+        gh release create "$tag" files/* --verify-tag --title "FragFX ${tag#v}" --notes "$("$0" notes "$tag")"
+    ;;
+update-links)
+    sum="$(sha256sum "files/fragfx-cli-${tag#v}-macos.tar.gz" | cut -d ' ' -f 1)"
+    self="$(mktemp)" && cp "$0" "$self" # main may have another version of this script
+    for _ in 1 2 3; do # somebody may push at the same moment
+        git fetch --quiet origin main
+        git switch --quiet --force-create main origin/main
+        mkdir -p Formula
+        bash "$self" formula "$tag" "$sum" > Formula/fragfx.rb
+        bash "$self" readme "$tag"
+        git add Formula README.md
+        git diff --cached --quiet && exit 0
+        git commit --quiet --message "Point Homebrew and the README to $tag"
+        git push --quiet origin main && exit 0
+    done
+    exit 1
     ;;
 remove-older)
     gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r other; do
         [ "$other" = "$tag" ] || gh release delete "$other" --yes
     done
     ;;
-*) sed -n 2,8p "$0"; exit 2 ;;
+*) sed -n 4,11p "$0"; exit 2 ;;
 esac

@@ -35,7 +35,7 @@ jobs:
       # What CI has built and tested for this commit is what people get. Nothing is built a second time.
       - id: build
         run: |
-          run="$(.github/release.sh find-build "$GITHUB_SHA")"
+          run="$(.github/release.sh find-build "$GITHUB_REF_NAME")"
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
         with:
@@ -44,19 +44,11 @@ jobs:
           path: files
           merge-multiple: true
       - run: cd files && sha256sum * | tee ../SHA256SUMS && mv ../SHA256SUMS .
-      - run: .github/release.sh notes "$GITHUB_REF_NAME" > notes.md
-      - run: gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "FragFX ${GITHUB_REF_NAME#v}" --notes-file notes.md
+      - run: .github/release.sh publish "$GITHUB_REF_NAME"
       # The repository is also the Homebrew tap. The formula and the links must be new before the release that they named is gone.
       - run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git switch main
-          mkdir -p Formula
-          sum="$(sha256sum files/fragfx-cli-*-macos.tar.gz | cut -d ' ' -f 1)"
-          .github/release.sh formula "$GITHUB_REF_NAME" "$sum" > Formula/fragfx.rb
-          .github/release.sh readme "$GITHUB_REF_NAME"
-          git add Formula README.md
-          git commit --message "Point Homebrew and the README to $GITHUB_REF_NAME"
-          git push
+          .github/release.sh update-links "$GITHUB_REF_NAME"
       - run: gh workflow run docs.yml # the site links to the newest release
       - run: .github/release.sh remove-older "$GITHUB_REF_NAME"

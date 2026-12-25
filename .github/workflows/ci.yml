@@ -11,9 +11,9 @@ on:
 permissions:
   contents: read
 
-concurrency: # a newer push makes the build of the one before it useless
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+concurrency: # a newer push to a pull request makes the build before it useless; a release needs the builds of main
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
