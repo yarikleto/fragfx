@@ -77,7 +77,7 @@ class RenderTest(unittest.TestCase):
         c.update(changes)
         return {k: v for k, v in c.items() if v is not None}
 
-    def start(self, job, fake="ok", timeout="1", running="steam_osx"):
+    def start(self, job, fake="ok", timeout="30", running="steam_osx"):  # a first start under Rosetta is slow
         self.write("job.json", job if isinstance(job, bytes) else json.dumps(job).encode())
         env = dict(os.environ, PATH=self.dir + ":" + os.environ["PATH"], RUNNING=running, GAME_DIR=self.dir,
                    FAKE=fake, FAKE_DIR=self.dir)
@@ -86,7 +86,7 @@ class RenderTest(unittest.TestCase):
 
     def render(self, job, *args, **kwargs):
         process = self.start(job, *args, **kwargs)
-        out, err = process.communicate(timeout=30)
+        out, err = process.communicate(timeout=60)
         return subprocess.CompletedProcess(process.args, process.returncode, out, err)
 
     def starts(self):
@@ -195,7 +195,7 @@ class RenderTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path("clip1.mp4.part-video")))
 
     def test_stuck_game_is_stopped(self):
-        r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "stuck")
+        r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "stuck", timeout="2")
         self.assertEqual((r.returncode, self.starts()), (1, 2))
         self.assertIn("no progress", self.result()["clips"][0]["error"])
 
