@@ -8,9 +8,9 @@
 </p>
 
 <p align="center">
-  <a href="https://yarikleto.github.io/fragfx/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-website-dark.svg"><img src=".github/readme/button-website-light.svg" height="56" alt="Open the website"></picture></a>
-  <a href="https://yarikleto.github.io/fragfx/guides/installation"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-install-dark.svg"><img src=".github/readme/button-install-light.svg" height="56" alt="Install"></picture></a>
-  <a href="https://yarikleto.github.io/fragfx/commands/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-commands-dark.svg"><img src=".github/readme/button-commands-light.svg" height="56" alt="Commands"></picture></a>
+  <a href="https://yarikleto.github.io/fragfx/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-website-dark.svg"><img src=".github/readme/button-website-light.svg" height="50" alt="Open the website"></picture></a>
+  <a href="https://yarikleto.github.io/fragfx/guides/installation"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-install-dark.svg"><img src=".github/readme/button-install-light.svg" height="50" alt="Install"></picture></a>
+  <a href="https://yarikleto.github.io/fragfx/commands/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-commands-dark.svg"><img src=".github/readme/button-commands-light.svg" height="50" alt="Commands"></picture></a>
 </p>
 
 <p align="center">
