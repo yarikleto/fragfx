@@ -37,6 +37,10 @@ build/campath_test: tests/campath_test.cpp src/core/campath.cpp $(HEADERS) Makef
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/campath_test.cpp src/core/campath.cpp -o $@
 
+build/fake_game: tests/fake_game.c Makefile
+	@mkdir -p build
+	$(CC) -arch x86_64 -Wall -Wextra tests/fake_game.c -o $@
+
 build/libafx_testdriver.dylib: tests/test_driver.cpp $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) -dynamiclib tests/test_driver.cpp -o $@
@@ -49,11 +53,11 @@ check-soundtrack: build/soundtrack_test
 	./build/soundtrack_test
 check-campath: build/campath_test
 	./build/campath_test
-check-render: all
+check-render: all build/fake_game
 	python3 tests/render_test.py
 check-encoder: build/encoder_test
 	./tests/encoder_test.sh
-check-launcher: all
+check-launcher: all build/fake_game
 	./tests/launcher_test.sh
 
 # The other tests use the installed game's files, but do not open its window.

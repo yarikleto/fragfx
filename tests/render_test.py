@@ -1,6 +1,7 @@
 """Tests the job runner with generated demo headers and a fake game. Never starts CS:GO."""
 import json
 import os
+import shutil
 import signal
 import struct
 import subprocess
@@ -49,7 +50,8 @@ class RenderTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = os.path.realpath(self.tmp.name)
         self.write("ok.dem", demo())
-        self.program("csgo_osx64", FAKE_GAME)
+        shutil.copy(os.path.join(ROOT, "build", "fake_game"), self.path("csgo_osx64"))
+        self.program("csgo_osx64.sh", FAKE_GAME)
         self.program("pgrep", '#!/bin/bash\n[ "${@: -1}" = "$RUNNING" ]\n')
 
     def tearDown(self):

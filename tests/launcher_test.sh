@@ -9,8 +9,9 @@ fails=0
 # Fake pgrep: reports only the processes listed in $RUNNING. Fake game: prints how it was started.
 mkdir -p "$TMP/bin" "$TMP/game dir"
 printf '#!/bin/bash\nfor p in $RUNNING; do [ "$p" = "${@: -1}" ] && exit 0; done\nexit 1\n' > "$TMP/bin/pgrep"
-printf '#!/bin/bash\necho "args=$* app=$SteamAppId"\n' > "$TMP/game dir/csgo_osx64"
-chmod +x "$TMP/bin/pgrep" "$TMP/game dir/csgo_osx64"
+printf '#!/bin/bash\necho "args=$* app=$SteamAppId"\n' > "$TMP/game dir/csgo_osx64.sh"
+cp "$ROOT/build/fake_game" "$TMP/game dir/csgo_osx64"
+chmod +x "$TMP/bin/pgrep" "$TMP/game dir/csgo_osx64.sh"
 
 check() { # name, expected exit (0 or fail), expected text, actual exit, output
     local ok=1
