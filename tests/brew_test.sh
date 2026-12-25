@@ -3,8 +3,8 @@
 set -euo pipefail
 [ -n "${CI:-}" ] || { echo "This test installs packages; it runs only at GitHub." >&2; exit 2; }
 cd "$(dirname "$0")/.."
-archive="$PWD/build/dist/fragfx-cli-macos.tar.gz"
 version="$(sed -n 's/^VERSION *:= *//p' Makefile)"
+archive="$PWD/build/dist/fragfx-cli-$version-macos.tar.gz"
 tap="$(mktemp -d)"
 trap 'rm -rf "$tap"' EXIT
 

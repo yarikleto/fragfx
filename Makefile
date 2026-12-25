@@ -70,8 +70,10 @@ test-console: build/console_test
 test-guard: all
 	GAME_DIR="$(GAME_DIR)" ./tests/guard_test.sh
 
-# The files of a release. Their names have no version, so that the address of the newest one never changes.
-dist: build/dist/fragfx-cli-macos.tar.gz build/dist/FragFX-macos.dmg
+# The files of a release. docs/.vitepress/release.js and .github/release.sh know these names too.
+CLI  := build/dist/fragfx-cli-$(VERSION)-macos.tar.gz
+DMG  := build/dist/FragFX-$(VERSION)-macos.dmg
+dist: $(CLI) $(DMG)
 
 # What both downloads contain.
 PACKAGE := build/package/fragfx
@@ -82,7 +84,7 @@ $(PACKAGE)/THIRD-PARTY-LICENSES.txt: build/fragfx build/libafx.dylib LICENSE lic
 	codesign --force --sign - $(PACKAGE)/libafx.dylib $(PACKAGE)/fragfx
 	python3 licenses/licenses.py $(RUST_TARGETS) > $@
 
-build/dist/fragfx-cli-macos.tar.gz: $(PACKAGE)/THIRD-PARTY-LICENSES.txt
+$(CLI): $(PACKAGE)/THIRD-PARTY-LICENSES.txt
 	@mkdir -p build/dist
 	COPYFILE_DISABLE=1 tar -C build/package --no-xattrs -czf $@ fragfx
 
@@ -96,7 +98,7 @@ TAURI     := cd crates/fragfx-app && MACOSX_DEPLOYMENT_TARGET=11.0 ../../app/nod
 app: $(PACKAGE)/THIRD-PARTY-LICENSES.txt
 	$(TAURI) --bundles app
 
-build/dist/FragFX-macos.dmg: $(PACKAGE)/THIRD-PARTY-LICENSES.txt $(APP_FILES) $(RUST)
+$(DMG): $(PACKAGE)/THIRD-PARTY-LICENSES.txt $(APP_FILES) $(RUST)
 	@mkdir -p build/dist
 	$(TAURI) --bundles dmg --target universal-apple-darwin
 	cp build/cargo/universal-apple-darwin/release/bundle/dmg/FragFX_$(VERSION)_universal.dmg $@

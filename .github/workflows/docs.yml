@@ -29,10 +29,17 @@ jobs:
         uses: actions/configure-pages@v6
       - run: npm ci
         working-directory: docs
+      - id: release # what people can download, which is older than Makefile while a release is being made
+        run: |
+          tag="$(gh release view --json tagName --jq .tagName)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: npm run build
         working-directory: docs
         env:
           SITE_URL: ${{ steps.pages.outputs.base_url }}
+          RELEASE: ${{ steps.release.outputs.tag }}
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:

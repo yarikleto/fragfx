@@ -2,6 +2,10 @@
 description: "Install the FragFX desktop app on a Mac, click by click. An HLAE (advancedfx) alternative for making CS:GO movies."
 ---
 
+<script setup>
+import { dmg, dmgAddress } from '../.vitepress/release.js'
+</script>
+
 # Install the App <Badge type="warning" text="experimental" />
 
 This takes a few minutes, and you do it only once.
@@ -32,7 +36,7 @@ softwareupdate --install-rosetta
 
 ## Install the app
 
-1. **[Download FragFX](https://github.com/yarikleto/fragfx/releases/latest/download/FragFX-macos.dmg)** and open the file.
+1. Download <a :href="dmgAddress"><strong>{{ dmg }}</strong></a> and open the file.
 2. Drag **FragFX** onto **Applications**.
 3. Open FragFX from Applications. macOS says that it cannot check the app. Click **Done**.
 4. Open **System Settings**, then **Privacy & Security**. Scroll down to the message about FragFX and click **Open Anyway**.

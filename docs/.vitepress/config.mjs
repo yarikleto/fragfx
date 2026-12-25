@@ -1,6 +1,6 @@
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vitepress'
-import { readCommands, readHlaeCommands, version } from './source.mjs'
+import { readCommands, readHlaeCommands, release } from './source.mjs'
 
 const repo = `https://github.com/${process.env.GITHUB_REPOSITORY ?? 'yarikleto/fragfx'}`
 // The public address; the workflow gets it from GitHub Pages. Local builds and pull requests do not need one.
@@ -16,6 +16,7 @@ export default defineConfig({
   cleanUrls: true,
   vite: {
     plugins: [tailwindcss()],
+    define: { __RELEASE__: JSON.stringify(release) },
     esbuild: { jsx: 'automatic' },
     // The glass in ui/ has no packages of its own.
     resolve: { dedupe: ['react', 'react-dom', '@ui-sdk/core', '@ui-sdk/react'] },
@@ -48,7 +49,7 @@ export default defineConfig({
       { text: 'FAQ', link: '/faq/' },
       { text: 'CLI', link: '/cli/', activeMatch: '/cli/' },
       { text: 'Original HLAE', link: 'https://github.com/advancedfx/advancedfx' },
-      { text: `v${version}`, link: repo },
+      { text: `v${release}`, link: repo },
     ],
     sidebar: [
       {

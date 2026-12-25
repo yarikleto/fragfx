@@ -2,8 +2,7 @@
 import { withBase } from 'vitepress'
 import { GlassButton } from '../../../ui/liquid-glass/glass-button'
 import { GlassCard } from '../../../ui/liquid-glass/glass-card'
-
-const RELEASE = 'https://github.com/yarikleto/fragfx/releases/latest/download'
+import { dmg, dmgAddress } from '../release.js'
 
 export const Downloads = () => (
   <div className="downloads">
@@ -11,9 +10,9 @@ export const Downloads = () => (
       <h3>Desktop App</h3>
       <p>For video editors. Start CS:GO, render your clips and drag them into your editing program.</p>
       <GlassButton asChild size="lg" material="tinted" className="bg-[#f0a32b] text-[#141c28]">
-        <a href={`${RELEASE}/FragFX-macos.dmg`}>Download for macOS</a>
+        <a href={dmgAddress}>Download for macOS</a>
       </GlassButton>
-      <p className="small">FragFX-macos.dmg, for Apple Silicon and Intel. It is new and still experimental.</p>
+      <p className="small">{dmg}, for Apple Silicon and Intel. It is new and still experimental.</p>
       <a href={withBase('/desktop/')}>Show me how to install it</a>
     </GlassCard>
     <GlassCard className="p-7">

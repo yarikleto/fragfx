@@ -3,6 +3,8 @@
 #   release.sh check TAG          fail unless TAG is this version of the program and the newest version tag
 #   release.sh notes TAG          print the text of the release
 #   release.sh formula TAG SUM    print the Homebrew formula; SUM is the SHA-256 of the CLI's archive
+#   release.sh readme TAG         put the address of the app into README.md
+#   release.sh find-build SHA     wait for the build of this commit in ci.yml and print the number of the run
 #   release.sh remove-older TAG   delete all other releases; their tags stay
 set -euo pipefail
 tag="$2"
@@ -20,7 +22,7 @@ notes)
     cat <<END
 FragFX makes movies from CS:GO demos on macOS. You need Steam with CS:GO (app 4465480) and ffmpeg.
 
-**Desktop app:** download \`FragFX-macos.dmg\` below, and [allow it once in System Settings](https://yarikleto.github.io/fragfx/desktop/).
+**Desktop app:** download \`FragFX-${tag#v}-macos.dmg\` below, and [allow it once in System Settings](https://yarikleto.github.io/fragfx/desktop/).
 
 **Command line (CLI):**
 
@@ -42,7 +44,7 @@ formula)
 class Fragfx < Formula
   desc "Make movies from CS:GO demos"
   homepage "https://yarikleto.github.io/fragfx/"
-  url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/fragfx-cli-macos.tar.gz"
+  url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/fragfx-cli-${tag#v}-macos.tar.gz"
   version "${tag#v}"
   sha256 "$3"
   license "MIT"
@@ -63,10 +65,25 @@ class Fragfx < Formula
 end
 END
     ;;
+readme)
+    sed -E -i.old "s#download/v[0-9.]+/#download/$tag/#; s#FragFX-[0-9.]+-macos\.dmg#FragFX-${tag#v}-macos.dmg#g" README.md
+    rm README.md.old
+    grep -q "download/$tag/FragFX-${tag#v}-macos.dmg" README.md
+    ;;
+find-build)
+    for _ in $(seq 30); do # the tag may arrive before the run has begun
+        run="$(gh run list --workflow ci.yml --commit "$2" --event push --limit 1 --json databaseId --jq '.[].databaseId')"
+        [ -z "$run" ] || break
+        sleep 10
+    done
+    [ -n "$run" ] || { echo "ci.yml has not built $2. Push the commit to main before its tag." >&2; exit 1; }
+    gh run watch "$run" --interval 20 --exit-status >&2
+    echo "$run"
+    ;;
 remove-older)
     gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r other; do
         [ "$other" = "$tag" ] || gh release delete "$other" --yes
     done
     ;;
-*) sed -n 2,6p "$0"; exit 2 ;;
+*) sed -n 2,8p "$0"; exit 2 ;;
 esac

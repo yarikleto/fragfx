@@ -6,7 +6,8 @@ const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
 export const consoleSource = path('../../src/core/console.cpp')
 const pages = path('../commands/')
 
-export const version = readFileSync(path('../../Makefile'), 'utf8').match(/^VERSION\s*:=\s*(\S+)/m)[1]
+// The newest published version, which people can download. The workflow knows it; other builds show the version in Makefile.
+export const release = process.env.RELEASE?.replace(/^v/, '') || readFileSync(path('../../Makefile'), 'utf8').match(/^VERSION\s*:=\s*(\S+)/m)[1]
 
 // The console commands registered by the program. Fails when a command has no page or a page has no command.
 export function readCommands() {
