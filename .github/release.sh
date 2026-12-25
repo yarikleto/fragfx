@@ -39,7 +39,7 @@ For demos and movies only: the game always starts with \`-insecure\`. FragFX is 
 END
     if [ -n "$before" ]; then
         printf '\n## Changes since %s\n\n' "$before"
-        git log --no-merges --format='- %s' "$before..$tag"
+        git log --no-merges --invert-grep --grep='^Point Homebrew' --format='- %s' "$before..$tag"
     fi
     ;;
 formula)
