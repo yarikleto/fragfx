@@ -1,4 +1,4 @@
-VERSION  := 0.5.0
+VERSION  := 0.6.0
 GAME_DIR ?= $(HOME)/Library/Application Support/Steam/steamapps/common/csgo legacy
 # CS:GO for macOS is x86_64 only, so everything loaded into it must be too.
 CXXFLAGS := -arch x86_64 -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden \
@@ -7,7 +7,7 @@ CORE     := src/core/console.cpp src/core/engine.cpp src/core/encoder.cpp src/co
             src/core/soundtrack.cpp src/core/jobs.cpp src/core/camera.cpp src/core/campath.cpp src/core/hud.cpp
 PLATFORM := src/platform/macos/main.cpp src/platform/macos/rebind.cpp
 HEADERS  := $(wildcard src/core/*.h src/platform/macos/*.h)
-RUST     := Cargo.toml Cargo.lock $(shell find crates -type f)
+RUST     := Cargo.toml Cargo.lock $(shell find crates/fragfx crates/fragfx-core -type f)
 # fragfx itself runs natively on both kinds of Mac.
 RUST_TARGETS := aarch64-apple-darwin x86_64-apple-darwin
 
@@ -46,9 +46,11 @@ build/libafx_testdriver.dylib: tests/test_driver.cpp $(HEADERS) Makefile
 	$(CXX) $(CXXFLAGS) -dynamiclib tests/test_driver.cpp -o $@
 
 # Tests that need neither the game nor a window. All tests can run at the same time: make -j test
-CHECKS := check-soundtrack check-campath check-render check-encoder check-launcher
+CHECKS := check-core check-soundtrack check-campath check-render check-encoder check-launcher
 check: $(CHECKS)
 
+check-core:
+	cargo test --quiet --locked --package fragfx-core
 check-soundtrack: build/soundtrack_test
 	./build/soundtrack_test
 check-campath: build/campath_test
@@ -69,15 +71,37 @@ test-guard: all
 	GAME_DIR="$(GAME_DIR)" ./tests/guard_test.sh
 
 # The files of a release. Their names have no version, so that the address of the newest one never changes.
-dist: all
-	rm -rf build/dist build/package
-	mkdir -p build/dist build/package/fragfx
-	cp build/fragfx build/libafx.dylib LICENSE build/package/fragfx
-	python3 crates/licenses.py $(RUST_TARGETS) > build/package/fragfx/THIRD-PARTY-LICENSES.txt
-	codesign --force --sign - build/package/fragfx/libafx.dylib build/package/fragfx/fragfx
-	COPYFILE_DISABLE=1 tar -C build/package --no-xattrs -czf build/dist/fragfx-cli-macos.tar.gz fragfx
+dist: build/dist/fragfx-cli-macos.tar.gz build/dist/FragFX-macos.dmg
+
+# What both downloads contain.
+PACKAGE := build/package/fragfx
+$(PACKAGE)/THIRD-PARTY-LICENSES.txt: build/fragfx build/libafx.dylib LICENSE licenses/licenses.py app/node_modules
+	rm -rf build/package
+	mkdir -p $(PACKAGE)
+	cp build/fragfx build/libafx.dylib LICENSE $(PACKAGE)
+	codesign --force --sign - $(PACKAGE)/libafx.dylib $(PACKAGE)/fragfx
+	python3 licenses/licenses.py $(RUST_TARGETS) > $@
+
+build/dist/fragfx-cli-macos.tar.gz: $(PACKAGE)/THIRD-PARTY-LICENSES.txt
+	@mkdir -p build/dist
+	COPYFILE_DISABLE=1 tar -C build/package --no-xattrs -czf $@ fragfx
+
+app/node_modules: app/package-lock.json
+	cd app && npm ci --no-audit --no-fund
+	touch $@
+
+# make app builds FragFX.app only for this Mac, which is quicker.
+APP_FILES := $(shell find app ui crates/fragfx-app -type f -not -path '*/node_modules/*' -not -path '*/gen/*')
+TAURI     := cd crates/fragfx-app && MACOSX_DEPLOYMENT_TARGET=11.0 ../../app/node_modules/.bin/tauri build --ci --config '{"version":"$(VERSION)"}'
+app: $(PACKAGE)/THIRD-PARTY-LICENSES.txt
+	$(TAURI) --bundles app
+
+build/dist/FragFX-macos.dmg: $(PACKAGE)/THIRD-PARTY-LICENSES.txt $(APP_FILES) $(RUST)
+	@mkdir -p build/dist
+	$(TAURI) --bundles dmg --target universal-apple-darwin
+	cp build/cargo/universal-apple-darwin/release/bundle/dmg/FragFX_$(VERSION)_universal.dmg $@
 
 clean:
 	rm -rf build
 
-.PHONY: all check $(CHECKS) test test-console test-guard dist clean
+.PHONY: all app check $(CHECKS) test test-console test-guard dist clean

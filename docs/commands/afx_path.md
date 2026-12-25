@@ -45,6 +45,6 @@ The turn between two points takes the shortest way and can tilt the horizon a li
 
 ## Save and load
 
-Relative names are saved in `~/Movies`, or in [`AFX_OUTPUT_DIR`](/guides/command-line#environment-variables), and `.json` is added if it is missing. `save` never overwrites a file. `load` replaces the current points.
+Relative names are saved in `~/Movies`, or in [`AFX_OUTPUT_DIR`](/cli/reference#environment-variables), and `.json` is added if it is missing. `save` never overwrites a file. `load` replaces the current points.
 
 Saved paths also work in [job files](/guides/render-jobs#camera-path-files), which describe the format.

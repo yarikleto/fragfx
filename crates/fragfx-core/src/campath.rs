@@ -2,6 +2,7 @@
 use std::ffi::{c_char, c_int, c_void};
 use std::path::Path;
 
+#[derive(Clone)]
 pub struct Point {
     pub tick: i32,
     /// Position, angles and field of view.

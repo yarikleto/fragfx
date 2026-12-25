@@ -1,8 +1,10 @@
 //! Everything FragFX does outside the game. The command and the desktop app only show it.
 mod campath;
+pub mod game;
 pub mod job;
 mod platform;
 pub mod render;
+pub mod settings;
 pub mod setup;
 
 pub use platform::interruption;

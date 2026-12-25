@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "FragFX",
+  "mainBinaryName": "fragfx-app",
+  "identifier": "io.github.yarikleto.fragfx",
+  "build": {
+    "beforeDevCommand": { "script": "npm run dev", "cwd": "../../app" },
+    "devUrl": "http://localhost:5199",
+    "beforeBuildCommand": { "script": "npm run build", "cwd": "../../app" },
+    "frontendDist": "../../build/app"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "FragFX",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 920,
+        "minHeight": 600,
+        "backgroundColor": "#0c1119",
+        "theme": "Dark",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 20, "y": 32 }
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob:",
+        "media-src": "asset: http://asset.localhost",
+        "connect-src": "ipc: http://ipc.localhost https://api.github.com"
+      },
+      "assetProtocol": { "enable": true, "scope": [] }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "category": "Video",
+    "copyright": "MIT license. An independent project, not an official HLAE release.",
+    "icon": ["icons/icon.icns", "icons/icon.png"],
+    "resources": { "../../LICENSE": "LICENSE", "../../build/package/fragfx/THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt" },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-",
+      "files": {
+        "MacOS/fragfx": "../../build/package/fragfx/fragfx",
+        "MacOS/libafx.dylib": "../../build/package/fragfx/libafx.dylib"
+      }
+    }
+  }
+}

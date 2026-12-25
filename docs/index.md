@@ -6,4 +6,4 @@ title: "FragFX: HLAE (advancedfx) alternative for macOS, soon Linux"
 titleTemplate: false
 ---
 
-<HomePage />
+<Home />

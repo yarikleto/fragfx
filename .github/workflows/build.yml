@@ -17,12 +17,14 @@ jobs:
             runner: macos-26
             setup: brew install --quiet ffmpeg
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - run: ${{ matrix.setup }}
       - run: make check
       - run: make dist
+      - run: tests/brew_test.sh
+        if: matrix.platform == 'macos'
       - uses: actions/upload-artifact@v7
         with:
           name: fragfx-${{ matrix.platform }}

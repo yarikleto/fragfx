@@ -8,9 +8,9 @@ import { data as commands } from './commands.data.js'
 import { withBase } from 'vitepress'
 </script>
 
-# Commands
+# Console Commands
 
-Type these in the game's console after starting CS:GO with [`fragfx launch`](/guides/installation#start-the-game).
+Type these in the game's console after you start CS:GO from [the app](/desktop/guide#start-cs-go) or with [`fragfx launch`](/cli/#start-the-game). New to the console? [Your First Recording](/guides/first-recording) shows how to open it.
 
 <p class="usage-key"><span class="usage-word">word</span> type it as it is <span class="usage-value">value</span> replace it with your own <span class="usage-optional">value</span> optional</p>
 
@@ -20,7 +20,7 @@ Type these in the game's console after starting CS:GO with [`fragfx launch`](/gu
   <CommandUsage :name="c.name" :usage="c.usage" />
 </section>
 
-To render clips without the console, see [Rendering Clips from a Job File](/guides/render-jobs).
+To render clips without the console, see [Render Many Clips](/guides/render-jobs).
 
 ## Commands from HLAE
 

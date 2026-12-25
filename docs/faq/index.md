@@ -16,6 +16,10 @@ No. FragFX is an independent project inspired by [HLAE (advancedfx)](https://git
 
 Not yet. Linux is next, and Windows is planned after that. On Windows, use the original HLAE for now.
 
+## Do I need to know programming or the terminal?
+
+No. [The app](/desktop/) has buttons for starting the game and rendering clips. You copy one or two lines into Terminal once, to install ffmpeg. The camera is still controlled with short [commands in the game](/guides/first-recording); buttons for it come later.
+
 ## Does it work with Counter-Strike 2?
 
 No. It supports only Counter-Strike: Global Offensive (Steam app 4465480), and CS2 demos are rejected.
@@ -28,7 +32,7 @@ To play normally, close the game and start it from Steam.
 
 ## Why does macOS warn me about the download?
 
-Apple charges $99 a year to sign apps, and I am not ready to pay that for a free tool. If you want the warning gone, you can donate towards it :) Until then, [installing with `curl`](/guides/installation#download) avoids it.
+Apple charges $99 a year to sign apps, and I am not ready to pay that for a free tool. If you want the warning gone, you can donate towards it :) Until then, [allow the desktop app once](/desktop/#install-the-app) in System Settings.
 
 ## Does it change my game?
 

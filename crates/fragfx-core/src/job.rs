@@ -12,6 +12,7 @@ const PRESETS: &[(&str, &str)] = &[("h264", ".mp4"), ("prores", ".mov")];
 const HUD_CHOICES: &[&str] = &["full", "killfeed", "none"];
 const PREROLL_SECONDS: f64 = 2.0; // the game needs this much of the demo before a clip
 
+#[derive(Clone)]
 pub struct Job {
     pub demo: Demo,
     pub width: i64,
@@ -21,6 +22,7 @@ pub struct Job {
     pub clips: Vec<Clip>,
 }
 
+#[derive(Clone)]
 pub struct Demo {
     pub path: PathBuf,
     pub map: String,
@@ -28,6 +30,7 @@ pub struct Demo {
     pub tickrate: f64,
 }
 
+#[derive(Clone)]
 pub struct Clip {
     pub number: usize,
     pub start: i64,
@@ -38,6 +41,7 @@ pub struct Clip {
 }
 
 /// What a clip shows.
+#[derive(Clone)]
 pub enum View {
     /// The player with this account number.
     Player(u32),

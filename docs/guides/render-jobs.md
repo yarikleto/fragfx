@@ -1,32 +1,54 @@
 ---
-description: "Render many clips from a CS:GO demo with one command. Reference of the job file, camera path files, options and results."
+description: "Render many clips from a CS:GO demo in one go: write a short list of moments, a job file, and FragFX records them all. With a full reference of the settings."
 ---
 
-# Rendering Clips from a Job File
+# Render Many Clips
 
-`fragfx render` renders clips without any typing in the game. It starts CS:GO, records every clip, closes the game and reports the result. Steam must be running, and CS:GO must be closed.
+Write a list of your moments, give it to FragFX and take a break. It starts CS:GO, records every clip and closes the game. The list is a small text file, called a job file.
 
-```bash
-./fragfx render job.json
-```
+## Make your first job file
 
-## Job file
+1. Open **TextEdit**, choose **File**, **New**, then **Format**, **Make Plain Text**.
+2. Paste this:
 
-```json
-{
-  "demo": "/path/to/match.dem",
-  "width": 1280, "height": 720, "fps": 60, "preset": "h264",
-  "clips": [
-    { "start": 59000, "end": 60280, "player": "76561198000000000", "output": "clip1.mp4" }
-  ]
-}
-```
+   ```json
+   {
+     "demo": "match.dem",
+     "width": 1920, "height": 1080, "fps": 60, "preset": "h264",
+     "clips": [
+       { "start": 59000, "end": 60280, "output": "clip1.mp4",
+         "player": "76561198000000000" },
+       { "start": 71200, "end": 72100, "output": "clip2.mp4",
+         "player": "76561198000000000" }
+     ]
+   }
+   ```
 
-Relative paths start at the job file's folder.
+3. Put in your own values:
+
+   | Part | What to write |
+   | --- | --- |
+   | `demo` | The name of your demo |
+   | `start`, `end` | The first and the last tick of the clip. [How to find a tick](/guides/first-recording#_3-find-the-moment) |
+   | `player` | Whose view you want to see, as a SteamID64: a long number that starts with 7656 |
+   | `output` | A name for the video. Every clip needs its own |
+
+4. Save it as `job.json` in the same folder as the demo. If TextEdit asks, choose **Use .json**.
+5. Drop the file into the [FragFX app](/desktop/guide#render-clips) and click **Render**. The videos appear next to the job file.
+
+::: tip You do not know the SteamID64?
+Leave the number from the example. FragFX then shows a list of all players in the demo with their numbers, and you copy the right one.
+:::
+
+Keep the quotes, commas and brackets as they are. There is a comma between two clips, but none after the last one. If something is wrong, FragFX tells you what before it starts the game.
+
+If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the same files.
+
+## All settings
 
 | Setting | Meaning | Values | Default |
 | --- | --- | --- | --- |
-| `demo` | The CS:GO demo | Path | Required |
+| `demo` | The CS:GO demo. A name without a folder is searched next to the job file | Name or full path | Required |
 | `width` | Width of the video | 640 to 7680 | 1280 |
 | `height` | Height of the video | 480 to 4320 | 720 |
 | `fps` | Frames per second | 24 to 2000 | 60 |
@@ -45,10 +67,6 @@ Relative paths start at the job file's folder.
 
 Every clip needs either `player` or `camera`, not both.
 
-::: tip Finding a SteamID64
-Use any valid SteamID64. If that player is not in the demo, the error lists all players who are.
-:::
-
 A clip shows the player's view while they are alive. When they are dead, the game chooses what to show. If that is already so at the start of the clip, the result has a warning.
 
 ## Camera path files
@@ -66,24 +84,6 @@ A clip shows the player's view while they are alive. When they are dead, the gam
 - `angles` are pitch (down is positive), yaw and roll, from -360 to 360 degrees.
 - `fov` is from 1 to 170.
 
-## Options
+## If a clip fails
 
-| Option | Meaning |
-| --- | --- |
-| `--check` | Only check the job file. The game does not start. |
-| `--result FILE` | Where to write the result. Default: `<job>.result.json`. |
-| `--timeout SECONDS` | How long to wait without progress before giving up. Default: 120. |
-
-## Result
-
-The result file has a `status` for the job and for every clip, with the number of frames, the resolution, the duration, and an `error` or a `warning` if there was one.
-
-| Exit code | Meaning |
-| --- | --- |
-| 0 | All clips are finished |
-| 1 | At least one clip failed |
-| 2 | The job is invalid; the game was not started |
-
-If the game crashes or makes no progress, the unfinished clips are tried once more. The game's output is then kept in `<job>.game.log`.
-
-To stop a job, press <kbd>Ctrl</kbd>+<kbd>C</kbd>. The game closes, finished clips are kept, and the others have the error `cancelled` in the result.
+The app shows the reason next to the clip. If the game crashes or makes no progress, FragFX tries the unfinished clips once more by itself. Finished clips always stay.

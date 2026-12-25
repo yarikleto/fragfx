@@ -30,3 +30,6 @@ openspec/
 .idea/
 .vscode/
 *.swp
+
+# Written by the build of the app
+crates/fragfx-app/gen/

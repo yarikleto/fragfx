@@ -1,9 +1,10 @@
-// The home page. Its glass comes from ./liquid-glass; everything else is plain markup styled in style.css.
+// The home page. Its glass comes from ui/; everything else is plain markup styled in style.css.
 import { withBase } from 'vitepress'
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { GlassButton } from './liquid-glass/glass-button'
-import { GlassCard } from './liquid-glass/glass-card'
-import { GlassTabs } from './liquid-glass/glass-tabs'
+import { GlassButton } from '../../../ui/liquid-glass/glass-button'
+import { GlassCard } from '../../../ui/liquid-glass/glass-card'
+import { Downloads } from './Downloads'
+import { GlassTabs } from '../../../ui/liquid-glass/glass-tabs'
 
 const ORIGINAL = 'https://github.com/advancedfx/advancedfx'
 
@@ -34,7 +35,7 @@ const features = [
   ['Smooth camera paths', 'Store views along the demo and let the camera glide exactly through them. Save a path and play it again later.', '/commands/afx_path'],
   ['Free camera', 'Fly through a demo with keyboard and mouse, while it plays or while it is paused.', '/commands/afx_cam'],
   ['Clean picture', 'Show the full HUD, only the kill feed, or nothing at all.', '/commands/afx_hud'],
-  ['Clips without typing', 'Describe your clips in a job file. One command starts the game, records them all and reports the result.', '/guides/render-jobs'],
+  ['Clips without typing', 'Describe your clips in a job file. The app or one command starts the game and records them all.', '/guides/render-jobs'],
   ['Your game stays as it is', 'No game files are changed. The game always starts with -insecure, for demos and movies only.', '/faq/#is-it-safe-for-my-account'],
 ]
 
@@ -117,16 +118,21 @@ export function Home() {
             </p>
             <div className="actions">
               <GlassButton asChild size="lg" material="tinted" className="bg-[#f0a32b] text-[#141c28]">
-                <a href={href('/guides/')}>Get started</a>
+                <a href="#download">Download</a>
               </GlassButton>
               <GlassButton asChild size="lg">
-                <a href={href('/commands/')}>See the commands</a>
+                <a href={href('/guides/')}>Get started</a>
               </GlassButton>
             </div>
           </div>
         </section>
       </div>
       <p className="credit">Recorded on a Mac with FragFX. Slow motion and colors were added afterwards.</p>
+
+      <section id="download">
+        <h2>Desktop app or command line</h2>
+        <Downloads />
+      </section>
 
       <section className="platforms">
         <h2>One tool, three platforms</h2>

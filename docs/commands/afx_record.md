@@ -19,7 +19,7 @@ Records the game to a video file with sound.
 
 | Argument | Meaning | Default |
 | --- | --- | --- |
-| `file` | Name or path of the video. Relative names are saved in `~/Movies`, or in [`AFX_OUTPUT_DIR`](/guides/command-line#environment-variables). | Required |
+| `file` | Name or path of the video. Relative names are saved in `~/Movies`, or in [`AFX_OUTPUT_DIR`](/cli/reference#environment-variables). | Required |
 | `fps` | Frames per second, from 1 to 2000 | 60 |
 | `h264` or `prores` | Video format | `h264` |
 
@@ -49,4 +49,4 @@ The file is ready when the console prints `saved` with its name, length and reso
 - Existing files are never overwritten.
 - The video has the resolution of the game window, and the game limits that to the size of the display. Changing the resolution ends the recording with an error.
 - Nothing is recorded as sound while the demo is paused.
-- ffmpeg is required. If it is not found, set [`AFX_FFMPEG`](/guides/command-line#environment-variables).
+- ffmpeg is required. If it is not found, set [`AFX_FFMPEG`](/cli/reference#environment-variables).

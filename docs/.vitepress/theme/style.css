@@ -1,24 +1,20 @@
 @import 'tailwindcss/theme.css' layer(theme);
 /* Not in a layer: VitePress resets buttons outside of layers and would win over the glass components. */
 @import 'tailwindcss/utilities.css' source('.');
+@import '../../../ui/theme.css';
+@source '../../../ui';
 @source not inline('container');
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --vp-c-brand-1: #8a5200;
-  --vp-c-brand-2: #8a5200;
-  --vp-c-brand-3: #8a5200;
+  --vp-c-brand-1: var(--brand-1);
+  --vp-c-brand-2: var(--brand-2);
+  --vp-c-brand-3: var(--brand-3);
+  --vp-c-text-1: var(--text-1);
+  --vp-c-text-2: var(--text-2);
+  --vp-c-text-3: var(--text-3);
   --vp-c-brand-soft: rgba(240, 163, 43, 0.18);
 
-  --page: #edf1f6;
-  --glow-1: #ffcb66;
-  --glow-2: #8fb0e6;
-  --glow-3: #b3c6e0;
-  --pane: rgba(255, 255, 255, 0.55);
-  --pane-strong: rgba(250, 252, 255, 0.95);
-  --bar: rgba(240, 244, 249, 0.88);
-  --edge: rgba(255, 255, 255, 0.75);
-  --line: rgba(24, 38, 62, 0.13);
   --value: rgba(52, 98, 180, 0.1);
   --value-edge: rgba(52, 98, 180, 0.42);
   --value-text: #234a8f;
@@ -27,9 +23,6 @@
   --vp-c-bg-alt: var(--pane);
   --vp-c-bg-soft: var(--pane);
   --vp-c-bg-elv: var(--pane-strong);
-  --vp-c-text-1: #141c28;
-  --vp-c-text-2: #414e61;
-  --vp-c-text-3: #5f6c80;
   --vp-c-divider: var(--line);
   --vp-c-gutter: var(--line);
   --vp-c-border: var(--line);
@@ -40,55 +33,20 @@
 }
 
 .dark {
-  --vp-c-brand-1: #ffbf4d;
-  --vp-c-brand-2: #f0a32b;
-  --vp-c-brand-3: #d98a12;
   --vp-c-brand-soft: rgba(255, 191, 77, 0.15);
 
-  --page: #0c1119;
-  --glow-1: #6e4a10;
-  --glow-2: #1f3f70;
-  --glow-3: #1b3554;
-  --pane: rgba(255, 255, 255, 0.055);
-  --pane-strong: rgba(20, 28, 40, 0.97);
-  --bar: rgba(13, 19, 28, 0.8);
-  --edge: rgba(255, 255, 255, 0.12);
-  --line: rgba(255, 255, 255, 0.1);
   --value: rgba(125, 170, 240, 0.14);
   --value-edge: rgba(125, 170, 240, 0.5);
   --value-text: #b5cffa;
 
-  --vp-c-text-1: #eef2f8;
-  --vp-c-text-2: #b7c2d2;
-  --vp-c-text-3: #8e9bb0;
   --vp-code-block-bg: rgba(0, 0, 0, 0.32);
 }
 
-/* Real elements, because the glass draws what it finds behind it and cannot see pseudo-elements or filters. */
 .Layout.Layout { position: relative; isolation: isolate; }
-.backdrop {
-  /* Not fixed: the glass takes fixed elements for something in front of the page. */
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  background: var(--page);
-}
-.backdrop i {
-  position: absolute;
-  width: 90vmax;
-  height: 90vmax;
-  background: radial-gradient(circle closest-side, var(--glow), transparent);
-  opacity: 0.55;
-}
-.backdrop i:nth-child(1) { --glow: var(--glow-1); top: -45vmax; right: -25vmax; }
-.backdrop i:nth-child(2) { --glow: var(--glow-2); bottom: -45vmax; right: 5vmax; }
-.backdrop i:nth-child(3) { --glow: var(--glow-3); top: 5vmax; left: -55vmax; }
 html { background: var(--page); }
 body { background: transparent; }
 
 /* The name, in the colors of the logo */
-.fx { color: var(--vp-c-brand-1); }
 .hero .fx { background: linear-gradient(135deg, #ffd968, #f5a623 55%, #e08a14); background-clip: text; -webkit-background-clip: text; color: transparent; }
 
 /* Navigation */
@@ -177,6 +135,20 @@ body { background: transparent; }
 .hlae summary strong { font: 650 16px/1.5 var(--vp-font-family-mono); overflow-wrap: anywhere; }
 .hlae-summary { grid-column: 1 / -1; color: var(--vp-c-text-2); font-size: 15px; line-height: 1.5; }
 .hlae .usage > div:first-child { border-top: 1px solid var(--line); }
+
+/* Desktop app or CLI: Downloads.tsx */
+.downloads { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 24px 0; }
+.vp-doc .downloads a[class] { color: #141c28; text-decoration: none; }
+.downloads h3 { margin: 0 0 6px; font-size: 22px; font-weight: 650; line-height: 1.3; letter-spacing: -0.015em; }
+.downloads p { margin: 0 0 18px; line-height: 1.6; }
+.downloads .small { margin: 14px 0 10px; color: var(--vp-c-text-2); font-size: 14px; }
+.downloads pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px 16px; border-radius: 12px; background: var(--vp-code-block-bg); font: 500 13px/1.6 var(--vp-font-family-mono); }
+.downloads pre code { padding: 0; background: none; color: var(--vp-c-text-1); font: inherit; }
+.downloads a:not([class]) { color: var(--vp-c-brand-1); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+@media (min-width: 768px) { .home .downloads { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* The light at the edge of the glass is a little wider than a phone. */
+.VPDoc.VPDoc { overflow-x: clip; }
+#download { scroll-margin-top: 88px; }
 
 /* Home page */
 .home { max-width: 1152px; margin: 0 auto; padding: 0 24px 64px; }

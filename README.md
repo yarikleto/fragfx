@@ -26,24 +26,25 @@
 
 You need a Mac (Apple Silicon with Rosetta, or Intel) and Steam with CS:GO (app 4465480, version 1.38.8.1).
 
+1. Download **[FragFX-macos.dmg](https://github.com/yarikleto/fragfx/releases/latest/download/FragFX-macos.dmg)** and drag FragFX to Applications.
+2. [Allow the app once, and install ffmpeg](https://yarikleto.github.io/fragfx/desktop/). The page shows every click.
+3. Click **Start CS:GO** and [record your first clip](https://yarikleto.github.io/fragfx/guides/first-recording), or drop in a list of moments and [render them all](https://yarikleto.github.io/fragfx/guides/render-jobs).
+
+The app is new and still experimental. No game files are changed.
+
+<details>
+<summary><b>Command line, for advanced users</b></summary>
+
 ```bash
-brew install ffmpeg      # video encoder
-curl -L https://github.com/yarikleto/fragfx/releases/latest/download/fragfx-cli-macos.tar.gz | tar xz
-cd fragfx
-./fragfx doctor          # checks that everything is there
-./fragfx launch          # starts CS:GO with FragFX
+brew tap yarikleto/fragfx https://github.com/yarikleto/fragfx
+brew install yarikleto/fragfx/fragfx
+fragfx doctor          # checks that everything is there
+fragfx launch          # starts CS:GO with FragFX
 ```
 
-Then open the game's console:
+You can also [build it yourself](https://yarikleto.github.io/fragfx/cli/#build-it-yourself).
 
-```
-playdemo /path/to/match.dem
-demo_gototick 60000
-afx_record start clip.mp4
-afx_record stop
-```
-
-The video is saved in `~/Movies`. No game files are changed.
+</details>
 
 > [!IMPORTANT]
 > For demos and movies only. The game always starts with `-insecure`, so it cannot join VAC-secured servers. Do not try to work around that.
@@ -51,10 +52,11 @@ The video is saved in `~/Movies`. No game files are changed.
 <details>
 <summary><b>Development</b></summary>
 
-To build, you need the Xcode command line tools (`xcode-select --install`) and [Rust](https://rustup.rs).
+To build, you need the Xcode command line tools (`xcode-select --install`) and [Rust](https://rustup.rs). The app also needs [Node.js](https://nodejs.org).
 
 ```bash
 make                               # creates build/fragfx and build/libafx.dylib
+make app                           # creates FragFX.app for this Mac
 make -j test                       # does not open the game window
 make -j check                      # only the tests that work without the game
 ./tests/game.sh start              # starts the real game for checks
@@ -65,7 +67,7 @@ make -j check                      # only the tests that work without the game
 
 Do not use the game's own `-netconport` on macOS: it freezes the game when a client connects.
 
-To publish a version, change `VERSION` in `Makefile`, push it to `main`, then push the tag: `git tag v1.2.3 && git push origin v1.2.3`. GitHub builds and tests it, publishes the release and removes the one before it.
+To publish a version, change `VERSION` in `Makefile`, push it to `main`, then push the tag: `git tag v1.2.3 && git push origin v1.2.3`. GitHub builds and tests it, publishes the release, updates the Homebrew formula in `Formula` and removes the release before it. Run `git pull` afterwards.
 
 The website is in [`docs`](docs). To see it on your computer: `cd docs && npm ci && npm run dev`
 

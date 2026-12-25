@@ -1,6 +1,6 @@
 //! Renders the clips of a job: runs the game, watches it, tries again after a crash and reports the result.
+use crate::game;
 use crate::job::{Clip, Job, View};
-use crate::platform;
 use crate::setup::Setup;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -25,6 +25,8 @@ pub enum Status {
 }
 
 pub enum Event<'a> {
+    /// The share of this clip that is recorded, from 0 to 1.
+    Progress { number: usize, share: f64 },
     /// The game is done with this clip.
     Clip { number: usize, status: Status },
     /// The game stopped before all clips were handled. `again`: the unfinished clips are tried once more.
@@ -166,9 +168,8 @@ impl Run<'_> {
             Err(problem) => return Ok(Some(Stopped::ForGood(format!("the game did not start: {problem}")))),
         };
         let output = File::create(&log)?;
-        let (width, height) = (self.job.width.to_string(), self.job.height.to_string());
         command
-            .args(["-novid", "-windowed", "-w", &width, "-h", &height])
+            .args(game::window_options(self.job.width, self.job.height, false))
             .env("AFX_JOB", &plan)
             .env("AFX_JOB_STATUS", &status)
             .stdin(Stdio::null())
@@ -179,7 +180,7 @@ impl Run<'_> {
             Err(e) => return Ok(Some(Stopped::ForGood(format!("the game did not start: {e}")))),
         };
         let stopped = self.watch(&mut game, &status, &log, outcomes, on_event);
-        stop(&mut game);
+        game::stop(&mut game);
         self.remove_leftovers(game.id());
         if matches!(stopped, Ok(Some(_))) && !self.options.cancelled.load(Ordering::Relaxed) {
             fs::copy(&log, self.options.game_log)?;
@@ -225,10 +226,10 @@ impl Run<'_> {
             let complete = text.rfind('\n').map_or(0, |at| at + 1); // the game may be writing a line right now
             if complete > read {
                 changed = Instant::now();
-                let finished = parse_status(&text[read..complete], outcomes, on_event);
+                let finished = parse_status(&text[read..complete], self.clips, outcomes, on_event);
                 read = complete;
                 if finished {
-                    wait(game, Duration::from_secs(20));
+                    game::wait(game, Duration::from_secs(20));
                     return Ok(None);
                 }
             }
@@ -264,16 +265,31 @@ fn why_ended(status: ExitStatus, output: &str) -> Stopped {
         let last = output.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("no output");
         return Stopped::ForGood(format!("the game did not start: {last}"));
     }
+    // The game says what is wrong before it gives up, for example that it cannot reach Steam.
+    if let Some((_, reason)) = output.split_once("FATAL ERROR: ") {
+        return Stopped::Unexpectedly(format!(
+            "the game gave up: {}",
+            reason.lines().next().unwrap_or_default().trim()
+        ));
+    }
     let how = status.code().map_or_else(|| status.to_string(), |code| format!("exit code {code}"));
     Stopped::Unexpectedly(format!("the game ended unexpectedly ({how})"))
 }
 
 /// Adds finished and failed clips. Returns true once the job player is done.
-fn parse_status(lines: &str, outcomes: &mut Outcomes, on_event: &mut dyn FnMut(Event)) -> bool {
+fn parse_status(lines: &str, clips: &[&Clip], outcomes: &mut Outcomes, on_event: &mut dyn FnMut(Event)) -> bool {
     for line in lines.lines() {
         let (kind, rest) = line.split_once(' ').unwrap_or((line, ""));
         let (number, rest) = rest.split_once(' ').unwrap_or((rest, ""));
         let (outcome, status) = match kind {
+            "recording" => {
+                let clip = clips.iter().find(|c| number.parse() == Ok(c.number));
+                if let (Some(clip), Ok(tick)) = (clip, rest.parse::<i64>()) {
+                    let share = (tick - clip.start) as f64 / (clip.end - clip.start) as f64;
+                    on_event(Event::Progress { number: clip.number, share: share.clamp(0.0, 1.0) });
+                }
+                continue;
+            }
             "finished" => return true,
             "failed" => (Outcome::Failed(rest.into()), Status::Failed),
             "done" => {
@@ -291,24 +307,22 @@ fn parse_status(lines: &str, outcomes: &mut Outcomes, on_event: &mut dyn FnMut(E
     false
 }
 
-/// Returns whether the process has ended.
-fn wait(process: &mut Child, most: Duration) -> bool {
-    let began = Instant::now();
-    while matches!(process.try_wait(), Ok(None)) {
-        if began.elapsed() > most {
-            return false;
-        }
-        sleep(Duration::from_millis(50));
-    }
-    true
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn stop(process: &mut Child) {
-    if matches!(process.try_wait(), Ok(None)) {
-        platform::ask_to_end(process);
-        if !wait(process, Duration::from_secs(5)) {
-            let _ = process.kill();
-            let _ = process.wait();
-        }
+    #[test]
+    fn progress_is_a_share_of_the_clip() {
+        let clip = Clip { number: 3, start: 1000, end: 1400, view: View::Player(1), hud: "full", output: "a".into() };
+        let mut seen = Vec::new();
+        let lines =
+            "progress 4 1 90\nrecording 3 990\nrecording 3 1100\nrecording 3 1500\nrecording 9 1100\nrecording 3\n";
+        let finished = parse_status(lines, &[&clip], &mut Outcomes::new(), &mut |event| {
+            if let Event::Progress { number, share } = event {
+                seen.push((number, share));
+            }
+        });
+        assert!(!finished);
+        assert_eq!(seen, [(3, 0.0), (3, 0.25), (3, 1.0)]);
     }
 }

@@ -32,6 +32,7 @@ early_exit) if [ $n = 1 ]; then exit 255; fi
 crash) say "progress 1"; exit 139;;
 stuck) say "progress 1"; exec sleep 60;;
 slow) echo $$ > "$FAKE_DIR/pid"; say "done 1 600 1280 720 1 2 0"; exec sleep 60;;
+fatal) printf 'FATAL ERROR: Failed to connect with Steam!\n\nPlease check.\n'; kill -ILL $$;;
 blocked) echo "library not loaded" >&2; exit 1;;
 esac
 '''
@@ -193,6 +194,11 @@ class RenderTest(unittest.TestCase):
         self.assertEqual((r.returncode, self.starts()), (1, 2))
         self.assertIn("ended unexpectedly", self.result()["clips"][0]["error"])
         self.assertFalse(os.path.exists(self.path("clip1.mp4.part-video")))
+
+    def test_reason_of_the_game_is_shown(self):
+        r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "fatal")
+        self.assertEqual((r.returncode, self.starts()), (1, 2))
+        self.assertEqual(self.result()["clips"][0]["error"], "the game gave up: Failed to connect with Steam!")
 
     def test_stuck_game_is_stopped(self):
         r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "stuck", timeout="2")

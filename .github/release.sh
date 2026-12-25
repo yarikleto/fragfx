@@ -2,6 +2,7 @@
 # The steps of release.yml that are more than one command. Run from the project folder.
 #   release.sh check TAG          fail unless TAG is this version of the program and the newest version tag
 #   release.sh notes TAG          print the text of the release
+#   release.sh formula TAG SUM    print the Homebrew formula; SUM is the SHA-256 of the CLI's archive
 #   release.sh remove-older TAG   delete all other releases; their tags stay
 set -euo pipefail
 tag="$2"
@@ -19,10 +20,13 @@ notes)
     cat <<END
 FragFX makes movies from CS:GO demos on macOS. You need Steam with CS:GO (app 4465480) and ffmpeg.
 
+**Desktop app:** download \`FragFX-macos.dmg\` below, and [allow it once in System Settings](https://yarikleto.github.io/fragfx/desktop/).
+
+**Command line (CLI):**
+
 \`\`\`bash
-curl -L https://github.com/$GITHUB_REPOSITORY/releases/latest/download/fragfx-cli-macos.tar.gz | tar xz
-./fragfx/fragfx doctor   # checks that everything is there
-./fragfx/fragfx launch   # starts CS:GO with FragFX
+brew tap $GITHUB_REPOSITORY https://github.com/$GITHUB_REPOSITORY
+brew install $GITHUB_REPOSITORY/fragfx
 \`\`\`
 
 For demos and movies only: the game always starts with \`-insecure\`. FragFX is an independent project, not an official [HLAE](https://github.com/advancedfx/advancedfx) release.
@@ -32,10 +36,37 @@ END
         git log --no-merges --format='- %s' "$before..$tag"
     fi
     ;;
+formula)
+    cat <<END
+# Written by .github/release.sh for each release. Do not edit it.
+class Fragfx < Formula
+  desc "Make movies from CS:GO demos"
+  homepage "https://yarikleto.github.io/fragfx/"
+  url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/fragfx-cli-macos.tar.gz"
+  version "${tag#v}"
+  sha256 "$3"
+  license "MIT"
+
+  depends_on "ffmpeg"
+  depends_on :macos
+
+  def install
+    # The program looks for the library next to itself.
+    libexec.install "fragfx", "libafx.dylib"
+    bin.install_symlink libexec/"fragfx"
+    prefix.install "THIRD-PARTY-LICENSES.txt"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/fragfx --version")
+  end
+end
+END
+    ;;
 remove-older)
     gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r other; do
         [ "$other" = "$tag" ] || gh release delete "$other" --yes
     done
     ;;
-*) sed -n 2,5p "$0"; exit 2 ;;
+*) sed -n 2,6p "$0"; exit 2 ;;
 esac

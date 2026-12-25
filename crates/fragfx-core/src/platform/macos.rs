@@ -14,6 +14,11 @@ pub fn default_game_dir() -> PathBuf {
     home.join("Library/Application Support/Steam/steamapps/common/csgo legacy")
 }
 
+/// Where programs keep their settings.
+pub fn settings_dir() -> PathBuf {
+    env::home_dir().unwrap_or_default().join("Library/Application Support/FragFX")
+}
+
 pub fn steam_is_running() -> bool {
     super::unix::is_running("steam_osx")
 }

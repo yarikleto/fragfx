@@ -1,0 +1,50 @@
+---
+description: "Install the FragFX desktop app on a Mac, click by click. An HLAE (advancedfx) alternative for making CS:GO movies."
+---
+
+# Install the App <Badge type="warning" text="experimental" />
+
+This takes a few minutes, and you do it only once.
+
+## Before you start
+
+1. **Steam and CS:GO.** Start Steam, sign in and install Counter-Strike: Global Offensive.
+
+2. **ffmpeg.** This free program saves the video. It has no installer of its own, so you copy one or two lines into Terminal, a program that every Mac has:
+
+   - Press <kbd>⌘</kbd> <kbd>Space</kbd>, type `Terminal` and press <kbd>Return</kbd>.
+   - If you do not have Homebrew yet, go to [brew.sh](https://brew.sh), copy the line under "Install Homebrew", paste it into Terminal and press <kbd>Return</kbd>. It asks for the password of your Mac. You see nothing while you type it; that is normal. If it shows "Next steps" at the end, copy those lines into Terminal too.
+   - Paste this line and press <kbd>Return</kbd>:
+
+   ```bash
+   brew install ffmpeg
+   ```
+
+   When it is done, you can close Terminal. You do not need it for FragFX.
+
+::: details Only if the app says that Rosetta is missing
+Paste this line into Terminal and press <kbd>Return</kbd>:
+
+```bash
+softwareupdate --install-rosetta
+```
+:::
+
+## Install the app
+
+1. **[Download FragFX](https://github.com/yarikleto/fragfx/releases/latest/download/FragFX-macos.dmg)** and open the file.
+2. Drag **FragFX** onto **Applications**.
+3. Open FragFX from Applications. macOS says that it cannot check the app. Click **Done**.
+4. Open **System Settings**, then **Privacy & Security**. Scroll down to the message about FragFX and click **Open Anyway**.
+
+From now on, FragFX opens like any other app. [Why does macOS warn me?](/guides/installation#why-does-macos-warn-me)
+
+## Check that it works
+
+Click **CS:GO** in the top right corner of FragFX. If something is missing, you see it there. If everything is fine, click **Start CS:GO**.
+
+Next: [record your first clip](/guides/first-recording), or see [what the app can do](/desktop/guide).
+
+## Update
+
+The app tells you when there is a newer version. Download it, drag it onto Applications again and choose **Replace**. macOS asks you to allow the new version once more. Your settings stay.

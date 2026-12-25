@@ -8,10 +8,11 @@ FragFX commands start with `afx_` instead of `mirv_`. They cover similar needs, 
 
 | You want to | HLAE | FragFX |
 | --- | --- | --- |
+| Start the game from a window | HLAE.exe, Launch CS:GO | [The desktop app](/desktop/) |
 | Record a video | `mirv_streams record` | [`afx_record`](/commands/afx_record) |
 | Make a camera path | `mirv_campath` | [`afx_path`](/commands/afx_path) |
 | Fly freely through a demo | `mirv_input camera` | [`afx_cam`](/commands/afx_cam) |
-| Render a list of clips with one command | Not built in | [`fragfx render`](/guides/render-jobs) |
+| Render a list of clips | Not built in | [Render many clips](/guides/render-jobs) |
 
 ## Good to know
 

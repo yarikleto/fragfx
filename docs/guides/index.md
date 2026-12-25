@@ -1,32 +1,37 @@
 ---
-description: "What FragFX does, which platforms and game versions it supports, and where to start."
+description: "Start here: what FragFX is, what you need, and the three steps to your first CS:GO movie clip on a Mac. No programming needed."
 ---
 
 # Get Started
 
-FragFX is a tool for making movies from CS:GO demos. It runs inside the game, adds a few console commands and records what you see to a video file with sound.
+FragFX turns CS:GO demos into smooth video clips with sound, ready for your video editor. You do not need to know anything about programming.
+
+## Three steps
+
+1. **[Install the app](/desktop/).** Download it and allow it once. The page shows every click.
+2. **[Record your first clip](/guides/first-recording).** Open a demo, find the moment and record it.
+3. **[Render many clips](/guides/render-jobs).** Make a list of moments, press one button and take a break. FragFX records them all.
+
+## What you need
+
+- A Mac, with Apple Silicon (M1 or newer) or Intel
+- Steam with Counter-Strike: Global Offensive, not Counter-Strike 2
+- A CS:GO demo, a file that ends with `.dem`
+
+FragFX does not work on Linux or Windows yet. Linux is next.
 
 ::: warning For demos and movies only
-The game is always started with `-insecure`, so it cannot join VAC-secured servers. Do not try to work around that.
+With FragFX, CS:GO starts in a mode that cannot join VAC-secured servers. That keeps movie making apart from normal playing. To play, close the game and start it from Steam as always.
 :::
 
-## What works today
+## What are console commands?
 
-| Platform | Status |
-| --- | --- |
-| macOS (Apple Silicon with Rosetta, or Intel) | Works |
-| Linux | Next, not available yet |
-| Windows | Planned, not available yet |
+CS:GO has a small text window, the console. You type a short line there, and the game does it: `afx_hud none` hides the HUD, for example. For now, recording by hand and the free camera are controlled this way. You can copy every line from this site.
 
-It supports Counter-Strike: Global Offensive (Steam app 4465480, version 1.38.8.1). Counter-Strike 2 is not supported.
+The app will get buttons for this later. The [list of commands](/commands/) shows what there is.
 
-Pages and commands marked <Badge type="warning" text="experimental" /> are implemented, but not yet fully checked in the game. They may still change.
+## Good to know
 
-## Where to go next
-
-1. [Install](/guides/installation) the tool.
-2. Make [your first recording](/guides/first-recording).
-3. [Render many clips](/guides/render-jobs) with one command.
-4. Look up the details of every [command](/commands/).
-
-If you know HLAE, start with [Coming from HLAE](/guides/from-hlae).
+- <Badge type="warning" text="experimental" /> means that something is new and not fully checked yet. It may still change.
+- Do you know HLAE? Read [Coming from HLAE](/guides/from-hlae).
+- Do you like the terminal, or write scripts? There is also a [command line version](/cli/). Everyone else can ignore it.

@@ -14,7 +14,13 @@ export default defineConfig({
   lang: 'en',
   base,
   cleanUrls: true,
-  vite: { plugins: [tailwindcss()], esbuild: { jsx: 'automatic' } },
+  vite: {
+    plugins: [tailwindcss()],
+    esbuild: { jsx: 'automatic' },
+    // The glass in ui/ has no packages of its own.
+    resolve: { dedupe: ['react', 'react-dom', '@ui-sdk/core', '@ui-sdk/react'] },
+    server: { fs: { allow: ['..'] } },
+  },
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }]],
   sitemap: site ? { hostname: site } : undefined,
   // What search engines and link previews show.
@@ -36,30 +42,50 @@ export default defineConfig({
     logo: '/logo.svg',
     siteTitle: 'Frag<span class="fx">FX</span>',
     nav: [
+      { text: 'Desktop App', link: '/desktop/', activeMatch: '/desktop/' },
       { text: 'Guides', link: '/guides/', activeMatch: '/guides/' },
-      { text: 'Commands', link: '/commands/', activeMatch: '/commands/' },
+      { text: 'Console Commands', link: '/commands/', activeMatch: '/commands/' },
       { text: 'FAQ', link: '/faq/' },
+      { text: 'CLI', link: '/cli/', activeMatch: '/cli/' },
       { text: 'Original HLAE', link: 'https://github.com/advancedfx/advancedfx' },
       { text: `v${version}`, link: repo },
     ],
     sidebar: [
       {
-        text: 'Guides',
+        text: 'Start Here',
         items: [
           { text: 'Get Started', link: '/guides/' },
-          { text: 'HLAE on macOS and Linux', link: '/guides/hlae-on-macos-and-linux' },
-          { text: 'Installation', link: '/guides/installation' },
-          { text: 'Your First Recording', link: '/guides/first-recording' },
-          { text: 'Rendering Clips from a Job File', link: '/guides/render-jobs' },
-          { text: 'Command Line and Environment', link: '/guides/command-line' },
-          { text: 'Coming from HLAE', link: '/guides/from-hlae' },
+          { text: 'Download', link: '/guides/installation' },
         ],
       },
       {
-        text: 'Commands',
+        text: 'Desktop App',
+        items: [
+          { text: 'Install the App', link: '/desktop/' },
+          { text: 'Use the App', link: '/desktop/guide' },
+        ],
+      },
+      {
+        text: 'Guides',
+        items: [
+          { text: 'Your First Recording', link: '/guides/first-recording' },
+          { text: 'Render Many Clips', link: '/guides/render-jobs' },
+          { text: 'Coming from HLAE', link: '/guides/from-hlae' },
+          { text: 'HLAE on macOS and Linux', link: '/guides/hlae-on-macos-and-linux' },
+        ],
+      },
+      {
+        text: 'Console Commands',
         items: [
           { text: 'Overview', link: '/commands/' },
           ...readCommands().map(({ name }) => ({ text: name, link: `/commands/${name}` })),
+        ],
+      },
+      {
+        text: 'For Advanced Users: CLI',
+        items: [
+          { text: 'Install the CLI', link: '/cli/' },
+          { text: 'CLI Reference', link: '/cli/reference' },
         ],
       },
       {

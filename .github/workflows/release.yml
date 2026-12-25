@@ -42,4 +42,15 @@ jobs:
       - run: cd files && sha256sum * | tee ../SHA256SUMS && mv ../SHA256SUMS .
       - run: .github/release.sh notes "$GITHUB_REF_NAME" > notes.md
       - run: gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "FragFX ${GITHUB_REF_NAME#v}" --notes-file notes.md
+      # The repository is also the Homebrew tap. The formula must be new before the release that it named is gone.
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch main
+          mkdir -p Formula
+          sum="$(sha256sum files/fragfx-cli-macos.tar.gz | cut -d ' ' -f 1)"
+          .github/release.sh formula "$GITHUB_REF_NAME" "$sum" > Formula/fragfx.rb
+          git add Formula
+          git commit --message "Update the Homebrew formula to $GITHUB_REF_NAME"
+          git push
       - run: .github/release.sh remove-older "$GITHUB_REF_NAME"

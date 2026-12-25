@@ -52,9 +52,12 @@ void Report(const std::string &line) {
 void ReportProgress(const engine::Demo &demo) {
     static int passes = 0;
     static std::string last;
-    if (++passes % 60) return;
-    std::string now = std::to_string(int(g_step)) + " " + std::to_string(g_next) + " " + std::to_string(demo.tick);
-    if (now != last) Report("progress " + now);
+    if (++passes % 30) return;
+    std::string tick = std::to_string(demo.tick);
+    std::string now = g_step == Step::Recording
+                          ? "recording " + std::to_string(g_clips[g_next - 1].number) + " " + tick
+                          : "progress " + std::to_string(int(g_step)) + " " + std::to_string(g_next) + " " + tick;
+    if (now != last) Report(now);
     last = now;
 }
 

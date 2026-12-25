@@ -1,0 +1,11 @@
+{
+  "identifier": "default",
+  "description": "The page may listen to the app and move its window. Everything else goes through the app's own commands.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

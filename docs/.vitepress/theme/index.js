@@ -13,12 +13,16 @@ export default {
   enhanceApp({ app }) {
     app.component('CommandUsage', CommandUsage)
     app.component('HlaeCommands', HlaeCommands)
-    app.component(
-      'HomePage',
-      defineAsyncComponent(async () => {
-        const [{ island }, { Home }] = await Promise.all([import('./island.js'), import('./Home.tsx')])
-        return island(Home)
-      }),
-    )
+    // The glass is React; it is loaded only by pages that use it.
+    const glass = (name, load) =>
+      app.component(
+        name,
+        defineAsyncComponent(async () => {
+          const [{ island }, module] = await Promise.all([import('./island.js'), load()])
+          return island(module[name])
+        }),
+      )
+    glass('Home', () => import('./Home.tsx'))
+    glass('Downloads', () => import('./Downloads.tsx'))
   },
 }

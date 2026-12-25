@@ -1,5 +1,6 @@
 //! What FragFX needs on this computer, and starting the game. `launch`, `render` and `doctor` share these checks.
 use crate::platform;
+use crate::settings::Settings;
 use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -21,13 +22,13 @@ pub struct Check {
 }
 
 impl Setup {
-    /// Reads the environment variables that users can set.
-    pub fn from_env() -> Setup {
+    /// GAME_DIR comes before the folder that was chosen in the app.
+    pub fn find(settings: &Settings) -> Setup {
         let program = env::current_exe().and_then(|p| p.canonicalize()).unwrap_or_default();
         Setup {
             game_dir: match env::var_os("GAME_DIR") {
                 Some(dir) if !dir.is_empty() => std::path::absolute(&dir).unwrap_or(dir.into()),
-                _ => platform::default_game_dir(),
+                _ => settings.game_dir.clone().unwrap_or_else(platform::default_game_dir),
             },
             library: program.with_file_name(platform::LIBRARY),
         }
@@ -60,7 +61,7 @@ impl Setup {
     fn check_game(&self) -> Result<String, String> {
         let dir = self.game_dir.display();
         if !platform::is_program(&self.game_dir.join(platform::GAME)) {
-            return Err(format!("CS:GO not found in: {dir} (set GAME_DIR)"));
+            return Err(format!("CS:GO not found in: {dir} (set GAME_DIR, or choose the folder in the FragFX app)"));
         }
         Ok(dir.to_string())
     }

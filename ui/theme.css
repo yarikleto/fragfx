@@ -1,0 +1,58 @@
+/* The look that the site and the app share. */
+:root {
+  --page: #edf1f6;
+  --glow-1: #ffcb66;
+  --glow-2: #8fb0e6;
+  --glow-3: #b3c6e0;
+  --pane: rgba(255, 255, 255, 0.55);
+  --pane-strong: rgba(250, 252, 255, 0.95);
+  --bar: rgba(240, 244, 249, 0.88);
+  --edge: rgba(255, 255, 255, 0.75);
+  --line: rgba(24, 38, 62, 0.13);
+  --brand-1: #8a5200;
+  --brand-2: #8a5200;
+  --brand-3: #8a5200;
+  --text-1: #141c28;
+  --text-2: #414e61;
+  --text-3: #5f6c80;
+}
+
+.dark {
+  --page: #0c1119;
+  --glow-1: #6e4a10;
+  --glow-2: #1f3f70;
+  --glow-3: #1b3554;
+  --pane: rgba(255, 255, 255, 0.055);
+  --pane-strong: rgba(20, 28, 40, 0.97);
+  --bar: rgba(13, 19, 28, 0.8);
+  --edge: rgba(255, 255, 255, 0.12);
+  --line: rgba(255, 255, 255, 0.1);
+  --brand-1: #ffbf4d;
+  --brand-2: #f0a32b;
+  --brand-3: #d98a12;
+  --text-1: #eef2f8;
+  --text-2: #b7c2d2;
+  --text-3: #8e9bb0;
+}
+
+/* Real elements, because the glass draws what it finds behind it and cannot see pseudo-elements or filters. */
+.backdrop {
+  /* Not fixed: the glass takes fixed elements for something in front of the page. */
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background: var(--page);
+}
+.backdrop i {
+  position: absolute;
+  width: 90vmax;
+  height: 90vmax;
+  background: radial-gradient(circle closest-side, var(--glow), transparent);
+  opacity: 0.55;
+}
+.backdrop i:nth-child(1) { --glow: var(--glow-1); top: -45vmax; right: -25vmax; }
+.backdrop i:nth-child(2) { --glow: var(--glow-2); bottom: -45vmax; right: 5vmax; }
+.backdrop i:nth-child(3) { --glow: var(--glow-3); top: 5vmax; left: -55vmax; }
+
+.fx { color: var(--brand-1); }

@@ -2,6 +2,7 @@
 use clap::{ArgAction, Parser, Subcommand};
 use fragfx_core::job::Job;
 use fragfx_core::render::{self, ClipReport, Event, Status};
+use fragfx_core::settings::Settings;
 use fragfx_core::setup::{self, Setup};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -48,7 +49,7 @@ fn seconds(text: &str) -> Result<Duration, String> {
 }
 
 fn main() -> ExitCode {
-    let setup = Setup::from_env();
+    let setup = Setup::find(&Settings::load());
     match Cli::parse().command {
         Action::Launch { options } => {
             eprintln!("{}", setup.launch(&options));
@@ -98,6 +99,7 @@ fn render(setup: &Setup, file: &Path, check: bool, result: Option<PathBuf>, time
     let game_log = beside(file, ".game.log");
     let options = render::Options { timeout, game_log: &game_log, cancelled: fragfx_core::interruption() };
     let report = render::render(setup, &job, &options, &mut |event| match event {
+        Event::Progress { .. } => {}
         Event::Clip { number, status: Status::Finished } => println!("clip {number}: finished"),
         Event::Clip { number, status: Status::Failed } => println!("clip {number}: failed"),
         Event::Problem { text, again: true } => println!("{text}; trying the unfinished clips again"),
