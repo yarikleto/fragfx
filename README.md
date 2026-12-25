@@ -27,10 +27,11 @@
 You need a Mac (Apple Silicon with Rosetta, or Intel) and Steam with CS:GO (app 4465480, version 1.38.8.1).
 
 ```bash
-xcode-select --install   # compiler
+xcode-select --install   # C++ compiler; Rust comes from https://rustup.rs
 brew install ffmpeg      # video encoder
 make
-./launch.sh              # starts CS:GO with FragFX
+./build/fragfx doctor    # checks that everything is there
+./build/fragfx launch    # starts CS:GO with FragFX
 ```
 
 Then open the game's console:

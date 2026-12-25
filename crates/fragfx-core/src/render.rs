@@ -1,0 +1,314 @@
+//! Renders the clips of a job: runs the game, watches it, tries again after a crash and reports the result.
+use crate::job::{Clip, Job, View};
+use crate::platform;
+use crate::setup::Setup;
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fmt::Write as _;
+use std::fs::{self, File};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+/// Printed as soon as the game process has loaded the library.
+const LOADED: &str = "[FragFX]";
+
+#[derive(Serialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Finished,
+    Failed,
+}
+
+pub enum Event<'a> {
+    /// The game is done with this clip.
+    Clip { number: usize, status: Status },
+    /// The game stopped before all clips were handled. `again`: the unfinished clips are tried once more.
+    Problem { text: &'a str, again: bool },
+}
+
+/// The result file.
+#[derive(Serialize)]
+pub struct Report {
+    pub status: Status,
+    pub demo: PathBuf,
+    pub clips: Vec<ClipReport>,
+}
+
+#[derive(Serialize)]
+pub struct ClipReport {
+    pub clip: usize,
+    pub output: PathBuf,
+    pub status: Status,
+    #[serde(flatten)]
+    pub video: Option<Video>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Video {
+    pub frames: i64,
+    pub width: i64,
+    pub height: i64,
+    pub first_tick: i64,
+    pub last_tick: i64,
+    /// In seconds.
+    pub duration: f64,
+}
+
+/// What the game reported about a clip.
+enum Outcome {
+    Done { numbers: [i64; 5], other_view: bool },
+    Failed(String),
+}
+
+type Outcomes = BTreeMap<usize, Outcome>;
+
+/// Why the game ended before all clips were handled.
+enum Stopped {
+    /// It did not start, or was cancelled. Trying again cannot help.
+    ForGood(String),
+    Unexpectedly(String),
+}
+
+pub struct Options<'a> {
+    /// How long to wait without progress before giving up.
+    pub timeout: Duration,
+    /// Keeps the output of a game that failed.
+    pub game_log: &'a Path,
+    /// Set this to stop: the game is closed and the unfinished clips are reported as cancelled.
+    pub cancelled: &'a AtomicBool,
+}
+
+/// Fails only if the temporary files cannot be written. Problems with clips and the game are in the report.
+pub fn render(setup: &Setup, job: &Job, options: &Options, on_event: &mut dyn FnMut(Event)) -> io::Result<Report> {
+    let mut outcomes = Outcomes::new();
+    let mut problem = None;
+    for attempt in 1..=2 {
+        let pending: Vec<&Clip> = job.clips.iter().filter(|c| !outcomes.contains_key(&c.number)).collect();
+        if pending.is_empty() {
+            break;
+        }
+        let run = Run { setup, job, clips: &pending, options };
+        let (text, again) = match run.start(&mut outcomes, on_event)? {
+            None => continue,
+            Some(Stopped::ForGood(text)) => (text, false),
+            Some(Stopped::Unexpectedly(text)) => (text, attempt == 1),
+        };
+        on_event(Event::Problem { text: &text, again });
+        problem = Some(text);
+        if !again {
+            break;
+        }
+    }
+    let problem = problem.as_deref().unwrap_or("not rendered");
+    let clips: Vec<_> = job.clips.iter().map(|c| report(job, c, outcomes.remove(&c.number), problem)).collect();
+    let ok = clips.iter().all(|c| c.status == Status::Finished);
+    Ok(Report { status: if ok { Status::Finished } else { Status::Failed }, demo: job.demo.path.clone(), clips })
+}
+
+fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str) -> ClipReport {
+    let (numbers, other_view) = match outcome {
+        Some(Outcome::Done { numbers, other_view }) => (numbers, other_view),
+        other => {
+            let error = if let Some(Outcome::Failed(error)) = other { error } else { problem.into() };
+            let (clip, output) = (clip.number, clip.output.clone());
+            return ClipReport { clip, output, status: Status::Failed, video: None, error: Some(error), warning: None };
+        }
+    };
+    let [frames, width, height, first_tick, last_tick] = numbers;
+    let mut warnings = Vec::new();
+    if other_view {
+        warnings.push(match clip.view {
+            View::Path(_) => "the watched player's body may be missing at the start".to_string(),
+            View::Player(_) => "the player's view was not available at the start; they may be dead".to_string(),
+        });
+    }
+    if (width, height) != (job.width, job.height) {
+        let (w, h) = (job.width, job.height);
+        warnings.push(format!("requested {w}x{h}, but the game rendered at {width}x{height}"));
+    }
+    let duration = (frames as f64 / job.fps as f64 * 1000.0).round() / 1000.0;
+    ClipReport {
+        clip: clip.number,
+        output: clip.output.clone(),
+        status: Status::Finished,
+        video: Some(Video { frames, width, height, first_tick, last_tick, duration }),
+        error: None,
+        warning: (!warnings.is_empty()).then(|| warnings.join("; ")),
+    }
+}
+
+/// One start of the game.
+struct Run<'a> {
+    setup: &'a Setup,
+    job: &'a Job,
+    clips: &'a [&'a Clip],
+    options: &'a Options<'a>,
+}
+
+impl Run<'_> {
+    fn start(&self, outcomes: &mut Outcomes, on_event: &mut dyn FnMut(Event)) -> io::Result<Option<Stopped>> {
+        let folder = tempfile::Builder::new().prefix("fragfx-job-").tempdir()?;
+        let [plan, status, log] = ["plan", "status", "game.log"].map(|name| folder.path().join(name));
+        fs::write(&plan, self.plan())?;
+        File::create(&status)?;
+
+        let mut command = match self.setup.game_command() {
+            Ok(command) => command,
+            Err(problem) => return Ok(Some(Stopped::ForGood(format!("the game did not start: {problem}")))),
+        };
+        let output = File::create(&log)?;
+        let (width, height) = (self.job.width.to_string(), self.job.height.to_string());
+        command
+            .args(["-novid", "-windowed", "-w", &width, "-h", &height])
+            .env("AFX_JOB", &plan)
+            .env("AFX_JOB_STATUS", &status)
+            .stdin(Stdio::null())
+            .stdout(output.try_clone()?)
+            .stderr(output);
+        let mut game = match command.spawn() {
+            Ok(game) => game,
+            Err(e) => return Ok(Some(Stopped::ForGood(format!("the game did not start: {e}")))),
+        };
+        let stopped = self.watch(&mut game, &status, &log, outcomes, on_event);
+        stop(&mut game);
+        self.remove_leftovers(game.id());
+        if matches!(stopped, Ok(Some(_))) && !self.options.cancelled.load(Ordering::Relaxed) {
+            fs::copy(&log, self.options.game_log)?;
+        }
+        stopped
+    }
+
+    /// The line-based form read by the job player in the game (src/core/jobs.cpp).
+    fn plan(&self) -> String {
+        let job = self.job;
+        let mut plan = format!("demo {}\nfps {}\npreset {}\n", job.demo.path.display(), job.fps, job.preset);
+        let _ = writeln!(plan, "tickrate {:.4}", job.demo.tickrate);
+        for c in self.clips {
+            let (account, points) = match &c.view {
+                View::Player(account) => (*account, &[][..]),
+                View::Path(points) => (0, &points[..]),
+            };
+            let _ =
+                writeln!(plan, "clip {} {} {} {account} {} {}", c.number, c.start, c.end, c.hud, c.output.display());
+            for p in points {
+                // {:?} writes numbers so that reading them gives exactly the same values.
+                let view = p.view.map(|v| format!("{v:?}")).join(" ");
+                let _ = writeln!(plan, "point {} {view}", p.tick);
+            }
+        }
+        plan
+    }
+
+    /// Waits for the game to handle all clips.
+    fn watch(
+        &self,
+        game: &mut Child,
+        status: &Path,
+        log: &Path,
+        outcomes: &mut Outcomes,
+        on_event: &mut dyn FnMut(Event),
+    ) -> io::Result<Option<Stopped>> {
+        let mut read = 0;
+        let mut changed = Instant::now();
+        loop {
+            let ended = game.try_wait()?; // before reading, so that the last lines are not missed
+            let text = String::from_utf8_lossy(&fs::read(status)?).into_owned();
+            let complete = text.rfind('\n').map_or(0, |at| at + 1); // the game may be writing a line right now
+            if complete > read {
+                changed = Instant::now();
+                let finished = parse_status(&text[read..complete], outcomes, on_event);
+                read = complete;
+                if finished {
+                    wait(game, Duration::from_secs(20));
+                    return Ok(None);
+                }
+            }
+            if self.options.cancelled.load(Ordering::Relaxed) {
+                return Ok(Some(Stopped::ForGood("cancelled".into())));
+            }
+            if let Some(ended) = ended {
+                return Ok(Some(why_ended(ended, &String::from_utf8_lossy(&fs::read(log)?))));
+            }
+            if changed.elapsed() > self.options.timeout {
+                let seconds = self.options.timeout.as_secs_f64();
+                return Ok(Some(Stopped::Unexpectedly(format!("the game made no progress for {seconds} seconds"))));
+            }
+            sleep(Duration::from_millis(250));
+        }
+    }
+
+    /// A crashed game cannot remove its own temporary files.
+    fn remove_leftovers(&self, game: u32) {
+        let _ = fs::remove_file(self.setup.game_dir.join("csgo").join(format!("afx_rec_{game}.WAV")));
+        for clip in self.clips {
+            for end in [".part", ".part-video", ".part-sound", ".part-log"] {
+                let mut path = OsString::from(&clip.output);
+                path.push(end);
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+}
+
+fn why_ended(status: ExitStatus, output: &str) -> Stopped {
+    if !output.contains(LOADED) {
+        let last = output.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("no output");
+        return Stopped::ForGood(format!("the game did not start: {last}"));
+    }
+    let how = status.code().map_or_else(|| status.to_string(), |code| format!("exit code {code}"));
+    Stopped::Unexpectedly(format!("the game ended unexpectedly ({how})"))
+}
+
+/// Adds finished and failed clips. Returns true once the job player is done.
+fn parse_status(lines: &str, outcomes: &mut Outcomes, on_event: &mut dyn FnMut(Event)) -> bool {
+    for line in lines.lines() {
+        let (kind, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let (number, rest) = rest.split_once(' ').unwrap_or((rest, ""));
+        let (outcome, status) = match kind {
+            "finished" => return true,
+            "failed" => (Outcome::Failed(rest.into()), Status::Failed),
+            "done" => {
+                let numbers: Vec<i64> = rest.split(' ').filter_map(|n| n.parse().ok()).collect();
+                let &[frames, width, height, first, last, other] = &numbers[..] else { continue };
+                let numbers = [frames, width, height, first, last];
+                (Outcome::Done { numbers, other_view: other != 0 }, Status::Finished)
+            }
+            _ => continue,
+        };
+        let Ok(number) = number.parse() else { continue };
+        outcomes.insert(number, outcome);
+        on_event(Event::Clip { number, status });
+    }
+    false
+}
+
+/// Returns whether the process has ended.
+fn wait(process: &mut Child, most: Duration) -> bool {
+    let began = Instant::now();
+    while matches!(process.try_wait(), Ok(None)) {
+        if began.elapsed() > most {
+            return false;
+        }
+        sleep(Duration::from_millis(50));
+    }
+    true
+}
+
+fn stop(process: &mut Child) {
+    if matches!(process.try_wait(), Ok(None)) {
+        platform::ask_to_end(process);
+        if !wait(process, Duration::from_secs(5)) {
+            let _ = process.kill();
+            let _ = process.wait();
+        }
+    }
+}

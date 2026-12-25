@@ -1,0 +1,13 @@
+[package]
+name = "fragfx"
+description = "Makes movies from CS:GO demos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+ctrlc = { version = "3", features = ["termination"] }
+fragfx-core = { path = "../fragfx-core" }
+serde_json = "1"

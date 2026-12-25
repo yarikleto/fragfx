@@ -8,7 +8,7 @@ You need the tool [installed](/guides/installation) and a CS:GO demo (`.dem`).
 
 ## Record what you see
 
-1. Start the game with `./launch.sh` and open the console.
+1. Start the game with `./build/fragfx launch` and open the console.
 2. Play a demo and jump to the moment you want:
 
    ```

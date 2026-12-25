@@ -1,26 +1,39 @@
 ---
-description: "Launch options and environment variables of FragFX."
+description: "The fragfx command: start CS:GO, render clips, check the setup, and set environment variables."
 ---
 
 # Command Line and Environment
 
-## launch.sh
+`fragfx` is the program that you use outside the game. After [building](/guides/installation#build), it is `build/fragfx`. It works from any folder, as long as `libafx.dylib` stays next to it.
 
-Starts CS:GO with the tool loaded. Extra arguments go to the game:
+| Command | What it does |
+| --- | --- |
+| [`fragfx launch`](#fragfx-launch) | Starts CS:GO with the tool |
+| [`fragfx render`](#fragfx-render) | Renders the clips of a job file |
+| [`fragfx doctor`](#fragfx-doctor) | Checks the setup |
+| `fragfx --version` | Shows the version |
+
+## fragfx launch
+
+Starts CS:GO with the tool loaded. Everything after `launch` goes to the game:
 
 ```bash
-./launch.sh -windowed -w 1920 -h 1080
+fragfx launch -windowed -w 1920 -h 1080
 ```
 
 `-insecure` is always added. The tool refuses to load without it.
 
-## render.sh
+## fragfx render
 
 Renders the clips of a job file. See [Rendering Clips from a Job File](/guides/render-jobs#options) for its options.
 
+## fragfx doctor
+
+Checks the game, the FragFX library, Rosetta, Steam and ffmpeg. Every problem is shown with a way to fix it. It does not start or change anything. The exit code is 0 if everything is ready, and 1 if there is a problem.
+
 ## Environment variables
 
-Set these before you start `./launch.sh` or `./render.sh`, for example `GAME_DIR="/path/to/csgo legacy" ./launch.sh`.
+Set these before you start `fragfx`, for example `GAME_DIR="/path/to/csgo legacy" fragfx launch`.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |

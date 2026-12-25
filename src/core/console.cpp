@@ -14,7 +14,7 @@ using MsgFn = void (*)(const char *, ...);
 MsgFn g_msg = nullptr;
 
 void CmdVersion(const sdk::CCommand &) {
-    console::Print("afx-mac %s | frames presented: %llu | main-thread ticks: %llu\n", AFX_VERSION,
+    console::Print("FragFX %s | frames presented: %llu | main-thread ticks: %llu\n", AFX_VERSION,
                    (unsigned long long)stats::frames.load(), (unsigned long long)stats::ticks.load());
 }
 } // namespace
@@ -28,25 +28,25 @@ void Print(const char *fmt, ...) {
     vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
     if (g_msg) g_msg("%s", buf);
-    fprintf(stderr, "[afx-mac] %s", buf);
+    fprintf(stderr, "[FragFX] %s", buf);
 }
 
 bool Init() {
     g_msg = reinterpret_cast<MsgFn>(dlsym(RTLD_DEFAULT, "Msg"));
     auto getFactory = reinterpret_cast<sdk::CreateInterfaceFn (*)()>(dlsym(RTLD_DEFAULT, "VStdLib_GetICVarFactory"));
     if (!getFactory) {
-        fprintf(stderr, "[afx-mac] VStdLib_GetICVarFactory not found\n");
+        fprintf(stderr, "[FragFX] VStdLib_GetICVarFactory not found\n");
         return false;
     }
     void *cvar = getFactory()("VEngineCvar007", nullptr);
     if (!cvar) {
-        fprintf(stderr, "[afx-mac] VEngineCvar007 not available\n");
+        fprintf(stderr, "[FragFX] VEngineCvar007 not available\n");
         return false;
     }
     sdk::ConCommandBase::dllId = sdk::VCall<int>(cvar, sdk::kAllocateDLLIdentifier);
 
     // Intentionally leaked: the engine keeps pointers to it until process exit.
-    static auto *version = new sdk::ConCommand("afx_version", "Shows the afx-mac version and hook status.", CmdVersion);
+    static auto *version = new sdk::ConCommand("afx_version", "Shows the FragFX version and hook status.", CmdVersion);
     sdk::VCall<void>(cvar, sdk::kRegisterConCommand, static_cast<sdk::ConCommandBase *>(version), 0);
 
     static const struct { const char *name, *help; sdk::CommandCallback run; } commands[] = {
@@ -61,7 +61,7 @@ bool Init() {
                          static_cast<sdk::ConCommandBase *>(new sdk::ConCommand(c.name, c.help, c.run)), 0);
 
     if (sdk::VCall<void *>(cvar, sdk::kFindCommand, "afx_version") != version) {
-        fprintf(stderr, "[afx-mac] command registration failed\n");
+        fprintf(stderr, "[FragFX] command registration failed\n");
         return false;
     }
     return true;

@@ -1,4 +1,4 @@
-// Tests the path calculation and path files. tests/render_test.py reads the same files in tests/paths.
+// Tests the path calculation and path files. tests/render_test.py uses the same files in tests/paths.
 #include "../src/core/campath.h"
 #include <cmath>
 #include <cstdio>

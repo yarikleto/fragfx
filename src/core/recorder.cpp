@@ -154,7 +154,7 @@ bool Begin(const std::string &file, int fps, const std::string &preset, bool hol
     if (Exists(out)) return fail(out + " already exists.");
     std::string dir = out.substr(0, out.rfind('/'));
     if (access(dir.c_str(), W_OK)) return fail("cannot write to folder " + dir + ".");
-    std::string ffmpeg = encoder::FindFfmpeg();
+    std::string ffmpeg = encoder::Ffmpeg();
     if (ffmpeg.empty())
         return fail("ffmpeg not found. Install it (brew install ffmpeg) or set AFX_FFMPEG to its path before "
                     "starting the game.");

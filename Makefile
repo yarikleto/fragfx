@@ -7,9 +7,16 @@ CORE     := src/core/console.cpp src/core/engine.cpp src/core/encoder.cpp src/co
             src/core/soundtrack.cpp src/core/jobs.cpp src/core/camera.cpp src/core/campath.cpp src/core/hud.cpp
 PLATFORM := src/platform/macos/main.cpp src/platform/macos/rebind.cpp
 HEADERS  := $(wildcard src/core/*.h src/platform/macos/*.h)
+RUST     := Cargo.toml Cargo.lock $(shell find crates -type f)
+# fragfx itself runs natively on both kinds of Mac.
+RUST_TARGETS := aarch64-apple-darwin x86_64-apple-darwin
 TESTS    := build/console_test build/encoder_test build/soundtrack_test build/campath_test build/libafx_testdriver.dylib
 
-all: build/libafx.dylib
+all: build/fragfx build/libafx.dylib
+
+build/fragfx: $(RUST) src/core/campath.cpp src/core/campath.h Makefile
+	MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --locked --package fragfx $(RUST_TARGETS:%=--target %)
+	lipo -create $(RUST_TARGETS:%=build/cargo/%/release/fragfx) -output $@
 
 build/libafx.dylib: $(CORE) $(PLATFORM) $(HEADERS) Makefile
 	@mkdir -p build

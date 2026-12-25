@@ -5,7 +5,7 @@
 
 int main(int argc, char **argv) {
     const int w = 320, h = 180, frames = argc > 2 ? atoi(argv[2]) : 120;
-    std::string error, out = argv[1], ffmpeg = encoder::FindFfmpeg();
+    std::string error, out = argv[1], ffmpeg = encoder::Ffmpeg();
     encoder::VideoPipe pipe;
     std::vector<unsigned char> px(w * h * 4);
     bool ok = !ffmpeg.empty() && pipe.Open(ffmpeg, out, out + ".log", w, h, 60, encoder::Preset::H264, error);

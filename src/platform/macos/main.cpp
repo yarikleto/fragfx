@@ -34,7 +34,7 @@ int HookPollEvent(void *event) {
     // The engine and client must have finished connecting their interfaces first.
     if (!initialized && stats::frames.load() > 0) {
         initialized = true;
-        if (console::Init()) console::Print("afx-mac %s loaded. Type afx_version in the console.\n", AFX_VERSION);
+        if (console::Init()) console::Print("FragFX %s loaded. Type afx_version in the console.\n", AFX_VERSION);
         if (!camera::Init()) console::Print("afx_cam: the camera is not available in this game version.\n");
         atexit(recorder::OnExit);
     }
@@ -66,7 +66,7 @@ void OnImageAdded(const mach_header *header, intptr_t slide) {
     auto *h = reinterpret_cast<const mach_header_64 *>(header);
     int poll = RebindImport(h, slide, "SDL_PollEvent", (void *)HookPollEvent, (void **)&g_pollEvent);
     int swap = RebindImport(h, slide, "SDL_GL_SwapWindow", (void *)HookSwapWindow, (void **)&g_swapWindow);
-    fprintf(stderr, "[afx-mac] launcher.dylib hooked: SDL_PollEvent=%d SDL_GL_SwapWindow=%d\n", poll, swap);
+    fprintf(stderr, "[FragFX] launcher.dylib hooked: SDL_PollEvent=%d SDL_GL_SwapWindow=%d\n", poll, swap);
 }
 
 bool HasArg(const char *wanted) {
@@ -81,7 +81,7 @@ __attribute__((constructor)) void Start() {
     if (!prog || strcmp(prog, "csgo_osx64")) return;
     unsetenv("DYLD_INSERT_LIBRARIES"); // do not leak into child processes
     if (!HasArg("-insecure")) {
-        fprintf(stderr, "[afx-mac] refusing to load: CS:GO must be started with -insecure\n");
+        fprintf(stderr, "[FragFX] refusing to load: CS:GO must be started with -insecure\n");
         _exit(1);
     }
     _dyld_register_func_for_add_image(OnImageAdded);

@@ -4,10 +4,10 @@ description: "Render many clips from a CS:GO demo with one command. Reference of
 
 # Rendering Clips from a Job File
 
-`render.sh` renders clips without any typing in the game. It starts CS:GO, records every clip, closes the game and reports the result. Steam must be running, and CS:GO must be closed.
+`fragfx render` renders clips without any typing in the game. It starts CS:GO, records every clip, closes the game and reports the result. Steam must be running, and CS:GO must be closed.
 
 ```bash
-./render.sh job.json
+./build/fragfx render job.json
 ```
 
 ## Job file
@@ -85,3 +85,5 @@ The result file has a `status` for the job and for every clip, with the number o
 | 2 | The job is invalid; the game was not started |
 
 If the game crashes or makes no progress, the unfinished clips are tried once more. The game's output is then kept in `<job>.game.log`.
+
+To stop a job, press <kbd>Ctrl</kbd>+<kbd>C</kbd>. The game closes, finished clips are kept, and the others have the error `cancelled` in the result.

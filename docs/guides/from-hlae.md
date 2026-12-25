@@ -11,7 +11,7 @@ FragFX commands start with `afx_` instead of `mirv_`. They cover similar needs, 
 | Record a video | `mirv_streams record` | [`afx_record`](/commands/afx_record) |
 | Make a camera path | `mirv_campath` | [`afx_path`](/commands/afx_path) |
 | Fly freely through a demo | `mirv_input camera` | [`afx_cam`](/commands/afx_cam) |
-| Render a list of clips with one command | Not built in | [`render.sh`](/guides/render-jobs) |
+| Render a list of clips with one command | Not built in | [`fragfx render`](/guides/render-jobs) |
 
 ## Good to know
 

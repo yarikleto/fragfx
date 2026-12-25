@@ -23,7 +23,7 @@ constexpr double kMinFov = 1, kMaxFov = 170;
 // that point's view. Needs at least one point, sorted by tick.
 View Evaluate(const std::vector<Point> &points, double tick);
 
-// Empty if the points can be played, otherwise the problem. tools/render.py checks the same rules.
+// Empty if the points can be played, otherwise the problem. fragfx-core uses the same code.
 std::string Check(const std::vector<Point> &points);
 
 // Numbers are written so that reading them gives exactly the same values.

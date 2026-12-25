@@ -9,8 +9,8 @@ namespace encoder {
 
 enum class Preset { H264, ProRes };
 
-// $AFX_FFMPEG, then $PATH, then the usual install folders. Empty if not found.
-std::string FindFfmpeg();
+// $AFX_FFMPEG, which `fragfx` sets when it starts the game. Empty if that is not a program.
+std::string Ffmpeg();
 
 class VideoPipe {
 public:

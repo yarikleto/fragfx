@@ -85,16 +85,9 @@ bool Wait(pid_t pid, const std::string &log, std::string &error) {
 
 } // namespace
 
-std::string FindFfmpeg() {
-    if (const char *own = getenv("AFX_FFMPEG")) return access(own, X_OK) == 0 ? own : "";
-    std::string dirs = getenv("PATH") ? getenv("PATH") : "";
-    dirs += ":/opt/homebrew/bin:/usr/local/bin:/usr/bin";
-    std::istringstream in(dirs);
-    for (std::string dir; std::getline(in, dir, ':');) {
-        std::string path = dir + "/ffmpeg";
-        if (!dir.empty() && access(path.c_str(), X_OK) == 0) return path;
-    }
-    return "";
+std::string Ffmpeg() {
+    const char *path = getenv("AFX_FFMPEG");
+    return path && access(path, X_OK) == 0 ? path : "";
 }
 
 bool VideoPipe::Open(const std::string &ffmpeg, const std::string &out, const std::string &logPath, int width,

@@ -1,6 +1,7 @@
 """Tests the job runner with generated demo headers and a fake game. Never starts CS:GO."""
 import json
 import os
+import signal
 import struct
 import subprocess
 import sys
@@ -12,14 +13,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAYER = "76561198000000000"
 PATHS = os.path.join(ROOT, "tests", "paths")  # also read by tests/campath_test.cpp
 GOOD_PATH = os.path.join(PATHS, "good.json")
-sys.path.insert(0, os.path.join(ROOT, "tools"))
-import render  # noqa: E402
+FRAGFX = os.path.join(ROOT, "build", "fragfx")
 
 # Plays the part of the game: $FAKE decides what happens on each start.
 FAKE_GAME = r'''#!/bin/bash
 n=$(( $(cat "$FAKE_DIR/starts" 2>/dev/null || echo 0) + 1 )); echo $n > "$FAKE_DIR/starts"; cp "$AFX_JOB" "$FAKE_DIR/plan$n"
 say() { echo "$*" >> "$AFX_JOB_STATUS"; }
-[ "$FAKE" = refuse ] || echo "[afx-mac] loaded"
+[ "$FAKE" = blocked ] || echo "[FragFX] loaded"
 clips() { grep ^clip "$AFX_JOB" | cut -d' ' -f2; }
 case "$FAKE" in
 ok) for c in $(clips); do say "done $c 600 1280 720 998 2282 0"; done; say finished;;
@@ -30,7 +30,8 @@ early_exit) if [ $n = 1 ]; then exit 255; fi
     for c in $(clips); do say "done $c 600 1280 720 1 2 0"; done; say finished;;
 crash) say "progress 1"; exit 139;;
 stuck) say "progress 1"; exec sleep 60;;
-refuse) echo "Start Steam and sign in first." >&2; exit 1;;
+slow) echo $$ > "$FAKE_DIR/pid"; say "done 1 600 1280 720 1 2 0"; exec sleep 60;;
+blocked) echo "library not loaded" >&2; exit 1;;
 esac
 '''
 
@@ -48,11 +49,15 @@ class RenderTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = os.path.realpath(self.tmp.name)
         self.write("ok.dem", demo())
-        self.write("game.sh", FAKE_GAME.encode())
-        os.chmod(self.path("game.sh"), 0o755)
+        self.program("csgo_osx64", FAKE_GAME)
+        self.program("pgrep", '#!/bin/bash\n[ "${@: -1}" = "$RUNNING" ]\n')
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def program(self, name, text):
+        self.write(name, text.encode())
+        os.chmod(self.path(name), 0o755)
 
     def path(self, name):
         return os.path.join(self.dir, name)
@@ -70,11 +75,17 @@ class RenderTest(unittest.TestCase):
         c.update(changes)
         return {k: v for k, v in c.items() if v is not None}
 
-    def render(self, job, fake="ok", timeout="1"):
+    def start(self, job, fake="ok", timeout="1", running="steam_osx"):
         self.write("job.json", job if isinstance(job, bytes) else json.dumps(job).encode())
-        env = dict(os.environ, AFX_LAUNCHER=self.path("game.sh"), FAKE=fake, FAKE_DIR=self.dir, GAME_DIR=self.dir)
-        return subprocess.run([ROOT + "/render.sh", self.path("job.json"), "--timeout", timeout], env=env,
-                              capture_output=True, text=True, timeout=30)
+        env = dict(os.environ, PATH=self.dir + ":" + os.environ["PATH"], RUNNING=running, GAME_DIR=self.dir,
+                   FAKE=fake, FAKE_DIR=self.dir)
+        return subprocess.Popen([FRAGFX, "render", self.path("job.json"), "--timeout", timeout], env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def render(self, job, *args, **kwargs):
+        process = self.start(job, *args, **kwargs)
+        out, err = process.communicate(timeout=30)
+        return subprocess.CompletedProcess(process.args, process.returncode, out, err)
 
     def starts(self):
         return int(self.read("starts")) if os.path.exists(self.path("starts")) else 0
@@ -141,18 +152,17 @@ class RenderTest(unittest.TestCase):
             "bad_cut": "not valid JSON", "bad_one_point": "at least two points", "bad_order": "point 2: ticks must increase",
             "bad_fov": "point 2: fov must be from", "bad_no_fov": "point 2: fov is missing", "bad_list": "list named points",
             "bad_position": "point 1: position must be three numbers", "bad_tick": "point 1: tick must be a whole number",
-            "bad_nan": "position must be three numbers", "bad_bool": "fov must be", "bad_unknown": "unknown setting: zoom",
+            "bad_nan": "not valid JSON", "bad_bool": "fov must be", "bad_unknown": "unknown setting: zoom",
         }
         bad = {name[:-5] for name in os.listdir(PATHS) if name.startswith("bad")}
         self.assertEqual(bad, set(problems))
         for name, problem in problems.items():
             with self.subTest(name):
-                with self.assertRaises(render.JobError) as raised:
-                    render.load_path(os.path.join(PATHS, name + ".json"))
-                self.assertIn(problem, str(raised.exception))
-        r = self.render({"demo": "ok.dem", "clips": [self.clip(player=None, camera=os.path.join(PATHS, "bad_one_point.json"))]})
-        self.assertEqual((r.returncode, self.starts()), (2, 0))
-        self.assertRegex(r.stderr, "clip 1: camera: .*at least two points")
+                camera = os.path.join(PATHS, name + ".json")
+                r = self.render({"demo": "ok.dem", "clips": [self.clip(player=None, camera=camera)]})
+                self.assertEqual((r.returncode, self.starts()), (2, 0))
+                self.assertIn(f"clip 1: camera: {camera}: ", r.stderr)
+                self.assertIn(problem, r.stderr)
 
     def test_size_warning(self):
         self.render({"demo": "ok.dem", "width": 1920, "height": 1080, "clips": [self.clip()]})
@@ -187,10 +197,27 @@ class RenderTest(unittest.TestCase):
         self.assertEqual((r.returncode, self.starts()), (1, 2))
         self.assertIn("no progress", self.result()["clips"][0]["error"])
 
-    def test_launcher_refusal_is_passed_on(self):
-        r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "refuse")
-        self.assertEqual((r.returncode, self.starts()), (1, 1))
+    def test_steam_is_closed(self):
+        r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, running="")
+        self.assertEqual((r.returncode, self.starts()), (1, 0))
         self.assertIn("Start Steam", self.result()["clips"][0]["error"])
+
+    def test_library_does_not_load(self):
+        r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "blocked")
+        self.assertEqual((r.returncode, self.starts()), (1, 1))
+        self.assertIn("did not start: library not loaded", self.result()["clips"][0]["error"])
+
+    def test_interruption(self):
+        self.write("clip2.mp4.part-video", b"x")
+        process = self.start({"demo": "ok.dem", "clips": [self.clip(1), self.clip(2)]}, "slow", timeout="60")
+        self.assertEqual([process.stdout.readline(), process.stdout.readline()][1], "clip 1: finished\n")
+        game = int(self.read("pid"))
+        process.send_signal(signal.SIGTERM)
+        process.communicate(timeout=10)
+        self.assertEqual((process.returncode, self.starts()), (1, 1))
+        self.assertRaises(ProcessLookupError, os.kill, game, 0)
+        self.assertFalse(os.path.exists(self.path("clip2.mp4.part-video")))
+        self.assertEqual([c.get("error") for c in self.result()["clips"]], [None, "cancelled"])
 
 
 if __name__ == "__main__":

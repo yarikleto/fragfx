@@ -9,13 +9,13 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 D="$ROOT/build/ingame"; mkdir -p "$D"
 pid() { cat "$D/pid" 2>/dev/null; }
-alive() { [ -n "$(pid)" ] && [[ "$(ps -o command= -p "$(pid)" 2>/dev/null)" =~ csgo_osx64|launch\.sh ]]; }
+alive() { [ -n "$(pid)" ] && [[ "$(ps -o command= -p "$(pid)" 2>/dev/null)" =~ csgo_osx64|fragfx ]]; }
 wait_for() { for ((i = 0; i < ${2:-45} * 4; i++)); do grep -aqF -- "$1" "$D/log" && return 0; alive || return 2; sleep 0.25; done; return 1; }
 case "${1:-}" in
 start) shift; alive && { echo "already running"; exit 1; }
     rm -f "$D/commands"
     AFX_TEST_COMMANDS="$D/commands" AFX_EXTRA_LIBS="$ROOT/build/libafx_testdriver.dylib" \
-        "$ROOT/launch.sh" -novid -windowed "$@" > "$D/log" 2>&1 < /dev/null &
+        "$ROOT/build/fragfx" launch -novid -windowed "$@" > "$D/log" 2>&1 < /dev/null &
     echo $! > "$D/pid"; wait_for "loaded. Type afx_version" 60 && echo "started $(pid)" || { echo "did not load"; exit 1; };;
 cmd) shift; alive || { echo "not running"; exit 1; }
     printf '%s\n' "$@" > "$D/commands.tmp" && mv "$D/commands.tmp" "$D/commands"

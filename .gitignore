@@ -7,7 +7,7 @@ node_modules/
 docs/.vitepress/cache/
 docs/.vitepress/dist/
 
-# Demos, and what render.sh writes next to a job file
+# Demos, and what fragfx writes next to a job file
 *.dem
 *.result.json
 *.game.log
