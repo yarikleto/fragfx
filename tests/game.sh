@@ -13,6 +13,7 @@ alive() { [ -n "$(pid)" ] && [[ "$(ps -o command= -p "$(pid)" 2>/dev/null)" =~ c
 wait_for() { for ((i = 0; i < ${2:-45} * 4; i++)); do grep -aqF -- "$1" "$D/log" && return 0; alive || return 2; sleep 0.25; done; return 1; }
 case "${1:-}" in
 start) shift; alive && { echo "already running"; exit 1; }
+    make -s -C "$ROOT" all build/libafx_testdriver.dylib || exit 1
     rm -f "$D/commands"
     AFX_TEST_COMMANDS="$D/commands" AFX_EXTRA_LIBS="$ROOT/build/libafx_testdriver.dylib" \
         "$ROOT/build/fragfx" launch -novid -windowed "$@" > "$D/log" 2>&1 < /dev/null &

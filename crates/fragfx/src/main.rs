@@ -6,7 +6,6 @@ use fragfx_core::setup::{self, Setup};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 #[derive(Parser)]
@@ -96,12 +95,8 @@ fn render(setup: &Setup, file: &Path, check: bool, result: Option<PathBuf>, time
         return ExitCode::SUCCESS;
     }
 
-    static CANCELLED: AtomicBool = AtomicBool::new(false);
-    if let Err(e) = ctrlc::set_handler(|| CANCELLED.store(true, Ordering::Relaxed)) {
-        eprintln!("Stopping with Ctrl+C will not close the game: {e}");
-    }
     let game_log = beside(file, ".game.log");
-    let options = render::Options { timeout, game_log: &game_log, cancelled: &CANCELLED };
+    let options = render::Options { timeout, game_log: &game_log, cancelled: fragfx_core::interruption() };
     let report = render::render(setup, &job, &options, &mut |event| match event {
         Event::Clip { number, status: Status::Finished } => println!("clip {number}: finished"),
         Event::Clip { number, status: Status::Failed } => println!("clip {number}: failed"),

@@ -1,0 +1,45 @@
+# Publishes a version: change VERSION in Makefile, push it, then push a tag such as v0.5.0.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # all tags
+      - run: .github/release.sh check "$GITHUB_REF_NAME"
+
+  build:
+    needs: check
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - run: cd files && sha256sum * | tee ../SHA256SUMS && mv ../SHA256SUMS .
+      - run: .github/release.sh notes "$GITHUB_REF_NAME" > notes.md
+      - run: gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "FragFX ${GITHUB_REF_NAME#v}" --notes-file notes.md
+      - run: .github/release.sh remove-older "$GITHUB_REF_NAME"

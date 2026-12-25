@@ -5,6 +5,8 @@ mod platform;
 pub mod render;
 pub mod setup;
 
+pub use platform::interruption;
+
 pub const VERSION: &str = env!("FRAGFX_VERSION");
 
 fn cannot_read(path: &std::path::Path, error: &std::io::Error) -> String {

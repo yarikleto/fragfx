@@ -1,4 +1,4 @@
-VERSION  := 0.4.0
+VERSION  := 0.5.0
 GAME_DIR ?= $(HOME)/Library/Application Support/Steam/steamapps/common/csgo legacy
 # CS:GO for macOS is x86_64 only, so everything loaded into it must be too.
 CXXFLAGS := -arch x86_64 -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden \
@@ -10,7 +10,6 @@ HEADERS  := $(wildcard src/core/*.h src/platform/macos/*.h)
 RUST     := Cargo.toml Cargo.lock $(shell find crates -type f)
 # fragfx itself runs natively on both kinds of Mac.
 RUST_TARGETS := aarch64-apple-darwin x86_64-apple-darwin
-TESTS    := build/console_test build/encoder_test build/soundtrack_test build/campath_test build/libafx_testdriver.dylib
 
 all: build/fragfx build/libafx.dylib
 
@@ -42,15 +41,39 @@ build/libafx_testdriver.dylib: tests/test_driver.cpp $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) -dynamiclib tests/test_driver.cpp -o $@
 
-test: all $(TESTS)
-	DYLD_LIBRARY_PATH="$(GAME_DIR)/bin/osx64" ./build/console_test
+# Tests that need neither the game nor a window. All tests can run at the same time: make -j test
+CHECKS := check-soundtrack check-campath check-render check-encoder check-launcher
+check: $(CHECKS)
+
+check-soundtrack: build/soundtrack_test
 	./build/soundtrack_test
+check-campath: build/campath_test
 	./build/campath_test
+check-render: all
 	python3 tests/render_test.py
+check-encoder: build/encoder_test
 	./tests/encoder_test.sh
-	GAME_DIR="$(GAME_DIR)" ./tests/launcher_test.sh
+check-launcher: all
+	./tests/launcher_test.sh
+
+# The other tests use the installed game's files, but do not open its window.
+test: check test-console test-guard
+
+test-console: build/console_test
+	DYLD_LIBRARY_PATH="$(GAME_DIR)/bin/osx64" ./build/console_test
+test-guard: all
+	GAME_DIR="$(GAME_DIR)" ./tests/guard_test.sh
+
+# The files of a release. Their names have no version, so that the address of the newest one never changes.
+dist: all
+	rm -rf build/dist build/package
+	mkdir -p build/dist build/package/fragfx
+	cp build/fragfx build/libafx.dylib LICENSE build/package/fragfx
+	python3 crates/licenses.py $(RUST_TARGETS) > build/package/fragfx/THIRD-PARTY-LICENSES.txt
+	codesign --force --sign - build/package/fragfx/libafx.dylib build/package/fragfx/fragfx
+	COPYFILE_DISABLE=1 tar -C build/package --no-xattrs -czf build/dist/fragfx-cli-macos.tar.gz fragfx
 
 clean:
 	rm -rf build
 
-.PHONY: all test clean
+.PHONY: all check $(CHECKS) test test-console test-guard dist clean

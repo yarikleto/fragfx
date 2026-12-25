@@ -4,6 +4,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 fn access(path: &Path, mode: i32) -> bool {
     // SAFETY: the path is a valid C string during the call.
@@ -27,6 +28,19 @@ pub(super) fn is_running(name: &str) -> bool {
 /// Turns this process into the command, so that it keeps its process ID and terminal. Returns only if that fails.
 pub fn run_instead(mut command: Command) -> std::io::Error {
     command.exec()
+}
+
+/// From now on, Ctrl+C and requests to end do not stop this process, but set the returned flag.
+pub fn interruption() -> &'static AtomicBool {
+    static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+    extern "C" fn interrupt(_: libc::c_int) {
+        INTERRUPTED.store(true, Ordering::Relaxed);
+    }
+    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        // SAFETY: the handler only sets a flag, which is allowed in a signal handler.
+        unsafe { libc::signal(signal, interrupt as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+    }
+    &INTERRUPTED
 }
 
 /// Asks the process to end. It may ignore that.

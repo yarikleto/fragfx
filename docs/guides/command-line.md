@@ -4,7 +4,7 @@ description: "The fragfx command: start CS:GO, render clips, check the setup, an
 
 # Command Line and Environment
 
-`fragfx` is the program that you use outside the game. After [building](/guides/installation#build), it is `build/fragfx`. It works from any folder, as long as `libafx.dylib` stays next to it.
+`fragfx` is the program that you use outside the game. It works from any folder, as long as `libafx.dylib` stays next to it. In its own folder, type `./fragfx`.
 
 | Command | What it does |
 | --- | --- |

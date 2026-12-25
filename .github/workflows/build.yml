@@ -1,0 +1,31 @@
+# Builds, tests and packs FragFX on every supported platform. Called by ci.yml and release.yml.
+name: Build
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    strategy:
+      matrix:
+        include: # add Linux and Windows here once they work
+          - platform: macos
+            runner: macos-26
+            setup: brew install --quiet ffmpeg
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: ${{ matrix.setup }}
+      - run: make check
+      - run: make dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fragfx-${{ matrix.platform }}
+          path: build/dist/*
+          if-no-files-found: error
+          retention-days: 7

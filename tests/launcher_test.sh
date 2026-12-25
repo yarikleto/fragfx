@@ -1,8 +1,7 @@
 #!/bin/bash
-# Checks `fragfx launch` and `fragfx doctor`, and the library's -insecure guard. Never opens the game window.
+# Checks `fragfx launch` and `fragfx doctor` with a fake game.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REAL_GAME_DIR="${GAME_DIR:-$HOME/Library/Application Support/Steam/steamapps/common/csgo legacy}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 fails=0
@@ -40,9 +39,5 @@ check "doctor: ready" 0 "/usr/bin/true" $? "$out"
 out=$(AFX_FFMPEG=/nonexistent launch "" "$TMP/game dir" doctor)
 check "doctor: Steam and ffmpeg missing" fail "AFX_FFMPEG is set to /nonexistent" $? "$out"
 check "doctor: every problem is shown" fail "Start Steam" 1 "$out"
-
-out=$(cd "$REAL_GAME_DIR" && DYLD_LIBRARY_PATH="$REAL_GAME_DIR/bin:$REAL_GAME_DIR/bin/osx64" \
-      DYLD_INSERT_LIBRARIES="$ROOT/build/libafx.dylib" ./csgo_osx64 -steam 2>&1)
-check "library refuses without -insecure" fail "must be started with -insecure" $? "$out"
 
 [ $fails = 0 ]

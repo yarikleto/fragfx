@@ -27,11 +27,11 @@
 You need a Mac (Apple Silicon with Rosetta, or Intel) and Steam with CS:GO (app 4465480, version 1.38.8.1).
 
 ```bash
-xcode-select --install   # C++ compiler; Rust comes from https://rustup.rs
 brew install ffmpeg      # video encoder
-make
-./build/fragfx doctor    # checks that everything is there
-./build/fragfx launch    # starts CS:GO with FragFX
+curl -L https://github.com/yarikleto/fragfx/releases/latest/download/fragfx-cli-macos.tar.gz | tar xz
+cd fragfx
+./fragfx doctor          # checks that everything is there
+./fragfx launch          # starts CS:GO with FragFX
 ```
 
 Then open the game's console:
@@ -51,8 +51,12 @@ The video is saved in `~/Movies`. No game files are changed.
 <details>
 <summary><b>Development</b></summary>
 
+To build, you need the Xcode command line tools (`xcode-select --install`) and [Rust](https://rustup.rs).
+
 ```bash
-make test                          # does not open the game window
+make                               # creates build/fragfx and build/libafx.dylib
+make -j test                       # does not open the game window
+make -j check                      # only the tests that work without the game
 ./tests/game.sh start              # starts the real game for checks
 ./tests/game.sh cmd afx_version    # sends it a console command
 ./tests/game.sh log
@@ -60,6 +64,8 @@ make test                          # does not open the game window
 ```
 
 Do not use the game's own `-netconport` on macOS: it freezes the game when a client connects.
+
+To publish a version, change `VERSION` in `Makefile`, push it to `main`, then push the tag: `git tag v1.2.3 && git push origin v1.2.3`. GitHub builds and tests it, publishes the release and removes the one before it.
 
 The website is in [`docs`](docs). To see it on your computer: `cd docs && npm ci && npm run dev`
 

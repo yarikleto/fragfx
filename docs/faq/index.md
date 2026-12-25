@@ -26,6 +26,10 @@ The tool only loads when the game is started with `-insecure`, and a game starte
 
 To play normally, close the game and start it from Steam.
 
+## Why does macOS warn me about the download?
+
+Apple charges $99 a year to sign apps, and I am not ready to pay that for a free tool. If you want the warning gone, you can donate towards it :) Until then, [installing with `curl`](/guides/installation#download) avoids it.
+
 ## Does it change my game?
 
 No game files are changed. Starting CS:GO from Steam runs it without the tool.

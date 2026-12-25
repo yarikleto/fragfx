@@ -7,7 +7,7 @@ description: "Render many clips from a CS:GO demo with one command. Reference of
 `fragfx render` renders clips without any typing in the game. It starts CS:GO, records every clip, closes the game and reports the result. Steam must be running, and CS:GO must be closed.
 
 ```bash
-./build/fragfx render job.json
+./fragfx render job.json
 ```
 
 ## Job file
