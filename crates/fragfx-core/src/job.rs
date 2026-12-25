@@ -3,13 +3,14 @@ use crate::campath::{self, Point};
 use crate::platform;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Read;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 const STEAM_ID_BASE: u64 = 76561197960265728; // SteamID64 of account 0
 const PRESETS: &[(&str, &str)] = &[("h264", ".mp4"), ("prores", ".mov")];
 const HUD_CHOICES: &[&str] = &["full", "killfeed", "none"];
+const LARGEST_JOB: u64 = 16 << 20; // bytes; so that a video that was opened by mistake is not read into memory
 const PREROLL_SECONDS: f64 = 2.0; // the game needs this much of the demo before a clip
 
 #[derive(Clone)]
@@ -64,12 +65,13 @@ impl Demo {
         let four = |at: usize| [header[at], header[at + 1], header[at + 2], header[at + 3]];
         let seconds = f64::from(f32::from_le_bytes(four(1056)));
         let ticks = i32::from_le_bytes(four(1060));
-        if !(seconds > 0.0 && seconds < 1e6) || ticks <= 0 {
-            return Err(format!("demo: {shown} is damaged or incomplete: its header has no length"));
+        let tickrate = f64::from(ticks) / seconds;
+        if !(seconds > 0.0 && seconds < 1e6 && (1.0..=1000.0).contains(&tickrate)) {
+            return Err(format!("demo: {shown} is damaged or incomplete: its header has no usable length"));
         }
         let map = header[536..796].split(|&b| b == 0).next().unwrap_or_default();
         let map = String::from_utf8_lossy(map).into_owned();
-        Ok(Demo { path, map, ticks: ticks.into(), tickrate: f64::from(ticks) / seconds })
+        Ok(Demo { path, map, ticks: ticks.into(), tickrate })
     }
 }
 
@@ -113,38 +115,47 @@ impl Settings<'_> {
     fn path(&self, key: &str) -> Result<PathBuf, String> {
         let value = self.values.get(key).and_then(Value::as_str).filter(|v| !v.is_empty());
         let value = value.ok_or_else(|| format!("{}{key} is missing", self.place))?;
-        if value.contains(['"', '\n', '\r']) {
-            return Err(format!("{}{key} must not contain quotes or line breaks", self.place));
+        let path = crate::full_path(Path::new(value), self.folder);
+        // The game gets this path in a command and in a list with one line for each clip.
+        if path.to_str().is_none_or(|p| p.contains(['"', '\n', '\r'])) {
+            let shown = path.display();
+            return Err(format!(
+                "{}{key}: file and folder names must not contain quotes or line breaks: {shown}",
+                self.place
+            ));
         }
-        let home = value.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with('/'));
-        let path = match (home, std::env::home_dir()) {
-            (Some(rest), Some(home)) => home.join(rest.trim_start_matches('/')),
-            _ => self.folder.join(value),
-        };
-        Ok(normalize(&path))
+        Ok(path)
     }
 }
 
-/// Removes `.` and `..` without looking at the disk, so that two ways to write a path are recognized as one.
-fn normalize(path: &Path) -> PathBuf {
-    let mut result = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                result.pop();
-            }
-            other => result.push(other),
-        }
+fn read_json(file: &Path) -> Result<Value, String> {
+    let mut text = Vec::new();
+    File::open(file)
+        .and_then(|f| f.take(LARGEST_JOB + 1).read_to_end(&mut text))
+        .map_err(|e| crate::cannot_read(file, &e))?;
+    let shown = file.display();
+    if text.len() as u64 > LARGEST_JOB {
+        return Err(format!("{shown} is not a job file: it is too large"));
     }
-    result
+    if text.starts_with(b"{\\rtf") {
+        return Err(format!(
+            "{shown} has text styles. In TextEdit, choose Format, Make Plain Text, and save it again."
+        ));
+    }
+    let text = text.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&text); // some editors on Windows add this mark
+    serde_json::from_slice(text).map_err(|e| {
+        let hint = match String::from_utf8_lossy(text).contains(['\u{201c}', '\u{201d}', '\u{201e}']) {
+            true => "; it has curly quotes, but needs straight ones: \"",
+            false => "; look for a missing or extra comma, quote or bracket there",
+        };
+        format!("{shown} is not valid JSON: {e}{hint}")
+    })
 }
 
 impl Job {
+    /// Reads a job file and checks everything except whether the videos exist; see `check_outputs`.
     pub fn load(file: &Path) -> Result<Job, String> {
-        let text = fs::read(file).map_err(|e| crate::cannot_read(file, &e))?;
-        let json: Value =
-            serde_json::from_slice(&text).map_err(|e| format!("{} is not valid JSON: {e}", file.display()))?;
+        let json = read_json(file)?;
         let values = json.as_object().ok_or("the job must be a JSON object")?;
         let file = std::path::absolute(file).map_err(|e| crate::cannot_read(file, &e))?;
         let folder = file.parent().unwrap_or(Path::new("/"));
@@ -165,12 +176,20 @@ impl Job {
             let place = format!("clip {}: ", i + 1);
             let values = clip.as_object().ok_or_else(|| format!("{place}must be a JSON object"))?;
             let clip = job.read_clip(i + 1, &Settings { values, place, folder })?;
-            if !outputs.insert(clip.output.clone()) {
+            if !outputs.insert(same_file(&clip.output)) {
                 return Err(format!("clip {}: output {} is used twice", clip.number, clip.output.display()));
             }
             job.clips.push(clip);
         }
         Ok(job)
+    }
+
+    /// Fails if a clip has been recorded already. Videos are never overwritten.
+    pub fn check_outputs(self) -> Result<Job, String> {
+        match self.clips.iter().find(|c| c.output.exists()) {
+            Some(c) => Err(format!("clip {}: output {} already exists", c.number, c.output.display())),
+            None => Ok(self),
+        }
     }
 
     fn read_clip(&self, number: usize, settings: &Settings) -> Result<Clip, String> {
@@ -198,15 +217,19 @@ impl Job {
         if !output.to_string_lossy().ends_with(extension) {
             return Err(format!("{place}output must end in {extension} for preset {}", self.preset));
         }
-        if output.exists() {
-            return Err(format!("{place}output {} already exists", output.display()));
-        }
         let folder = output.parent().unwrap_or(Path::new("/"));
         if !platform::can_write(folder) {
             return Err(format!("{place}cannot write to folder {}", folder.display()));
         }
         Ok(Clip { number, start, end, view, hud, output })
     }
+}
+
+/// The same for all names of one new file: through links, and with other upper and lower case, which most Macs ignore.
+fn same_file(path: &Path) -> (PathBuf, String) {
+    let folder = path.parent().unwrap_or(path);
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    (folder.canonicalize().unwrap_or(folder.into()), name)
 }
 
 fn account(player: &Value) -> Option<u32> {

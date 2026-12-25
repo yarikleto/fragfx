@@ -60,8 +60,10 @@ impl Setup {
 
     fn check_game(&self) -> Result<String, String> {
         let dir = self.game_dir.display();
-        if !platform::is_program(&self.game_dir.join(platform::GAME)) {
-            return Err(format!("CS:GO not found in: {dir} (set GAME_DIR, or choose the folder in the FragFX app)"));
+        if !has_game(&self.game_dir) {
+            return Err(format!(
+                "CS:GO not found in: {dir}. Choose the folder \"csgo legacy\" in the FragFX app, or set GAME_DIR."
+            ));
         }
         Ok(dir.to_string())
     }
@@ -89,6 +91,16 @@ impl Setup {
         if let Ok(ffmpeg) = find_ffmpeg() {
             command.env("AFX_FFMPEG", ffmpeg); // the library in the game does not search for it
         }
+        match env::var_os("AFX_OUTPUT_DIR") {
+            // The game runs in its own folder, where a relative path would mean something else.
+            Some(folder) if !folder.is_empty() => {
+                let here = env::current_dir().unwrap_or_default();
+                command.env("AFX_OUTPUT_DIR", crate::full_path(Path::new(&folder), &here));
+            }
+            _ => {
+                command.env_remove("AFX_OUTPUT_DIR");
+            }
+        }
         // Without -insecure the game could join VAC-secured servers. The library also refuses to load then.
         command.args(["-steam", "-insecure"]);
         Ok(command)
@@ -106,9 +118,14 @@ impl Setup {
     }
 }
 
+/// Whether this is the folder of CS:GO, which Steam calls "csgo legacy".
+pub fn has_game(folder: &Path) -> bool {
+    platform::is_program(&folder.join(platform::GAME))
+}
+
 /// Recording needs ffmpeg; the game starts without it.
 pub fn find_ffmpeg() -> Result<PathBuf, String> {
-    if let Some(own) = env::var_os("AFX_FFMPEG") {
+    if let Some(own) = env::var_os("AFX_FFMPEG").filter(|own| !own.is_empty()) {
         let path = std::path::absolute(Path::new(&own)).unwrap_or_default();
         return match platform::is_program(&path) {
             true => Ok(path),

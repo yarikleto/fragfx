@@ -35,6 +35,8 @@ Until then, [allow the app once](/desktop/#install-the-app) in System Settings. 
 | `CS:GO not found in: …` | In the app, click **CS:GO** and then the game folder, and choose the folder where CS:GO is. In the CLI, set [`GAME_DIR`](/cli/reference#environment-variables) |
 | `Start Steam and sign in first.` | Start Steam, sign in and try again |
 | `CS:GO is already running; close it first.` | Close the game and try again |
+| `… has text styles. …` | Open the job file in TextEdit, choose **Format**, **Make Plain Text**, and save it again |
+| `… it has curly quotes, …` | Replace the quotes “ ” in the job file with straight ones: " |
 | `ffmpeg not found: …` | [Install ffmpeg](/desktop/#before-you-start) |
 | `Rosetta is not installed. …` | [Install Rosetta](/desktop/#before-you-start) |
 | `… libafx.dylib is missing. …` | Download FragFX again |

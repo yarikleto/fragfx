@@ -9,7 +9,7 @@ fails=0
 # Fake pgrep: reports only the processes listed in $RUNNING. Fake game: prints how it was started.
 mkdir -p "$TMP/bin" "$TMP/game dir"
 printf '#!/bin/bash\nfor p in $RUNNING; do [ "$p" = "${@: -1}" ] && exit 0; done\nexit 1\n' > "$TMP/bin/pgrep"
-printf '#!/bin/bash\necho "args=$* app=$SteamAppId"\n' > "$TMP/game dir/csgo_osx64.sh"
+printf '#!/bin/bash\necho "args=$* app=$SteamAppId out=$AFX_OUTPUT_DIR"\n' > "$TMP/game dir/csgo_osx64.sh"
 cp "$ROOT/build/fake_game" "$TMP/game dir/csgo_osx64"
 chmod +x "$TMP/bin/pgrep" "$TMP/game dir/csgo_osx64.sh"
 
@@ -26,6 +26,10 @@ out=$(launch "steam_osx" "$TMP/missing" launch);              check "game missin
 out=$(launch "steam_osx csgo_osx64" "$TMP/game dir" launch);  check "already running" fail "already running" $? "$out"
 out=$(launch "steam_osx" "$TMP/game dir" launch -w 1920 -h 1080 +map de_dust2)
 check "arguments and app ID" 0 "args=-steam -insecure -w 1920 -h 1080 +map de_dust2 app=4465480" $? "$out"
+
+out=$(cd "$TMP" && AFX_OUTPUT_DIR=my/../clips launch "steam_osx" "$TMP/game dir" launch)
+check "folder for videos" 0 "out=$(cd "$TMP" && pwd -P)/clips" $? "$out"
+out=$(AFX_OUTPUT_DIR="~/clips" launch "steam_osx" "$TMP/game dir" launch); check "folder in the user's folder" 0 "out=$HOME/clips" $? "$out"
 
 mkdir "$TMP/alone" && cp "$ROOT/build/fragfx" "$TMP/alone/" && ln -s "$ROOT/build/fragfx" "$TMP/link"
 out=$(PATH="$TMP/bin:$PATH" RUNNING=steam_osx GAME_DIR="$TMP/game dir" "$TMP/alone/fragfx" launch 2>&1)

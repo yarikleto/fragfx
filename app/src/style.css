@@ -67,6 +67,7 @@ header { display: flex; justify-content: space-between; align-items: center; hei
 .export { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; min-height: 0; padding: 8px 16px 16px 24px; }
 .export > section { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 16px; min-height: 0; }
 .jobs { overflow-y: auto; }
+.over .jobs { outline: 1.5px dashed var(--brand-2); outline-offset: -1px; background: rgba(240, 163, 43, 0.08); }
 .jobs h2 { margin-bottom: 8px; }
 .jobs h2 span { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--text-3); }
 .jobs section + section { margin-top: 28px; }
@@ -80,7 +81,7 @@ header { display: flex; justify-content: space-between; align-items: center; hei
 .what { display: grid; gap: 1px; }
 .what strong { overflow: hidden; font: 550 13.5px/1.5 var(--number); text-overflow: ellipsis; white-space: nowrap; }
 .what span { font-size: 13px; color: var(--text-2); }
-.what .why, .what .warning { color: var(--brand-1); -webkit-user-select: text; user-select: text; overflow-wrap: anywhere; }
+.what-note { grid-column: 2 / -1; margin-top: -8px; font-size: 13px; color: var(--brand-1); white-space: pre-line; overflow-wrap: anywhere; cursor: auto; -webkit-user-select: text; user-select: text; }
 .progress { height: 4px; margin-top: 6px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); }
 .progress i { display: block; height: 100%; border-radius: 2px; background: var(--brand-2); transition: width 0.4s linear; }
 .status { display: flex; gap: 6px; justify-content: flex-end; align-items: center; font-size: 13px; color: var(--text-3); }
@@ -94,6 +95,7 @@ header { display: flex; justify-content: space-between; align-items: center; hei
 .game.game { position: fixed; top: 58px; right: 16px; z-index: 11; display: grid; gap: 14px; width: 340px; max-height: calc(100vh - 74px); overflow-y: auto; }
 .problem { padding: 12px 14px; border: 1px solid rgba(240, 163, 43, 0.5); border-radius: 12px; background: rgba(240, 163, 43, 0.1); font-size: 13px; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .game .ready { font-size: 13px; }
+.game.game:focus { outline: none; }
 .notice { position: fixed; bottom: 20px; left: 50%; z-index: 20; display: flex; gap: 12px; align-items: center; width: max-content; max-width: min(640px, 90vw); padding: 10px 10px 10px 18px; border: 1px solid rgba(240, 163, 43, 0.55); border-radius: 16px; background: var(--pane-strong); transform: translateX(-50%); }
 .notice p { color: var(--text-1); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .notice .round { flex: none; }

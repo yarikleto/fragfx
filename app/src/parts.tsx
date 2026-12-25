@@ -1,5 +1,13 @@
 // Small controls that several places use.
-import type { ReactNode } from 'react'
+import { GlassButton } from '@ui/liquid-glass/glass-button'
+import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react'
+
+/** A button that takes the place of its opposite, such as Stop after Render. The second half of a double click does nothing. */
+export function SwapButton({ onClick, ...props }: Omit<ComponentProps<typeof GlassButton>, 'onClick'> & { onClick: () => void }) {
+  const shown = useRef(0)
+  useEffect(() => { shown.current = performance.now() }, [])
+  return <GlassButton size="lg" {...props} onClick={() => { if (performance.now() - shown.current > 500) onClick() }} />
+}
 
 export function Choice<T extends string>({ label, value, options, onChange }: {
   label: string

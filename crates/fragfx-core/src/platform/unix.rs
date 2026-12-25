@@ -16,13 +16,15 @@ pub fn is_program(path: &Path) -> bool {
 }
 
 pub fn can_write(folder: &Path) -> bool {
-    access(folder, libc::W_OK)
+    folder.is_dir() && access(folder, libc::W_OK)
 }
 
 /// Whether a program with exactly this name runs.
 pub(super) fn is_running(name: &str) -> bool {
-    let status = Command::new("pgrep").args(["-x", "-q", name]).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    status.is_ok_and(|s| s.success())
+    let ask =
+        |pgrep: &str| Command::new(pgrep).args(["-x", "-q", name]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    // Some scripts run with a PATH that has no system folders.
+    ask("pgrep").or_else(|_| ask("/usr/bin/pgrep")).is_ok_and(|s| s.success())
 }
 
 /// Turns this process into the command, so that it keeps its process ID and terminal. Returns only if that fails.

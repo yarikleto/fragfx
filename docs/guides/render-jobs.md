@@ -40,7 +40,7 @@ Write a list of your moments, give it to FragFX and take a break. It starts CS:G
 Leave the number from the example. FragFX then shows a list of all players in the demo with their numbers, and you copy the right one.
 :::
 
-Keep the quotes, commas and brackets as they are. There is a comma between two clips, but none after the last one. If something is wrong, FragFX tells you what before it starts the game.
+Keep the quotes, commas and brackets as they are. There is a comma between two clips, but none after the last one. If something is wrong, FragFX tells you what before it starts the game. Correct the file, save it and drop it into the app again.
 
 If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the same files.
 
@@ -63,7 +63,7 @@ If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the sam
 | `player` | SteamID64 in quotes. The clip shows this player's own view. |
 | `camera` | A [camera path file](#camera-path-files), instead of `player`. |
 | `hud` | `full` (default), `killfeed` or `none`, as in [`afx_hud`](/commands/afx_hud). |
-| `output` | The video file: `.mp4` for `h264`, `.mov` for `prores`. It must not exist yet. |
+| `output` | The video file: `.mp4` for `h264`, `.mov` for `prores`. Names must not contain quotes. The CLI refuses a file that exists already; the app keeps it and shows the clip as finished. |
 
 Every clip needs either `player` or `camera`, not both.
 

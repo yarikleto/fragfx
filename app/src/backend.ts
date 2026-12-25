@@ -28,7 +28,8 @@ export type State = {
   settings: Settings
   gameDir: string
   checks: { name: string; ok: boolean; text: string }[]
-  gameRuns: boolean
+  /** other: it runs, but FragFX did not start it. */
+  game: 'off' | 'on' | 'closing' | 'other'
   rendering: boolean
   stopping: boolean
   jobs: Job[]
@@ -37,7 +38,7 @@ export type State = {
 
 export const backend = {
   check: () => invoke('check'),
-  changeSettings: (settings: Settings) => invoke('change_settings', { settings }),
+  changeSettings: (changes: Partial<Settings>) => invoke('change_settings', { changes }),
   chooseGameFolder: () => invoke('choose_game_folder'),
   startGame: () => invoke('start_game'),
   closeGame: () => invoke('close_game'),

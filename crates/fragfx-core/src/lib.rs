@@ -7,11 +7,33 @@ pub mod render;
 pub mod settings;
 pub mod setup;
 
-pub use platform::interruption;
+pub use platform::{can_write, interruption};
+
+use std::path::{Component, Path, PathBuf};
 
 pub const VERSION: &str = env!("FRAGFX_VERSION");
 
-fn cannot_read(path: &std::path::Path, error: &std::io::Error) -> String {
+/// Relative paths start at `folder`, and `~` is the user's folder. `.` and `..` are removed without looking at the
+/// disk, so that two ways to write a path are recognized as one.
+fn full_path(path: &Path, folder: &Path) -> PathBuf {
+    let path = match (path.strip_prefix("~"), std::env::home_dir()) {
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => folder.join(path),
+    };
+    let mut result = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                result.pop();
+            }
+            other => result.push(other),
+        }
+    }
+    result
+}
+
+fn cannot_read(path: &Path, error: &std::io::Error) -> String {
     use std::io::ErrorKind::*;
     let why = match error.kind() {
         NotFound => "no such file".into(),

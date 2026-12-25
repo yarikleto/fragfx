@@ -1,13 +1,16 @@
 //! The FragFX app. It shows what fragfx-core does; the rules are there, and the page is in app/.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(target_os = "macos")]
+mod menu;
 mod state;
 
-use fragfx_core::settings::Settings;
+use serde_json::{Map, Value};
 use state::{App, Shown};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
-use tauri_plugin_dialog::{DialogExt, FilePath};
+use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons};
 use tauri_plugin_opener::OpenerExt;
 
 const PROJECT: &str = "https://github.com/yarikleto/fragfx";
@@ -26,16 +29,15 @@ fn check(app: State<Arc<App>>) {
 }
 
 #[tauri::command(async)]
-fn change_settings(app: State<Arc<App>>, settings: Settings) {
-    app.change_settings(settings);
+fn change_settings(app: State<Arc<App>>, changes: Map<String, Value>) {
+    app.change_settings(changes);
 }
 
 #[tauri::command(async)]
 fn choose_game_folder(app: State<Arc<App>>, window: WebviewWindow) {
     let chosen = window.dialog().file().set_parent(&window).set_directory(app.game_dir()).blocking_pick_folder();
     if let Some(folder) = chosen.and_then(path) {
-        app.change_settings(Settings { game_dir: Some(folder), ..app.settings() });
-        app.check();
+        app.choose_game_folder(&folder);
     }
 }
 
@@ -130,8 +132,41 @@ fn open(app: State<Arc<App>>, handle: AppHandle, place: &str) {
     }
 }
 
+/// Ends the app. While clips are rendered it asks first.
+fn quit(handle: &AppHandle) {
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    if !handle.state::<Arc<App>>().is_rendering() {
+        return handle.exit(0);
+    }
+    if ASKING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let mut question = handle
+        .dialog()
+        .message("CS:GO will be closed. Finished clips stay, and you can render the others later.")
+        .title("Stop rendering and quit?")
+        .buttons(MessageDialogButtons::OkCancelCustom("Stop and Quit".into(), "Keep Rendering".into()));
+    if let Some(window) = handle.get_webview_window("main") {
+        question = question.parent(&window);
+    }
+    let handle = handle.clone();
+    question.show(move |yes| {
+        ASKING.store(false, Ordering::Relaxed);
+        if yes {
+            handle.exit(0);
+        }
+    });
+}
+
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::create).on_menu_event(|handle, event| {
+        if event.id() == menu::QUIT {
+            quit(handle);
+        }
+    });
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|tauri| {
@@ -145,6 +180,10 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                quit(window.app_handle());
+            }
             let WindowEvent::DragDrop(event) = event else { return };
             let over = matches!(event, DragDropEvent::Enter { .. } | DragDropEvent::Over { .. });
             let _ = window.emit("files-over", over);

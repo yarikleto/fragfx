@@ -1,10 +1,11 @@
 //! What the app knows. The page gets a copy of it after each change and only draws it.
-use fragfx_core::game::Game;
+use fragfx_core::game::{self, Game};
 use fragfx_core::job::{Clip, Job, View};
-use fragfx_core::render::{self, Event, Options, Status};
+use fragfx_core::render::{self, Event, Options};
 use fragfx_core::settings::{self, Settings};
 use fragfx_core::setup::{self, Setup};
 use serde::Serialize;
+use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +22,7 @@ pub struct Shown {
     /// The folder that is really used, also when none was chosen.
     game_dir: PathBuf,
     checks: Vec<Check>,
-    game_runs: bool,
+    game: GameState,
     rendering: bool,
     stopping: bool,
     jobs: Vec<ShownJob>,
@@ -36,9 +37,21 @@ struct Check {
     text: String,
 }
 
+#[derive(Serialize, Clone, Copy, Default, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+enum GameState {
+    #[default]
+    Off,
+    On,
+    Closing,
+    /// It runs, but this app did not start it, so it cannot close it either.
+    Other,
+}
+
 #[derive(Serialize, Clone)]
 struct ShownJob {
     id: usize,
+    file: PathBuf,
     name: String,
     map: String,
     preset: &'static str,
@@ -112,16 +125,16 @@ impl App {
         self.lock().shown.clone()
     }
 
-    pub fn settings(&self) -> Settings {
-        self.lock().shown.settings.clone()
-    }
-
     pub fn game_dir(&self) -> PathBuf {
         self.setup().game_dir
     }
 
     pub fn show_problem(&self, problem: Option<String>) {
         self.change(|a| a.shown.problem = problem);
+    }
+
+    pub fn is_rendering(&self) -> bool {
+        self.lock().shown.rendering
     }
 
     fn setup(&self) -> Setup {
@@ -136,15 +149,37 @@ impl App {
             Check { name: c.name, ok, text }
         };
         let checks = setup.checks().into_iter().map(check).collect();
-        self.change(|a| (a.shown.checks, a.shown.game_dir) = (checks, setup.game_dir));
+        let runs = game::runs();
+        self.change(|a| {
+            (a.shown.checks, a.shown.game_dir) = (checks, setup.game_dir);
+            // While clips are rendered, the game that runs is the renderer's.
+            if a.game.is_none() && !a.shown.rendering && a.shown.game != GameState::Closing {
+                a.shown.game = if runs { GameState::Other } else { GameState::Off };
+            }
+        });
     }
 
-    pub fn change_settings(&self, settings: Settings) {
-        let saved = settings.save();
+    /// Changes only these settings.
+    pub fn change_settings(&self, changes: Map<String, Value>) {
         self.change(|a| {
-            a.shown.settings = settings;
-            a.shown.problem = saved.err();
+            let changed = a.shown.settings.with(changes).and_then(|settings| {
+                a.shown.settings = settings;
+                a.shown.settings.save()
+            });
+            a.shown.problem = changed.err();
         });
+        self.check();
+    }
+
+    pub fn choose_game_folder(&self, folder: &Path) {
+        if setup::has_game(folder) {
+            self.change_settings(Map::from_iter([("game_dir".into(), folder.to_string_lossy().into())]));
+        } else {
+            self.show_problem(Some(format!(
+                "CS:GO is not in {}. In Steam, right-click the game, then choose Manage, Browse local files, to see its folder.",
+                folder.display()
+            )));
+        }
     }
 
     pub fn start_game(self: &Arc<App>) -> Result<(), String> {
@@ -156,7 +191,7 @@ impl App {
         let (setup, settings) = (self.setup(), self.lock().shown.settings.clone());
         let log = folder.join("game.log");
         let game = Game::start(&setup, &settings, &log)?;
-        self.change(|a| (a.game, a.shown.game_runs, a.shown.problem) = (Some(game), true, None));
+        self.change(|a| (a.game, a.shown.game, a.shown.problem) = (Some(game), GameState::On, None));
         let app = self.clone();
         thread::spawn(move || app.watch_game(&log));
         Ok(())
@@ -169,18 +204,31 @@ impl App {
         }
         self.change(|a| {
             // close_game takes the game out, so it is still here only if it ended by itself.
-            if a.game.take().is_some() && began.elapsed() < Duration::from_secs(5) {
+            if a.game.take().is_none() {
+                return;
+            }
+            a.shown.game = GameState::Off;
+            let output = fs::read(log).unwrap_or_default();
+            if let Some(reason) = game::fatal_error(&String::from_utf8_lossy(&output)) {
+                a.shown.problem = Some(format!("CS:GO gave up: {reason}"));
+            } else if began.elapsed() < Duration::from_secs(5) {
                 a.shown.problem =
                     Some(format!("CS:GO ended right after its start. Its messages are in {}", log.display()));
             }
-            a.shown.game_runs = false;
         });
     }
 
     pub fn close_game(&self) {
-        let game = self.lock().game.take();
+        let game = self.change(|a| {
+            let game = a.game.take();
+            if game.is_some() {
+                a.shown.game = GameState::Closing;
+            }
+            game
+        });
         if let Some(mut game) = game {
             game.close();
+            self.change(|a| a.shown.game = GameState::Off);
         }
     }
 
@@ -188,10 +236,15 @@ impl App {
     pub fn add_jobs(&self, files: &[PathBuf]) {
         let mut problem = None;
         for file in files {
+            if self.lock().jobs.iter().flat_map(|j| &j.clips).any(|c| c.output == *file) {
+                continue; // a clip that was dragged out and dropped here again
+            }
             let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let added = match file.extension().is_some_and(|e| e.eq_ignore_ascii_case("dem")) {
-                true => Err("this version opens job files; opening demos comes later".to_string()),
-                false => Job::load(file).and_then(|job| self.add_job(&name, job)),
+            let kind = file.extension().unwrap_or_default().to_ascii_lowercase();
+            let added = match kind.to_str() {
+                Some("json") => Job::load(file).and_then(|job| self.add_job(file, &name, job)),
+                Some("dem") => Err("this version opens job files; opening demos comes later".to_string()),
+                _ => Err("this is not a job file; its name must end in .json".to_string()),
             };
             if let Err(mistake) = added {
                 problem.get_or_insert(format!("{name}: {mistake}"));
@@ -200,24 +253,53 @@ impl App {
         self.show_problem(problem);
     }
 
-    fn add_job(&self, name: &str, job: Job) -> Result<(), String> {
+    /// A file that is in the list already takes the place of its older content.
+    fn add_job(&self, file: &Path, name: &str, job: Job) -> Result<(), String> {
         self.change(|a| {
-            let mut known = a.jobs.iter().flat_map(|j| &j.clips).map(|c| &c.output);
+            let old = a.shown.jobs.iter().position(|j| j.file == file);
+            let old_clips = old.map_or(&[][..], |at| &a.shown.jobs[at].clips);
+            if old_clips.iter().any(|c| c.state == ClipState::Now) {
+                return Err("it is being rendered. Stop or wait, then add it again.".to_string());
+            }
+            let others = a.jobs.iter().enumerate().filter(|(at, _)| Some(*at) != old);
+            let mut known = others.flat_map(|(_, j)| &j.clips).map(|c| &c.output);
             if let Some(twice) = known.find(|known| job.clips.iter().any(|c| c.output == **known)) {
                 return Err(format!("a clip with the output {} is already in the list", twice.display()));
             }
-            a.next_id += 1;
-            a.shown.jobs.push(ShownJob {
-                id: a.next_id,
+            let clips = job.clips.iter().map(|c| {
+                let mut shown = show_clip(c, job.demo.tickrate);
+                if c.output.exists() {
+                    shown.state = ClipState::Ready;
+                    match old_clips.iter().find(|o| o.output == c.output && o.state == ClipState::Ready) {
+                        Some(o) => (shown.seconds, shown.note) = (o.seconds, o.note.clone()),
+                        None => {
+                            shown.note = Some(
+                                "recorded before; to record it again, delete the video and add the file again".into(),
+                            )
+                        }
+                    }
+                }
+                shown
+            });
+            let shown = ShownJob {
+                id: a.next_id + 1,
+                file: file.into(),
                 name: name.into(),
                 map: job.demo.map.clone(),
                 preset: job.preset,
                 width: job.width,
                 height: job.height,
                 fps: job.fps,
-                clips: job.clips.iter().map(|c| show_clip(c, job.demo.tickrate)).collect(),
-            });
-            a.jobs.push(job);
+                clips: clips.collect(),
+            };
+            a.next_id += 1;
+            match old {
+                Some(at) => (a.shown.jobs[at], a.jobs[at]) = (shown, job),
+                None => {
+                    a.shown.jobs.push(shown);
+                    a.jobs.push(job);
+                }
+            }
             Ok(())
         })
     }
@@ -243,13 +325,17 @@ impl App {
 
     /// The video of a finished clip.
     pub fn video(&self, id: usize, number: usize) -> Result<PathBuf, String> {
-        let inner = self.lock();
-        let clip = inner.shown.jobs.iter().filter(|j| j.id == id).flat_map(|j| &j.clips).find(|c| c.number == number);
-        let clip = clip.filter(|c| c.state == ClipState::Ready).ok_or("this clip is not finished")?;
-        match clip.output.is_file() {
-            true => Ok(clip.output.clone()),
-            false => Err(format!("{} is no longer there", clip.output.display())),
+        let video = {
+            let inner = self.lock();
+            let clips = inner.shown.jobs.iter().filter(|j| j.id == id).flat_map(|j| &j.clips);
+            let clip = clips.into_iter().find(|c| c.number == number && c.state == ClipState::Ready);
+            clip.ok_or("this clip is not finished")?.output.clone()
+        };
+        if video.is_file() {
+            return Ok(video);
         }
+        self.change(|a| update(a, id, number, |c| (c.state, c.note) = (ClipState::Waiting, None)));
+        Err(format!("{} is no longer there. You can render it again.", video.display()))
     }
 
     /// Renders every clip that has no video yet.
@@ -308,9 +394,9 @@ impl App {
                 Event::Progress { number, share } => {
                     update(a, id, number, |c| (c.state, c.share) = (ClipState::Now, share))
                 }
-                Event::Clip { number, status } => {
-                    let state = if status == Status::Finished { ClipState::Ready } else { ClipState::Failed };
-                    update(a, id, number, |c| c.state = state);
+                Event::Clip { number, error } => {
+                    let state = if error.is_none() { ClipState::Ready } else { ClipState::Failed };
+                    update(a, id, number, |c| (c.state, c.note) = (state, error.map(Into::into)));
                     mark_next(a, id, job, number);
                 }
                 Event::Problem { .. } => {} // the report has it, for each clip
@@ -336,7 +422,11 @@ impl App {
             Err(e) => {
                 for clip in &job.clips {
                     let note = format!("cannot write temporary files: {e}");
-                    update(a, id, clip.number, |c| (c.state, c.note) = (ClipState::Failed, Some(note)));
+                    update(a, id, clip.number, |c| {
+                        if matches!(c.state, ClipState::Waiting | ClipState::Now) {
+                            (c.state, c.note) = (ClipState::Failed, Some(note));
+                        }
+                    });
                 }
             }
         });
@@ -379,5 +469,96 @@ fn next_job(a: &mut Inner) -> Option<(usize, Job)> {
 fn mark_next(a: &mut Inner, id: usize, job: &Job, done: usize) {
     if let Some(next) = job.clips.iter().skip_while(|c| c.number != done).nth(1) {
         update(a, id, next.number, |c| (c.state, c.share) = (ClipState::Now, 0.0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder with a demo and an app that has nothing open.
+    fn new() -> (tempfile::TempDir, Arc<App>) {
+        let folder = tempfile::tempdir().unwrap();
+        let mut demo = vec![0; 1072];
+        demo[..7].copy_from_slice(b"HL2DEMO");
+        demo[1056..1060].copy_from_slice(&100f32.to_le_bytes());
+        demo[1060..1064].copy_from_slice(&12800i32.to_le_bytes());
+        fs::write(folder.path().join("ok.dem"), demo).unwrap();
+        (folder, App::new(|_| {}))
+    }
+
+    fn write_job(folder: &Path, name: &str, outputs: &[&str]) -> PathBuf {
+        let clip =
+            |o: &&str| format!(r#"{{"start": 1000, "end": 2280, "player": "76561198000000000", "output": "{o}"}}"#);
+        let clips: Vec<_> = outputs.iter().map(clip).collect();
+        let file = folder.join(name);
+        fs::write(&file, format!(r#"{{"demo": "ok.dem", "clips": [{}]}}"#, clips.join(", "))).unwrap();
+        file
+    }
+
+    fn states(app: &App) -> Vec<Vec<(String, ClipState)>> {
+        let clips = |j: &ShownJob| j.clips.iter().map(|c| (c.name.clone(), c.state)).collect();
+        app.lock().shown.jobs.iter().map(clips).collect()
+    }
+
+    fn problem(app: &App) -> String {
+        app.lock().shown.problem.clone().unwrap_or_default()
+    }
+
+    #[test]
+    fn a_corrected_file_replaces_the_old_one() {
+        let (folder, app) = new();
+        let folder = folder.path();
+        let first = write_job(folder, "a.json", &["1.mp4", "2.mp4"]);
+        app.add_jobs(&[first.clone(), write_job(folder, "b.json", &["3.mp4"])]);
+        fs::write(folder.join("1.mp4"), "video").unwrap();
+        app.change(|a| update(a, 1, 1, |c| (c.state, c.seconds) = (ClipState::Ready, 9.5)));
+        app.change(|a| update(a, 1, 2, |c| c.state = ClipState::Failed));
+
+        app.add_jobs(&[write_job(folder, "a.json", &["1.mp4", "2.mp4", "4.mp4"])]);
+        assert_eq!(problem(&app), "");
+        let state = |name: &str, state| (name.to_string(), state);
+        let a = vec![
+            state("1.mp4", ClipState::Ready),
+            state("2.mp4", ClipState::Waiting),
+            state("4.mp4", ClipState::Waiting),
+        ];
+        assert_eq!(states(&app), [a, vec![state("3.mp4", ClipState::Waiting)]]);
+        let seconds = app.lock().shown.jobs[0].clips[0].seconds;
+        assert_eq!(seconds, 9.5);
+
+        // Only the clips without a video are rendered.
+        let (_, job) = app.change(next_job).unwrap();
+        assert_eq!(job.clips.iter().map(|c| c.number).collect::<Vec<_>>(), [2, 3]);
+        app.add_jobs(&[first]);
+        assert!(problem(&app).contains("being rendered"), "{}", problem(&app));
+    }
+
+    #[test]
+    fn finished_clips_of_an_earlier_day_are_ready() {
+        let (folder, app) = new();
+        fs::write(folder.path().join("1.mp4"), "video").unwrap();
+        app.add_jobs(&[write_job(folder.path(), "a.json", &["1.mp4", "2.mp4"])]);
+        assert_eq!(states(&app)[0].iter().map(|c| c.1).collect::<Vec<_>>(), [ClipState::Ready, ClipState::Waiting]);
+
+        let video = app.video(1, 1).unwrap();
+        app.add_jobs(std::slice::from_ref(&video)); // dragged out and dropped again
+        assert_eq!(problem(&app), "");
+        fs::remove_file(video).unwrap();
+        assert!(app.video(1, 1).unwrap_err().contains("render it again"));
+        assert_eq!(states(&app)[0][0].1, ClipState::Waiting);
+    }
+
+    #[test]
+    fn wrong_files_are_refused() {
+        let (folder, app) = new();
+        let folder = folder.path();
+        app.add_jobs(&[folder.join("ok.dem")]);
+        assert!(problem(&app).contains("opening demos comes later"));
+        app.add_jobs(&[folder.join("movie.mov")]);
+        assert!(problem(&app).contains("must end in .json"));
+        app.add_jobs(&[write_job(folder, "a.json", &["1.mp4"]), write_job(folder, "b.json", &["1.mp4"])]);
+        assert!(problem(&app).contains("already in the list"));
+        assert_eq!(states(&app).len(), 1);
     }
 }

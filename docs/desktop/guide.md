@@ -18,7 +18,7 @@ You can change these settings before. FragFX remembers them.
 
 | Setting | What it does |
 | --- | --- |
-| Game folder | Where CS:GO is installed. Usually you can leave it |
+| Game folder | Where CS:GO is installed. Usually you can leave it. If you have chosen another folder, **Use Steam’s usual folder** goes back |
 | Picture size | The size of the game, and so of the videos that you record by hand |
 | Show as | A window or the full screen |
 | More game options | For people who use launch options. You can leave it empty |
@@ -37,7 +37,13 @@ FragFX can record many clips while you do something else. It needs a list of the
 | --- | --- |
 | Stop | Click **Stop**. Finished clips stay, and you can render the others later |
 | Repeat clips that failed | Click **Try again**. The app shows why each one failed |
+| Change a job file | Save your changes and drop the file into the window again. It takes the place of the old one |
+| Record a finished clip again | Delete its video, then drop the job file into the window again |
 | Tidy up the list | Click the cross next to a clip. Its video is not deleted |
+
+If a video from the list is already there, FragFX shows it as finished and keeps it.
+
+If you quit FragFX while it renders, it asks first. Finished clips stay.
 
 The size, frame rate and format of these videos are written in the job file.
 

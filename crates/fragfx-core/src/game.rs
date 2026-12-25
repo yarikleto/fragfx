@@ -58,6 +58,17 @@ fn split_options(text: &str) -> Vec<String> {
     options.into_iter().flatten().collect()
 }
 
+/// What the game says before it gives up, for example that it cannot reach Steam.
+pub fn fatal_error(output: &str) -> Option<&str> {
+    let (_, reason) = output.split_once("FATAL ERROR: ")?;
+    reason.lines().next().map(str::trim)
+}
+
+/// Whether CS:GO runs, no matter who started it.
+pub fn runs() -> bool {
+    platform::game_is_running()
+}
+
 /// Returns whether the process has ended.
 pub(crate) fn wait(process: &mut Child, most: Duration) -> bool {
     let began = Instant::now();

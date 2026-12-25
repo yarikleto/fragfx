@@ -1,4 +1,4 @@
-VERSION  := 0.6.0
+VERSION  := 0.6.1
 GAME_DIR ?= $(HOME)/Library/Application Support/Steam/steamapps/common/csgo legacy
 # CS:GO for macOS is x86_64 only, so everything loaded into it must be too.
 CXXFLAGS := -arch x86_64 -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden \
@@ -45,12 +45,19 @@ build/libafx_testdriver.dylib: tests/test_driver.cpp $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) -dynamiclib tests/test_driver.cpp -o $@
 
+# What both downloads contain.
+PACKAGE := build/package/fragfx
+
 # Tests that need neither the game nor a window. All tests can run at the same time: make -j test
 CHECKS := check-core check-soundtrack check-campath check-render check-encoder check-launcher
 check: $(CHECKS)
 
 check-core:
 	cargo test --quiet --locked --package fragfx-core
+# The app only compiles with the files that go into it.
+check-app: $(PACKAGE)/THIRD-PARTY-LICENSES.txt
+	cd app && npm run build
+	cargo test --quiet --locked --package fragfx-app
 check-soundtrack: build/soundtrack_test
 	./build/soundtrack_test
 check-campath: build/campath_test
@@ -63,7 +70,7 @@ check-launcher: all build/fake_game
 	./tests/launcher_test.sh
 
 # The other tests use the installed game's files, but do not open its window.
-test: check test-console test-guard
+test: check check-app test-console test-guard
 
 test-console: build/console_test
 	DYLD_LIBRARY_PATH="$(GAME_DIR)/bin/osx64" ./build/console_test
@@ -75,8 +82,6 @@ CLI  := build/dist/fragfx-cli-$(VERSION)-macos.tar.gz
 DMG  := build/dist/FragFX-$(VERSION)-macos.dmg
 dist: $(CLI) $(DMG)
 
-# What both downloads contain.
-PACKAGE := build/package/fragfx
 $(PACKAGE)/THIRD-PARTY-LICENSES.txt: build/fragfx build/libafx.dylib LICENSE licenses/licenses.py app/node_modules
 	rm -rf build/package
 	mkdir -p $(PACKAGE)
@@ -106,4 +111,4 @@ $(DMG): $(PACKAGE)/THIRD-PARTY-LICENSES.txt $(APP_FILES) $(RUST)
 clean:
 	rm -rf build
 
-.PHONY: all app check $(CHECKS) test test-console test-guard dist clean
+.PHONY: all app check check-app $(CHECKS) test test-console test-guard dist clean

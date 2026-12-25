@@ -33,6 +33,7 @@ crash) say "progress 1"; exit 139;;
 stuck) say "progress 1"; exec sleep 60;;
 slow) echo $$ > "$FAKE_DIR/pid"; say "done 1 600 1280 720 1 2 0"; exec sleep 60;;
 fatal) printf 'FATAL ERROR: Failed to connect with Steam!\n\nPlease check.\n'; kill -ILL $$;;
+saving) say "recording 1 1200"; say "saving 1"; sleep 3; say "done 1 600 1280 720 1 2 0"; say finished;;
 blocked) echo "library not loaded" >&2; exit 1;;
 esac
 '''
@@ -101,6 +102,8 @@ class RenderTest(unittest.TestCase):
         self.write("text.dem", b"hello")
         self.write("cut.dem", demo(ticks=0))
         self.write("old.mp4", b"x")
+        self.write("fast.dem", demo(seconds=1e-9))
+        os.symlink(self.dir, self.path("link"))
         cases = {
             "not valid JSON": b"{",
             "cannot read": {"demo": "none.dem", "clips": [self.clip()]},
@@ -113,6 +116,13 @@ class RenderTest(unittest.TestCase):
             "clip 1: start must be a whole number from 257": {"demo": "ok.dem", "clips": [self.clip(start=5)]},
             "SteamID64": {"demo": "ok.dem", "clips": [self.clip(player="nickname")]},
             "old.mp4 already exists": {"demo": "ok.dem", "clips": [self.clip(output="old.mp4")]},
+            "Clip1.mp4 is used twice": {"demo": "ok.dem", "clips": [self.clip(), self.clip(output="Clip1.mp4")]},
+            "link/clip1.mp4 is used twice": {"demo": "ok.dem", "clips": [self.clip(), self.clip(output="link/clip1.mp4")]},
+            "cannot write to folder " + self.path("ok.dem"): {"demo": "ok.dem", "clips": [self.clip(output="ok.dem/a.mp4")]},
+            "must not contain quotes": {"demo": "ok.dem", "clips": [self.clip(output='my "best"/a.mp4')]},
+            "no usable length": {"demo": "fast.dem", "clips": [self.clip()]},
+            "needs straight ones": "{\n  “demo”: “ok.dem”\n}".encode(),
+            "Make Plain Text": b"{\\rtf1 demo}",
             "is used twice": {"demo": "ok.dem", "clips": [self.clip(), self.clip()]},
             "must end in .mov": {"demo": "ok.dem", "preset": "prores", "clips": [self.clip()]},
             "cannot write to folder": {"demo": "ok.dem", "clips": [self.clip(output="no/clip.mp4")]},
@@ -204,6 +214,36 @@ class RenderTest(unittest.TestCase):
         r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "stuck", timeout="2")
         self.assertEqual((r.returncode, self.starts()), (1, 2))
         self.assertIn("no progress", self.result()["clips"][0]["error"])
+
+    def test_saving_takes_longer_than_the_timeout(self):
+        r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "saving", timeout="1")
+        self.assertEqual((r.returncode, self.starts()), (0, 1), r.stdout)
+
+    def test_log_that_cannot_be_written_does_not_matter(self):
+        os.mkdir(self.path("job.json.game.log"))
+        r = self.render({"demo": "ok.dem", "clips": [self.clip(1), self.clip(2)]}, "crash_once")
+        self.assertEqual((r.returncode, self.starts()), (0, 2), r.stdout + r.stderr)
+
+    def test_result_that_cannot_be_written(self):
+        self.write("job.json", json.dumps({"demo": "ok.dem", "clips": [self.clip()]}).encode())
+        r = subprocess.run([FRAGFX, "render", self.path("job.json"), "--check", "--result", "/nonexistent/r.json"],
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("choose another file with --result", r.stderr)
+
+    def test_nobody_reads_the_output(self):
+        process = self.start({"demo": "ok.dem", "clips": [self.clip()]})
+        process.stdout.close()
+        process.stderr.close()
+        self.assertEqual(process.wait(timeout=30), 0)
+        self.assertEqual(self.result()["status"], "finished")
+
+    def test_game_that_runs_already(self):
+        self.write("job.json.result.json", b"{}")
+        self.program("pgrep", "#!/bin/bash\n")
+        r = self.render({"demo": "ok.dem", "clips": [self.clip()]})
+        self.assertEqual((r.returncode, self.starts(), self.result()), (1, 0, {}))
+        self.assertIn("already running", r.stderr)
 
     def test_steam_is_closed(self):
         r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, running="")

@@ -1,13 +1,23 @@
 //! The `fragfx` command. Everything it does is in fragfx-core; this file only reads options and prints results.
 use clap::{ArgAction, Parser, Subcommand};
+use fragfx_core::game;
 use fragfx_core::job::Job;
 use fragfx_core::render::{self, ClipReport, Event, Status};
 use fragfx_core::settings::Settings;
 use fragfx_core::setup::{self, Setup};
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
+
+// Unlike println, these do not stop the program when nobody reads its output anymore, as in `fragfx ... | head -1`.
+macro_rules! say {
+    ($($text:tt)*) => {{ let _ = writeln!(std::io::stdout(), $($text)*); }};
+}
+macro_rules! warn {
+    ($($text:tt)*) => {{ let _ = writeln!(std::io::stderr(), $($text)*); }};
+}
 
 #[derive(Parser)]
 #[command(name = "fragfx", version = fragfx_core::VERSION, about = "Makes movies from CS:GO demos.")]
@@ -44,7 +54,10 @@ enum Action {
 }
 
 fn seconds(text: &str) -> Result<Duration, String> {
-    let seconds = text.parse().map_err(|_| "not a number".to_string())?;
+    let seconds: f64 = text.parse().map_err(|_| "not a number".to_string())?;
+    if seconds < 1.0 {
+        return Err("must be at least 1".into());
+    }
     Duration::try_from_secs_f64(seconds).map_err(|e| e.to_string())
 }
 
@@ -52,7 +65,7 @@ fn main() -> ExitCode {
     let setup = Setup::find(&Settings::load());
     match Cli::parse().command {
         Action::Launch { options } => {
-            eprintln!("{}", setup.launch(&options));
+            warn!("{}", setup.launch(&options));
             ExitCode::FAILURE
         }
         Action::Render { job, check, result, timeout } => render(&setup, &job, check, result, timeout),
@@ -70,7 +83,7 @@ fn doctor(setup: &Setup) -> ExitCode {
                 ("PROBLEM", problem)
             }
         };
-        println!("{mark:<9}{:<16}{text}", check.name);
+        say!("{mark:<9}{:<16}{text}", check.name);
     }
     code
 }
@@ -83,42 +96,56 @@ fn beside(job: &Path, end: &str) -> PathBuf {
 }
 
 fn render(setup: &Setup, file: &Path, check: bool, result: Option<PathBuf>, timeout: Duration) -> ExitCode {
-    let job = match Job::load(file).and_then(|job| setup::find_ffmpeg().map(|_| job)) {
+    let job = match Job::load(file).and_then(Job::check_outputs) {
         Ok(job) => job,
         Err(problem) => {
-            eprintln!("Invalid job: {problem}");
+            warn!("Invalid job: {problem}");
             return ExitCode::from(2);
         }
     };
     let demo = &job.demo;
-    println!("{}, {} ticks, {:.0} per second, {} clip(s)", demo.map, demo.ticks, demo.tickrate, job.clips.len());
+    say!("{}, {} ticks, {:.0} per second, {} clip(s)", demo.map, demo.ticks, demo.tickrate, job.clips.len());
+    let result = result.unwrap_or_else(|| beside(file, ".result.json"));
+    let folder = result.parent().filter(|f| !f.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    if !fragfx_core::can_write(folder) {
+        warn!("Cannot write the result to {}; choose another file with --result", result.display());
+        return ExitCode::from(2);
+    }
     if check {
         return ExitCode::SUCCESS;
+    }
+    if let Err(problem) = setup::find_ffmpeg() {
+        warn!("Cannot render: {problem}");
+        return ExitCode::FAILURE;
+    }
+    if game::runs() {
+        // It may be rendering this job, so its result file stays as it is.
+        warn!("Cannot render: CS:GO is already running; close it first.");
+        return ExitCode::FAILURE;
     }
 
     let game_log = beside(file, ".game.log");
     let options = render::Options { timeout, game_log: &game_log, cancelled: fragfx_core::interruption() };
     let report = render::render(setup, &job, &options, &mut |event| match event {
         Event::Progress { .. } => {}
-        Event::Clip { number, status: Status::Finished } => println!("clip {number}: finished"),
-        Event::Clip { number, status: Status::Failed } => println!("clip {number}: failed"),
-        Event::Problem { text, again: true } => println!("{text}; trying the unfinished clips again"),
-        Event::Problem { text, again: false } => println!("{text}"),
+        Event::Clip { number, error: None } => say!("clip {number}: finished"),
+        Event::Clip { number, error: Some(_) } => say!("clip {number}: failed"),
+        Event::Problem { text, again: true } => say!("{text}; trying the unfinished clips again"),
+        Event::Problem { text, again: false } => say!("{text}"),
     });
     let report = match report {
         Ok(report) => report,
         Err(e) => {
-            eprintln!("Cannot render: {e}");
+            warn!("Cannot render: {e}");
             return ExitCode::FAILURE;
         }
     };
     for clip in &report.clips {
-        println!("clip {}: {}", clip.clip, describe(clip));
+        say!("clip {}: {}", clip.clip, describe(clip));
     }
-    let result = result.unwrap_or_else(|| beside(file, ".result.json"));
     let json = serde_json::to_string_pretty(&report).expect("a report is always valid JSON");
     if let Err(e) = std::fs::write(&result, json + "\n") {
-        eprintln!("Cannot write {}: {e}", result.display());
+        warn!("Cannot write {}: {e}", result.display());
         return ExitCode::FAILURE;
     }
     if report.status == Status::Finished { ExitCode::SUCCESS } else { ExitCode::FAILURE }

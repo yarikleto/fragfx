@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 /// Printed as soon as the game process has loaded the library.
 const LOADED: &str = "[FragFX]";
+/// Putting a long video together takes the game a while, and it reports nothing meanwhile.
+const SAVING: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -27,8 +29,8 @@ pub enum Status {
 pub enum Event<'a> {
     /// The share of this clip that is recorded, from 0 to 1.
     Progress { number: usize, share: f64 },
-    /// The game is done with this clip.
-    Clip { number: usize, status: Status },
+    /// The game is done with this clip. `error`: why it has no video.
+    Clip { number: usize, error: Option<&'a str> },
     /// The game stopped before all clips were handled. `again`: the unfinished clips are tried once more.
     Problem { text: &'a str, again: bool },
 }
@@ -148,6 +150,15 @@ fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str) -> Cl
     }
 }
 
+/// Whatever happens here, no game is left behind.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        game::stop(&mut self.0);
+    }
+}
+
 /// One start of the game.
 struct Run<'a> {
     setup: &'a Setup,
@@ -158,6 +169,11 @@ struct Run<'a> {
 
 impl Run<'_> {
     fn start(&self, outcomes: &mut Outcomes, on_event: &mut dyn FnMut(Event)) -> io::Result<Option<Stopped>> {
+        let demo = &self.job.demo.path;
+        if !demo.is_file() {
+            // The game would wait for it until the timeout.
+            return Ok(Some(Stopped::ForGood(format!("the demo {} is no longer there", demo.display()))));
+        }
         let folder = tempfile::Builder::new().prefix("fragfx-job-").tempdir()?;
         let [plan, status, log] = ["plan", "status", "game.log"].map(|name| folder.path().join(name));
         fs::write(&plan, self.plan())?;
@@ -176,14 +192,14 @@ impl Run<'_> {
             .stdout(output.try_clone()?)
             .stderr(output);
         let mut game = match command.spawn() {
-            Ok(game) => game,
+            Ok(game) => Running(game),
             Err(e) => return Ok(Some(Stopped::ForGood(format!("the game did not start: {e}")))),
         };
-        let stopped = self.watch(&mut game, &status, &log, outcomes, on_event);
-        game::stop(&mut game);
-        self.remove_leftovers(game.id());
+        let stopped = self.watch(&mut game.0, &status, &log, outcomes, on_event);
+        game::stop(&mut game.0);
+        self.remove_leftovers(game.0.id());
         if matches!(stopped, Ok(Some(_))) && !self.options.cancelled.load(Ordering::Relaxed) {
-            fs::copy(&log, self.options.game_log)?;
+            let _ = fs::copy(&log, self.options.game_log); // the log is a help, not a reason to lose the result
         }
         stopped
     }
@@ -219,6 +235,7 @@ impl Run<'_> {
         on_event: &mut dyn FnMut(Event),
     ) -> io::Result<Option<Stopped>> {
         let mut read = 0;
+        let mut patience = self.options.timeout;
         let mut changed = Instant::now();
         loop {
             let ended = game.try_wait()?; // before reading, so that the last lines are not missed
@@ -227,9 +244,15 @@ impl Run<'_> {
             if complete > read {
                 changed = Instant::now();
                 let finished = parse_status(&text[read..complete], self.clips, outcomes, on_event);
+                let saves = text[..complete].lines().last().is_some_and(|line| line.starts_with("saving "));
+                patience = if saves { SAVING.max(self.options.timeout) } else { self.options.timeout };
                 read = complete;
                 if finished {
-                    game::wait(game, Duration::from_secs(20));
+                    let done = Instant::now();
+                    while !game::wait(game, Duration::from_millis(100))
+                        && done.elapsed() < Duration::from_secs(20)
+                        && !self.options.cancelled.load(Ordering::Relaxed)
+                    {}
                     return Ok(None);
                 }
             }
@@ -239,8 +262,8 @@ impl Run<'_> {
             if let Some(ended) = ended {
                 return Ok(Some(why_ended(ended, &String::from_utf8_lossy(&fs::read(log)?))));
             }
-            if changed.elapsed() > self.options.timeout {
-                let seconds = self.options.timeout.as_secs_f64();
+            if changed.elapsed() > patience {
+                let seconds = patience.as_secs_f64();
                 return Ok(Some(Stopped::Unexpectedly(format!("the game made no progress for {seconds} seconds"))));
             }
             sleep(Duration::from_millis(250));
@@ -266,11 +289,8 @@ fn why_ended(status: ExitStatus, output: &str) -> Stopped {
         return Stopped::ForGood(format!("the game did not start: {last}"));
     }
     // The game says what is wrong before it gives up, for example that it cannot reach Steam.
-    if let Some((_, reason)) = output.split_once("FATAL ERROR: ") {
-        return Stopped::Unexpectedly(format!(
-            "the game gave up: {}",
-            reason.lines().next().unwrap_or_default().trim()
-        ));
+    if let Some(reason) = game::fatal_error(output) {
+        return Stopped::Unexpectedly(format!("the game gave up: {reason}"));
     }
     let how = status.code().map_or_else(|| status.to_string(), |code| format!("exit code {code}"));
     Stopped::Unexpectedly(format!("the game ended unexpectedly ({how})"))
@@ -281,7 +301,7 @@ fn parse_status(lines: &str, clips: &[&Clip], outcomes: &mut Outcomes, on_event:
     for line in lines.lines() {
         let (kind, rest) = line.split_once(' ').unwrap_or((line, ""));
         let (number, rest) = rest.split_once(' ').unwrap_or((rest, ""));
-        let (outcome, status) = match kind {
+        let outcome = match kind {
             "recording" => {
                 let clip = clips.iter().find(|c| number.parse() == Ok(c.number));
                 if let (Some(clip), Ok(tick)) = (clip, rest.parse::<i64>()) {
@@ -291,18 +311,19 @@ fn parse_status(lines: &str, clips: &[&Clip], outcomes: &mut Outcomes, on_event:
                 continue;
             }
             "finished" => return true,
-            "failed" => (Outcome::Failed(rest.into()), Status::Failed),
+            "failed" => Outcome::Failed(rest.into()),
             "done" => {
                 let numbers: Vec<i64> = rest.split(' ').filter_map(|n| n.parse().ok()).collect();
                 let &[frames, width, height, first, last, other] = &numbers[..] else { continue };
                 let numbers = [frames, width, height, first, last];
-                (Outcome::Done { numbers, other_view: other != 0 }, Status::Finished)
+                Outcome::Done { numbers, other_view: other != 0 }
             }
             _ => continue,
         };
         let Ok(number) = number.parse() else { continue };
+        let error = if let Outcome::Failed(error) = &outcome { Some(error.as_str()) } else { None };
+        on_event(Event::Clip { number, error });
         outcomes.insert(number, outcome);
-        on_event(Event::Clip { number, status });
     }
     false
 }

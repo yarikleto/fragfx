@@ -276,6 +276,8 @@ void OnExit() {
     State s = g_state.exchange(State::Finishing);
     if (s == State::Idle || s == State::Arming || s == State::Ready) return;
     std::lock_guard<std::mutex> lock(g_mutex);
+    // Half a clip of a job is of no use, and its file would be in the way when the job runs again.
+    if (g_hold && g_error.empty()) g_error = "the game was closed";
     Finish();
 }
 

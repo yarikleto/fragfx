@@ -34,8 +34,8 @@ fragfx render job.json
 | Option | Meaning |
 | --- | --- |
 | `--check` | Only check the job file. The game does not start. |
-| `--result FILE` | Where to write the result. Default: `<job>.result.json`. |
-| `--timeout SECONDS` | How long to wait without progress before giving up. Default: 120. |
+| `--result FILE` | Where to write the result. Default: `<job>.result.json`. Its folder must exist. |
+| `--timeout SECONDS` | How long to wait without progress before giving up, at least 1. Default: 120. Saving a finished clip may take up to 30 minutes. |
 
 ### Result
 
@@ -44,8 +44,10 @@ The result file has a `status` for the job and for every clip, with the number o
 | Exit code | Meaning |
 | --- | --- |
 | 0 | All clips are finished |
-| 1 | At least one clip failed |
-| 2 | The job is invalid; the game was not started |
+| 1 | At least one clip failed, or rendering could not start because ffmpeg is missing or CS:GO is already running |
+| 2 | The job or an option is invalid; the game was not started |
+
+If ffmpeg is missing or CS:GO is already running, no result file is written, and one from before stays as it is.
 
 If the game crashes or makes no progress, the unfinished clips are tried once more. The game's output is then kept in `<job>.game.log`.
 
@@ -62,5 +64,5 @@ Set these before you start `fragfx`, for example `GAME_DIR="/path/to/csgo legacy
 | Variable | Meaning | Default |
 | --- | --- | --- |
 | `GAME_DIR` | The game's folder, if it is in another Steam library | The folder chosen in [the desktop app](/desktop/guide#start-cs-go), or `~/Library/Application Support/Steam/steamapps/common/csgo legacy` |
-| `AFX_OUTPUT_DIR` | Where relative file names of `afx_record` and `afx_path` are saved | `~/Movies` |
+| `AFX_OUTPUT_DIR` | Where relative file names of `afx_record` and `afx_path` are saved. A relative folder starts where you run `fragfx` | `~/Movies` |
 | `AFX_FFMPEG` | Path to the ffmpeg program | Found in `PATH`, `/opt/homebrew/bin`, `/usr/local/bin` or `/usr/bin` |

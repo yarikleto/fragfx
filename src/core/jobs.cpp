@@ -237,6 +237,7 @@ void OnTick() {
         return;
 
     case Step::LastFrame:
+        Report("saving " + std::to_string(Current().number)); // the game does nothing else until the video is there
         recorder::Stop();
         return Enter(Step::Finishing);
 
