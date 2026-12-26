@@ -15,6 +15,11 @@ pub fn default_game_dir() -> PathBuf {
     home.join("Library/Application Support/Steam/steamapps/common/csgo legacy")
 }
 
+/// Has a folder for each Steam account that has signed in on this computer.
+pub fn steam_accounts() -> PathBuf {
+    env::home_dir().unwrap_or_default().join("Library/Application Support/Steam/userdata")
+}
+
 /// Where programs keep their settings.
 pub fn settings_dir() -> PathBuf {
     env::home_dir().unwrap_or_default().join("Library/Application Support/FragFX")

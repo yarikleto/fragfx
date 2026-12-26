@@ -1,4 +1,4 @@
-VERSION  := 0.8.1
+VERSION  := 0.9.0
 GAME_DIR ?= $(HOME)/Library/Application Support/Steam/steamapps/common/csgo legacy
 # CS:GO for macOS is x86_64 only, so everything loaded into it must be too.
 CXXFLAGS := -arch x86_64 -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden \

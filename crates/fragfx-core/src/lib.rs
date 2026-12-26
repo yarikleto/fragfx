@@ -12,6 +12,7 @@ pub mod render;
 pub mod settings;
 pub mod setup;
 pub mod studio;
+mod video_settings;
 
 pub use platform::{can_write, interruption};
 

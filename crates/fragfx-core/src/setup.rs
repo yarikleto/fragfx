@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const STEAM_APP: &str = "4465480";
+pub(crate) const STEAM_APP: &str = "4465480";
 /// Where the game listens for commands (src/core/control.cpp).
 pub(crate) const CONTROL: &str = "AFX_CONTROL";
 

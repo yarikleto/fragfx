@@ -1,21 +1,26 @@
 //! Makes room for the window of the game when the display is too small for the size of the video.
 use crate::platform::{self, DisplayMode};
+use crate::video_settings;
 
 /// The menu bar and the title bar of the window need 81 points in 1920 x 1080.
 const BARS: i64 = 100;
 
 /// The display has another mode. It gets the old one back when this is dropped, or when the process ends in any way.
+/// The video settings of the game go back only when this is dropped, so the game must have ended by then.
 pub struct Changed {
     pub width: i64,
     pub height: i64,
     _mode: platform::ChangedDisplay,
+    _settings: video_settings::Kept,
 }
 
 /// Changes the display if a window with this content does not fit now, but does in another mode.
 pub fn fit(width: i64, height: i64) -> Option<Changed> {
     let (now, modes) = platform::display_modes()?;
     let mode = &modes[choose(&now, &modes, width, height)?];
-    Some(Changed { width: mode.width, height: mode.height, _mode: platform::change_display(mode)? })
+    let settings = video_settings::keep(&platform::steam_accounts());
+    let changed = platform::change_display(mode)?;
+    Some(Changed { width: mode.width, height: mode.height, _mode: changed, _settings: settings })
 }
 
 pub fn would_change(width: i64, height: i64) -> bool {

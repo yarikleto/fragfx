@@ -117,6 +117,8 @@ The window of the game must fit on your display, or the video becomes smaller th
 
 FragFX therefore changes the resolution of the main display while it records, if it has a mode that is large enough. Everything on it looks smaller for this time. When the job is done, stopped or has crashed, the display changes back by itself.
 
+CS:GO notices the other resolution and saves it as your own. FragFX puts your video settings back after the game has closed, so the game starts next time as you left it.
+
 If you do not want that, switch off **Fit the display to large videos** in the app, or use [`--keep-display`](/cli/reference#fragfx-render) in the CLI. The video then has the size that fits, and the result says so. The same happens if no mode is large enough, for example for 3840 x 2160 on most MacBooks.
 
 ## Camera path files
