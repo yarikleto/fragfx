@@ -2,9 +2,9 @@
 class Fragfx < Formula
   desc "Make movies from CS:GO demos"
   homepage "https://yarikleto.github.io/fragfx/"
-  url "https://github.com/yarikleto/fragfx/releases/download/v0.7.0/fragfx-cli-0.7.0-macos.tar.gz"
-  version "0.7.0"
-  sha256 "2ab5ce02790e273980ce9f11a93134b174e2c73757a720c2e60c71c29bbd2a81"
+  url "https://github.com/yarikleto/fragfx/releases/download/v0.8.0/fragfx-cli-0.8.0-macos.tar.gz"
+  version "0.8.0"
+  sha256 "325d60b350d7646df287c765e9b354a1a8a213e7a69149d5561f66dab96ce74e"
   license "MIT"
 
   depends_on "ffmpeg"
