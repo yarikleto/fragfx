@@ -105,6 +105,11 @@ static std::string Say(int fd, const std::string &text, int milliseconds = 60) {
     return all;
 }
 static bool Has(const std::string &text, const char *part) { return text.find(part) != std::string::npos; }
+static int Count(const std::string &text, const std::string &part) {
+    int count = 0;
+    for (size_t at = 0; (at = text.find(part, at)) != std::string::npos; at += part.size()) count++;
+    return count;
+}
 static bool Closed(int fd) {
     char data[65536];
     ssize_t n;
@@ -142,7 +147,7 @@ int main(int argc, char **argv) {
     std::string first = Say(a, ""), second = Say(b, "");
     Expect("says its version first", !first.compare(0, 9, "{\"hello\":") && Has(second, "hello"));
     Expect("tells the state", Has(first, "\"tick\":77,\"total\":1000") && Has(first, "\"watched\":\"76561198000000001\""));
-    Expect("does not repeat a state that did not change", !Has(Say(a, "", 200), "state"));
+    Expect("does not repeat a state that did not change", Count(Say(a, "", 200), "{\"state\"") <= 1); // one a second shows that it is alive
     Expect("shows that it is alive", Has(Say(a, "", 1100), "state"));
 
     Expect("keeps the game running behind other windows", g_done == "keep;");
