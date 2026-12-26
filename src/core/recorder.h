@@ -16,8 +16,9 @@ struct Result {
 void Command(const sdk::CCommand &args); // afx_record
 void OnTick();                           // every main-loop pass
 
-// Prepares a recording. With hold, it waits in the Ready state for Trigger(); otherwise it starts by itself.
-bool Begin(const std::string &file, int fps, const std::string &preset, bool hold, std::string &error);
+// Prepares a recording. The video has this fps and is so many times slower than the match.
+// With hold, it waits in the Ready state for Trigger(); otherwise it starts by itself.
+bool Begin(const std::string &file, int fps, int slow, const std::string &preset, bool hold, std::string &error);
 bool Ready();
 void Trigger();       // the first frame follows within kTriggerFrames frames
 void Stop();          // completes the file; IsIdle() turns true when it is done

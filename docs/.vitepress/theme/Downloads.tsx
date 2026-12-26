@@ -8,7 +8,7 @@ export const Downloads = () => (
   <div className="downloads">
     <GlassCard className="p-7">
       <h3>Desktop App</h3>
-      <p>For video editors. Start CS:GO, render your clips and drag them into your editing program.</p>
+      <p>For video editors. Drop in a demo, choose the kills, and drag the finished clips into your editing program.</p>
       <p className="unverified">
         <strong>Unverified build.</strong> Apple has not signed or checked this app, so macOS blocks it until you allow it.{' '}
         <a href={withBase('/guides/installation#why-does-macos-warn-me')}>Why, and what else you can do</a>

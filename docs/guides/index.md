@@ -9,8 +9,9 @@ FragFX turns CS:GO demos into smooth video clips with sound, ready for your vide
 ## Three steps
 
 1. **[Install the app](/desktop/).** Download it and allow it once. The page shows every click.
-2. **[Record your first clip](/guides/first-recording).** Open a demo, find the moment and record it.
-3. **[Render many clips](/guides/render-jobs).** Make a list of moments, press one button and take a break. FragFX records them all.
+2. **[Choose your kills](/desktop/guide#choose-kills).** Drop a demo into the app, click the kills you like and take a break. FragFX records them all.
+3. **[Record by hand](/guides/first-recording).** Start the game, fly the camera and record what you want.
+4. **[Write a list of clips](/guides/render-jobs).** For camera flights and for your own programs.
 
 ## What you need
 

@@ -27,6 +27,8 @@ def rust(targets):
         if package["source"] and (package["name"], "v" + package["version"]) in names:
             yield package["name"], package["version"], package["license"], package["repository"] or "", \
                 os.path.dirname(package["manifest_path"])
+    yield "counter-strike-demo-parser", "0.5.0", "MIT", "https://github.com/yarikleto/counter-strike-demo-parser", \
+        os.path.join(ROOT, "crates/fragfx-core/src")  # demo.rs has parts of it
 
 
 def web():

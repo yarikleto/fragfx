@@ -35,7 +35,7 @@ const features = [
   ['Smooth camera paths', 'Store views along the demo and let the camera glide exactly through them. Save a path and play it again later.', '/commands/afx_path'],
   ['Free camera', 'Fly through a demo with keyboard and mouse, while it plays or while it is paused.', '/commands/afx_cam'],
   ['Clean picture', 'Show the full HUD, only the kill feed, or nothing at all.', '/commands/afx_hud'],
-  ['Clips without typing', 'Describe your clips in a job file. The app or one command starts the game and records them all.', '/guides/render-jobs'],
+  ['From kills to clips', 'Drop a demo into the app and click the kills you like. FragFX starts the game and records them all.', '/desktop/guide#choose-kills'],
   ['Your game stays as it is', 'No game files are changed. The game always starts with -insecure, for demos and movies only.', '/faq/#is-it-safe-for-my-account'],
 ]
 

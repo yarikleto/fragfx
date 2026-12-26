@@ -1,8 +1,8 @@
 import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
 import { useRef, useState } from 'react'
-import { backend, useVideo, type Clip, type Job, type State } from './backend'
-import { Icon, SwapButton } from './parts'
+import { backend, useVideo, type Clip, type ClipSettings, type Job, type State } from './backend'
+import { Choice, Icon, PathField, PictureSize, SwapButton } from './parts'
 
 const huds = { full: 'full HUD', killfeed: 'kill feed only', none: 'no HUD' }
 const formats = { h264: 'H.264', prores: 'ProRes 422 HQ' }
@@ -11,8 +11,19 @@ const count = (n: number) => (n === 1 ? '1 clip' : `${n} clips`)
 /** The game lists the players of a demo in one line: name (SteamID64), name (SteamID64). */
 const lines = (note: string) => note.replace(/Players: (?=.*\(7656\d{13}\))/, 'Players:\n').replace(/(\(7656\d{13}\)), /g, '$1\n')
 
-export function Export({ state, filesOver, inert }: { state: State; filesOver: boolean; inert: boolean }) {
+export function Export({ state, filesOver, inert, onMatch }: { state: State; filesOver: boolean; inert: boolean; onMatch: () => void }) {
   const [playing, setPlaying] = useState<string>()
+  if (!state.jobs.length) {
+    return (
+      <main className="welcome" inert={inert}>
+        <div className={`drop ${filesOver ? 'over' : ''}`}>
+          <h1>No clips yet</h1>
+          <p>Choose kills in Match, or drop a job file here.</p>
+          <GlassButton size="lg" material="tinted" className="main-action" onClick={onMatch}>Choose kills</GlassButton>
+        </div>
+      </main>
+    )
+  }
   const clips = state.jobs.flatMap((j) => j.clips)
   const ready = clips.filter((c) => c.state === 'ready').length
   const failed = clips.filter((c) => c.state === 'failed').length
@@ -41,23 +52,44 @@ export function Export({ state, filesOver, inert }: { state: State; filesOver: b
           ))}
         </div>
       </section>
-      <GlassCard className="summary rounded-[22px] p-5">
-        <h2>{count(clips.length)}, {seconds.toFixed(0)} s of video</h2>
-        {state.rendering ? (
-          <SwapButton key="stop" className="wide" disabled={state.stopping} onClick={backend.stop}>{state.stopping ? 'Stopping' : 'Stop'}</SwapButton>
-        ) : left > 0 && (
-          <SwapButton key="render" material="tinted" className="wide main-action" onClick={backend.render}>
-            {failed === left && failed ? 'Try again' : `Render ${count(left)}`}
-          </SwapButton>
-        )}
-        <GlassButton size="lg" className="wide" onClick={backend.openJobs}>Add job files</GlassButton>
-        <p className="note">
-          {state.rendering
-            ? 'Leave the game window alone while it records. Finished clips stay if you stop.'
-            : left ? 'The game opens by itself and closes when it is done.' : 'Play the clips here, or drag them into your editor.'}
-        </p>
+      <GlassCard className="panel rounded-[22px]">
+        <div className="scroll">
+          <h2>{count(clips.length)}, {seconds.toFixed(0)} s of video</h2>
+          {(state.demo || state.jobs.some((j) => j.made)) && <Settings state={state} />}
+          {state.rendering ? (
+            <SwapButton key="stop" className="wide" disabled={state.stopping} onClick={backend.stop}>{state.stopping ? 'Stopping' : 'Stop'}</SwapButton>
+          ) : left > 0 && (
+            <SwapButton key="render" material="tinted" className="wide main-action" onClick={backend.render}>
+              {failed === left && failed ? 'Try again' : `Render ${count(left)}`}
+            </SwapButton>
+          )}
+          <GlassButton size="lg" className="wide" onClick={backend.openJobs}>Add job files</GlassButton>
+          <p className="note">
+            {state.rendering
+              ? 'Leave the game window alone while it records. You can add more clips. Finished clips stay if you stop.'
+              : left ? 'The game opens by itself and closes when it is done.' : 'Play the clips here, or drag them into your editor.'}
+          </p>
+        </div>
       </GlassCard>
     </main>
+  )
+}
+
+/** For clips made from a demo. Job files from elsewhere have their own. */
+function Settings({ state }: { state: State }) {
+  const { clips } = state.settings
+  const change = (part: Partial<ClipSettings>) => backend.changeSettings({ clips: part })
+  return (
+    <fieldset className="settings" disabled={state.rendering}>
+      <legend>{state.jobs.some((j) => !j.made) ? 'For clips from Match. Job files keep their own settings.' : 'For all clips that are not recorded yet'}</legend>
+      <Choice label="Made for" value={clips.preset} onChange={(preset) => change({ preset })} options={[['prores', 'Editing'], ['h264', 'Sharing']]} />
+      <p>{clips.preset === 'prores' ? 'ProRes 422 HQ, .mov. Large files that cut smoothly in every editor.' : 'H.264, .mp4. Small files for sending and uploading.'}</p>
+      <Choice label="Your timeline" value={clips.fps} onChange={(fps) => change({ fps })} options={[[24, '24 fps'], [30, '30 fps'], [60, '60 fps']]} />
+      <PictureSize width={clips.width} height={clips.height} onChange={change} />
+      <PathField label="Save in" path={state.clipFolder} onChoose={backend.chooseClipFolder}>
+        {clips.folder && <button type="button" className="link" onClick={() => change({ folder: null })}>Use the usual folder</button>}
+      </PathField>
+    </fieldset>
   )
 }
 
@@ -83,7 +115,7 @@ function Row({ job, clip, rendering, playing, onPlay }: { job: Job; clip: Clip; 
       </div>
       <div className="what">
         <strong title={clip.output}>{clip.name}</strong>
-        <span>{clip.camera ? 'Camera path' : 'Player’s view'}, {huds[clip.hud]}</span>
+        <span>{clip.camera ? 'Camera path' : 'Player’s view'}, {huds[clip.hud]}{clip.slow > 1 && `, ${clip.slow}x slower`}</span>
         {state === 'now' && <div className="progress" role="progressbar" aria-label={`Recording ${clip.name}`} aria-valuenow={Math.round(clip.share * 100)}><i style={{ width: `${clip.share * 100}%` }} /></div>}
       </div>
       <span className="number">{clip.seconds.toFixed(1)} s</span>

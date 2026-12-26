@@ -27,8 +27,8 @@ private:
     std::string log_;
 };
 
-// Adds the WAV to the video without re-encoding the picture.
+// Adds the WAV to the video without re-encoding the picture. The sound is made `slow` times longer.
 bool Mux(const std::string &ffmpeg, const std::string &video, const std::string &wav, const std::string &out,
-         const std::string &logPath, double seconds, Preset preset, std::string &error);
+         const std::string &logPath, double seconds, int slow, Preset preset, std::string &error);
 
 } // namespace encoder

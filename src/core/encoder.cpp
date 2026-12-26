@@ -1,4 +1,5 @@
 #include "encoder.h"
+#include "soundtrack.h"
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -151,9 +152,13 @@ bool VideoPipe::Close(std::string &error) {
 }
 
 bool Mux(const std::string &ffmpeg, const std::string &video, const std::string &wav, const std::string &out,
-         const std::string &logPath, double seconds, Preset preset, std::string &error) {
+         const std::string &logPath, double seconds, int slow, Preset preset, std::string &error) {
     std::vector<std::string> args = {ffmpeg, "-hide_banner", "-loglevel", "error", "-nostats", "-n", "-i", video};
     if (!wav.empty()) args.insert(args.end(), {"-f", "wav", "-i", wav, "-map", "0:v", "-map", "1:a"});
+    if (!wav.empty() && slow > 1) { // like a tape that runs slower
+        const std::string rate = std::to_string(soundtrack::kSampleRate);
+        args.insert(args.end(), {"-af", "asetrate=" + rate + "/" + std::to_string(slow) + ",aresample=" + rate});
+    }
     args.insert(args.end(), {"-c:v", "copy", "-t", std::to_string(seconds)});
     if (preset == Preset::H264) args.insert(args.end(), {"-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart", "-f", "mp4"});
     else args.insert(args.end(), {"-c:a", "pcm_s16le", "-f", "mov"});

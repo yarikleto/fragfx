@@ -1,8 +1,11 @@
 //! What the app knows. The page gets a copy of it after each change and only draws it.
+use fragfx_core::clips::{self, Made, Planned};
+use fragfx_core::demo::Demo;
 use fragfx_core::game::{self, Game};
 use fragfx_core::job::{Clip, Job, View};
+use fragfx_core::matches::Match;
 use fragfx_core::render::{self, Event, Options};
-use fragfx_core::settings::{self, Settings};
+use fragfx_core::settings::{ClipSettings, RecentDemo, Settings};
 use fragfx_core::setup::{self, Setup};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -26,6 +29,11 @@ pub struct Shown {
     rendering: bool,
     stopping: bool,
     jobs: Vec<ShownJob>,
+    demo: Option<ShownDemo>,
+    /// The name of the demo that is being read.
+    reading: Option<String>,
+    /// The folder that is really used for clips, also when none was chosen.
+    clip_folder: PathBuf,
     /// The last problem, until the user closes it or does something else.
     problem: Option<String>,
 }
@@ -48,10 +56,19 @@ enum GameState {
     Other,
 }
 
+/// The page asks for the match itself only once, because it is large and never changes.
+#[derive(Serialize, Clone)]
+struct ShownDemo {
+    id: usize,
+    name: String,
+}
+
 #[derive(Serialize, Clone)]
 struct ShownJob {
     id: usize,
     file: PathBuf,
+    /// The app has made this list, so it may change the file.
+    made: bool,
     name: String,
     map: String,
     preset: &'static str,
@@ -68,6 +85,7 @@ struct ShownClip {
     name: String,
     camera: bool,
     hud: &'static str,
+    slow: i64,
     seconds: f64,
     state: ClipState,
     /// How much is recorded, from 0 to 1.
@@ -90,23 +108,36 @@ struct Inner {
     shown: Shown,
     /// The checked jobs, in the same order as in `shown`.
     jobs: Vec<Job>,
+    demo: Option<(Demo, Arc<Match>)>,
     game: Option<Game>,
+    /// The lists from last time are here. Before that, the settings must not forget them.
+    reopened: bool,
     next_id: usize,
     renderer: Option<JoinHandle<()>>,
 }
 
 pub struct App {
+    /// For the settings and the log of the game.
+    folder: PathBuf,
     inner: Mutex<Inner>,
     cancelled: AtomicBool,
     on_change: Box<dyn Fn(&Shown) + Send + Sync>,
 }
 
 impl App {
-    pub fn new(on_change: impl Fn(&Shown) + Send + Sync + 'static) -> Arc<App> {
-        let settings = Settings::load();
+    pub fn new(folder: PathBuf, on_change: impl Fn(&Shown) + Send + Sync + 'static) -> Arc<App> {
+        let settings = Settings::read(&folder);
         let shown = Shown { version: fragfx_core::VERSION, settings, ..Shown::default() };
         let inner = Mutex::new(Inner { shown, ..Inner::default() });
-        Arc::new(App { inner, cancelled: AtomicBool::new(false), on_change: Box::new(on_change) })
+        Arc::new(App { folder, inner, cancelled: AtomicBool::new(false), on_change: Box::new(on_change) })
+    }
+
+    /// Adds the lists that were not finished when the app was closed. macOS may ask the user whether FragFX may read
+    /// their demos, and that waits for the answer, so there must be a window already.
+    pub fn reopen(&self) {
+        let unfinished = self.lock().shown.settings.unfinished.clone();
+        self.add_files(&unfinished, true);
+        self.change(|a| a.reopened = true);
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -117,8 +148,21 @@ impl App {
     fn change<T>(&self, change: impl FnOnce(&mut Inner) -> T) -> T {
         let mut inner = self.lock();
         let result = change(&mut inner);
+        inner.shown.clip_folder = inner.shown.settings.clips.folder();
+        let waits = |j: &&ShownJob| j.made && j.clips.iter().any(|c| c.state != ClipState::Ready);
+        let unfinished: Vec<_> = inner.shown.jobs.iter().filter(waits).map(|j| j.file.clone()).collect();
+        if inner.reopened && inner.shown.settings.unfinished != unfinished {
+            inner.shown.settings.unfinished = unfinished;
+            self.save(&mut inner);
+        }
         (self.on_change)(&inner.shown);
         result
+    }
+
+    fn save(&self, inner: &mut Inner) {
+        if let Err(e) = inner.shown.settings.write(&self.folder) {
+            inner.shown.problem = Some(format!("cannot save the settings: {e}"));
+        }
     }
 
     pub fn shown(&self) -> Shown {
@@ -160,14 +204,31 @@ impl App {
     }
 
     pub fn change_settings(&self, changes: Map<String, Value>) {
+        let only_clips = changes.keys().all(|k| k == "clips");
         self.change(|a| {
+            a.shown.problem = None;
             let changed = a.shown.settings.with(changes).and_then(|settings| {
+                regroup(a, &settings.clips)?;
                 a.shown.settings = settings;
-                a.shown.settings.save()
+                Ok(())
             });
-            a.shown.problem = changed.err();
+            match changed {
+                Ok(()) => self.save(a),
+                Err(problem) => a.shown.problem = Some(problem),
+            }
         });
-        self.check();
+        if !only_clips {
+            self.check();
+        }
+    }
+
+    pub fn choose_clip_folder(&self, folder: &Path) {
+        if !fragfx_core::can_write(folder) {
+            return self.show_problem(Some(format!("FragFX cannot save files in {}.", folder.display())));
+        }
+        let clips = ClipSettings { folder: Some(folder.into()), ..self.lock().shown.settings.clips.clone() };
+        let clips = serde_json::to_value(clips).expect("settings are always valid JSON");
+        self.change_settings(Map::from_iter([("clips".into(), clips)]));
     }
 
     pub fn choose_game_folder(&self, folder: &Path) {
@@ -185,8 +246,8 @@ impl App {
         if self.lock().shown.rendering {
             return Err("Clips are being rendered. Wait for them or stop first.".into());
         }
-        let folder = settings::folder();
-        fs::create_dir_all(&folder).map_err(|e| format!("cannot write to {}: {e}", folder.display()))?;
+        let folder = &self.folder;
+        fs::create_dir_all(folder).map_err(|e| format!("cannot write to {}: {e}", folder.display()))?;
         let (setup, settings) = (self.setup(), self.lock().shown.settings.clone());
         let log = folder.join("game.log");
         let game = Game::start(&setup, &settings, &log)?;
@@ -231,19 +292,108 @@ impl App {
         }
     }
 
-    /// Checks these job files and adds the good ones. The first mistake is shown.
+    /// Files that were dropped: job files are added, and a demo is opened.
+    pub fn open(&self, files: &[PathBuf]) {
+        let is_demo = |f: &&PathBuf| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("dem"));
+        let (demos, others): (Vec<_>, Vec<_>) = files.iter().partition(is_demo);
+        self.add_files(&others.into_iter().cloned().collect::<Vec<_>>(), false);
+        if let Some(demo) = demos.first() {
+            let problem = self.lock().shown.problem.clone();
+            self.open_demo(demo);
+            let more = (demos.len() > 1).then(|| "Only one demo can be open, so the first one was opened.".into());
+            if let Some(problem) = problem.or(more) {
+                self.change(|a| a.shown.problem = a.shown.problem.take().or(Some(problem)));
+            }
+        }
+    }
+
+    pub fn open_demo(&self, file: &Path) {
+        let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        self.change(|a| (a.shown.reading, a.shown.problem) = (Some(name.clone()), None));
+        let read = Demo::read(file.into()).and_then(|demo| Match::read(&demo).map(|m| (demo, m)));
+        self.change(|a| {
+            // Another demo may have been opened while this one was read.
+            if a.shown.reading.as_ref() != Some(&name) {
+                return;
+            }
+            a.shown.reading = None;
+            match read {
+                Ok((demo, m)) => {
+                    let score = m.rounds.last().map_or([0, 0], |r| r.score);
+                    a.shown.settings.opened(RecentDemo { file: file.into(), map: m.map.clone(), score });
+                    a.next_id += 1;
+                    a.shown.demo = Some(ShownDemo { id: a.next_id, name });
+                    a.demo = Some((demo, Arc::new(m)));
+                }
+                Err(mistake) => {
+                    if !file.exists() {
+                        a.shown.settings.recent_demos.retain(|d| d.file != file);
+                    }
+                    a.shown.problem = Some(format!("{name}: {}", mistake.trim_start_matches("demo: ")));
+                }
+            }
+            self.save(a);
+        });
+    }
+
+    pub fn open_recent(&self, position: usize) {
+        let file = self.lock().shown.settings.recent_demos.get(position).map(|d| d.file.clone());
+        if let Some(file) = file {
+            self.open_demo(&file);
+        }
+    }
+
+    pub fn close_demo(&self) {
+        self.change(|a| (a.demo, a.shown.demo) = (None, None));
+    }
+
+    pub fn match_data(&self) -> Option<Arc<Match>> {
+        self.lock().demo.as_ref().map(|d| d.1.clone())
+    }
+
+    /// The clips that `make_clips` would make now.
+    pub fn plan_clips(&self, kills: &[usize]) -> Vec<Planned> {
+        let inner = self.lock();
+        inner.demo.as_ref().map_or(Vec::new(), |(_, m)| clips::plan(m, kills, &inner.shown.settings.clips))
+    }
+
+    /// Adds clips of these kills to Export. Returns how many.
+    pub fn make_clips(&self, kills: &[usize]) -> Result<usize, String> {
+        self.change(|a| {
+            a.shown.problem = None;
+            let (demo, m) = a.demo.clone().ok_or("no demo is open")?;
+            let settings = a.shown.settings.clips.clone();
+            let planned = clips::plan(&m, kills, &settings);
+            if planned.is_empty() {
+                return Err("There is nothing to record for these kills.".to_string());
+            }
+            let old = (0..a.jobs.len()).find(|at| made(a, *at).is_some_and(|m| m.fits(&demo, &settings)));
+            let mut list = match old {
+                Some(at) => made(a, at).expect("just found"),
+                None => Made::new(&demo, &settings)?,
+            };
+            list.add(&planned, &settings)?;
+            list.job.save(&list.file)?;
+            show_made(a, old, list);
+            Ok(planned.len())
+        })
+    }
+
     pub fn add_jobs(&self, files: &[PathBuf]) {
+        self.add_files(files, false);
+    }
+
+    /// Checks these job files and adds the good ones. The first mistake is shown.
+    fn add_files(&self, files: &[PathBuf], made: bool) {
         let mut problem = None;
         for file in files {
             if self.lock().jobs.iter().flat_map(|j| &j.clips).any(|c| c.output == *file) {
                 continue; // a clip that was dragged out and dropped here again
             }
             let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let kind = file.extension().unwrap_or_default().to_ascii_lowercase();
-            let added = match kind.to_str() {
-                Some("json") => Job::load(file).and_then(|job| self.add_job(file, &name, job)),
-                Some("dem") => Err("this version opens job files; opening demos comes later".to_string()),
-                _ => Err("this is not a job file; its name must end in .json".to_string()),
+            let added = match file.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+                true => Job::load(file).and_then(|job| self.add_job(file, &name, job, made)),
+                false => Err("this is neither a demo (.dem) nor a job file (.json)".to_string()),
             };
             if let Err(mistake) = added {
                 problem.get_or_insert(format!("{name}: {mistake}"));
@@ -253,7 +403,7 @@ impl App {
     }
 
     /// A file that is in the list already takes the place of its older content.
-    fn add_job(&self, file: &Path, name: &str, job: Job) -> Result<(), String> {
+    fn add_job(&self, file: &Path, name: &str, job: Job, made: bool) -> Result<(), String> {
         self.change(|a| {
             let old = a.shown.jobs.iter().position(|j| j.file == file);
             let old_clips = old.map_or(&[][..], |at| &a.shown.jobs[at].clips);
@@ -280,17 +430,12 @@ impl App {
                 }
                 shown
             });
-            let shown = ShownJob {
-                id: a.next_id + 1,
-                file: file.into(),
-                name: name.into(),
-                map: job.demo.map.clone(),
-                preset: job.preset,
-                width: job.width,
-                height: job.height,
-                fps: job.fps,
-                clips: clips.collect(),
-            };
+            let made = made || old.is_some_and(|at| a.shown.jobs[at].made);
+            let clips = clips.collect();
+            let mut shown = show_job(a.next_id + 1, file, made, &job, clips);
+            if !made {
+                shown.name = name.into();
+            }
             a.next_id += 1;
             match old {
                 Some(at) => (a.shown.jobs[at], a.jobs[at]) = (shown, job),
@@ -315,6 +460,9 @@ impl App {
             }
             a.shown.jobs[at].clips.retain(|c| c.number != number);
             a.jobs[at].clips.retain(|c| c.number != number);
+            if a.shown.jobs[at].made {
+                a.shown.problem = write_made(a, at).err();
+            }
             if a.jobs[at].clips.is_empty() {
                 a.shown.jobs.remove(at);
                 a.jobs.remove(at);
@@ -385,8 +533,8 @@ impl App {
     }
 
     fn render_job(&self, setup: &Setup, id: usize, job: &Job) {
-        let log = settings::folder().join("game.log");
-        let _ = fs::create_dir_all(settings::folder());
+        let log = self.folder.join("game.log");
+        let _ = fs::create_dir_all(&self.folder);
         let options = Options { timeout: Duration::from_secs(120), game_log: &log, cancelled: &self.cancelled };
         let report = render::render(setup, job, &options, &mut |event| {
             self.change(|a| match event {
@@ -439,11 +587,122 @@ fn show_clip(clip: &Clip, tickrate: f64) -> ShownClip {
         output: clip.output.clone(),
         camera: matches!(clip.view, View::Path(_)),
         hud: clip.hud,
-        seconds: (clip.end - clip.start) as f64 / tickrate,
+        slow: clip.slow,
+        seconds: (clip.end - clip.start) as f64 / tickrate * clip.slow as f64,
         state: ClipState::Waiting,
         share: 0.0,
         note: None,
     }
+}
+
+fn show_job(id: usize, file: &Path, made: bool, job: &Job, clips: Vec<ShownClip>) -> ShownJob {
+    ShownJob {
+        id,
+        file: file.into(),
+        made,
+        name: job.demo.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        map: job.demo.map.clone(),
+        preset: job.preset,
+        width: job.width,
+        height: job.height,
+        fps: job.fps,
+        clips,
+    }
+}
+
+/// This list, if the app has made it.
+fn made(a: &Inner, at: usize) -> Option<Made> {
+    let shown = &a.shown.jobs[at];
+    shown.made.then(|| Made { job: a.jobs[at].clone(), file: shown.file.clone() })
+}
+
+/// Writes the file of a list that the app has made. An empty list has no file.
+fn write_made(a: &Inner, at: usize) -> Result<(), String> {
+    let (job, file) = (&a.jobs[at], &a.shown.jobs[at].file);
+    if job.clips.is_empty() {
+        return fs::remove_file(file).map_err(|e| format!("cannot remove {}: {e}", file.display()));
+    }
+    job.save(file)
+}
+
+/// Shows this list, which was at this place or is new. The clips that are shown already stay as they are.
+fn show_made(a: &mut Inner, at: Option<usize>, list: Made) {
+    let mut shown = at.map_or(Vec::new(), |at| a.shown.jobs[at].clips.clone());
+    let tickrate = list.job.demo.tickrate;
+    let new = list.job.clips.iter().filter(|c| !shown.iter().any(|s| s.number == c.number));
+    let new: Vec<_> = new.map(|c| show_clip(c, tickrate)).collect();
+    shown.extend(new);
+    match at {
+        Some(at) => (a.jobs[at], a.shown.jobs[at].clips) = (list.job, shown),
+        None => {
+            a.next_id += 1;
+            a.shown.jobs.push(show_job(a.next_id, &list.file, true, &list.job, shown));
+            a.jobs.push(list.job);
+        }
+    }
+}
+
+/// Gives the clips that are not recorded yet these settings. They leave lists with recorded clips, because a list has
+/// the same settings for all its clips. If something fails, nothing has changed.
+fn regroup(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
+    let recorded = |a: &Inner, at: usize, number| {
+        a.shown.jobs[at].clips.iter().any(|c| c.number == number && c.state == ClipState::Ready)
+    };
+    let mut lists: Vec<_> = (0..a.jobs.len()).map(|at| made(a, at)).collect();
+    let mut new: Vec<Made> = Vec::new();
+    let mut left = Vec::new();
+    for at in 0..lists.len() {
+        let Some(list) = lists[at].clone().filter(|l| !l.fits(&l.job.demo, settings)) else { continue };
+        let (stay, go): (Vec<_>, Vec<_>) = list.job.clips.iter().cloned().partition(|c| recorded(a, at, c.number));
+        if go.is_empty() {
+            continue;
+        }
+        if a.shown.rendering {
+            return Err("These settings can be changed when rendering is done.".into());
+        }
+        let demo = &list.job.demo;
+        let old = (0..lists.len()).find(|i| lists[*i].as_ref().is_some_and(|l| l.fits(demo, settings)));
+        let target = match old {
+            Some(old) => lists[old].as_mut().expect("just found"),
+            None => match new.iter().position(|l| l.fits(demo, settings)) {
+                Some(known) => &mut new[known],
+                None => {
+                    let mut made = Made::new(demo, settings)?;
+                    if stay.is_empty() && made.file.parent() == list.file.parent() {
+                        made.file = list.file.clone(); // it takes the place of the old one
+                    }
+                    new.push(made);
+                    new.last_mut().expect("just added")
+                }
+            },
+        };
+        go.into_iter().for_each(|clip| target.take(clip));
+        left.push((at, stay));
+    }
+
+    let grown = |at: &usize| lists[*at].as_ref().is_some_and(|l| l.job.clips.len() > a.jobs[*at].clips.len());
+    let grown: Vec<_> = (0..lists.len()).filter(grown).collect();
+    for list in grown.iter().filter_map(|at| lists[*at].as_ref()).chain(&new) {
+        list.job.save(&list.file)?;
+    }
+    for at in grown {
+        show_made(a, Some(at), lists[at].take().expect("only lists that were made grow"));
+    }
+    for (at, stay) in left.into_iter().rev() {
+        a.shown.jobs[at].clips.retain(|c| stay.iter().any(|s| s.number == c.number));
+        a.jobs[at].clips = stay;
+        if !new.iter().any(|l| l.file == a.shown.jobs[at].file)
+            && let Err(problem) = write_made(a, at)
+        {
+            a.shown.problem = Some(problem); // the clips have moved already
+        }
+        if a.jobs[at].clips.is_empty() {
+            a.jobs.remove(at);
+            a.shown.jobs.remove(at);
+        }
+    }
+    new.into_iter().for_each(|list| show_made(a, None, list));
+    Ok(())
 }
 
 fn update(a: &mut Inner, id: usize, number: usize, change: impl FnOnce(&mut ShownClip)) {
@@ -474,6 +733,7 @@ fn mark_next(a: &mut Inner, id: usize, job: &Job, done: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fragfx_core::demo::samples::{Sample, Value::*};
 
     fn new() -> (tempfile::TempDir, Arc<App>) {
         let folder = tempfile::tempdir().unwrap();
@@ -482,7 +742,55 @@ mod tests {
         demo[1056..1060].copy_from_slice(&100f32.to_le_bytes());
         demo[1060..1064].copy_from_slice(&12800i32.to_le_bytes());
         fs::write(folder.path().join("ok.dem"), demo).unwrap();
-        (folder, App::new(|_| {}))
+        let app = start(folder.path());
+        (folder, app)
+    }
+
+    fn start(folder: &Path) -> Arc<App> {
+        let app = App::new(folder.join("settings"), |_| {});
+        app.reopen();
+        app
+    }
+
+    /// Two rounds; in the first one, kolt kills twice. Opens the demo.
+    fn with_match() -> (tempfile::TempDir, Arc<App>) {
+        let (folder, app) = new();
+        let mut demo = Sample::new(40000);
+        demo.player(0, 1, "kolt", 76561198000000001);
+        demo.player(0, 2, "brisk", 76561198000000002);
+        demo.event(0, "player_spawn", &[("userid", Number(1)), ("teamnum", Number(2))]);
+        demo.event(0, "player_spawn", &[("userid", Number(2)), ("teamnum", Number(3))]);
+        for (start, killer, kills) in [(1000, 1, 2), (20000, 2, 1)] {
+            demo.event(start, "round_start", &[]);
+            for kill in 0..kills {
+                let values = [("userid", Number(3 - killer)), ("attacker", Number(killer)), ("weapon", Text("awp"))];
+                demo.event(start as i32 + 5000 + kill * 100, "player_death", &values);
+            }
+            demo.event(start + 9000, "round_end", &[("winner", Number(killer + 1)), ("reason", Number(9))]);
+        }
+        fs::write(folder.path().join("match.dem"), demo.file()).unwrap();
+        change_clips(&app, |c| c.folder = Some(folder.path().join("videos")));
+        app.open(&[folder.path().join("match.dem")]);
+        assert_eq!(problem(&app), "");
+        (folder, app)
+    }
+
+    fn change_clips(app: &App, change: impl FnOnce(&mut ClipSettings)) {
+        let mut clips = app.shown().settings.clips;
+        change(&mut clips);
+        app.change_settings(Map::from_iter([("clips".into(), serde_json::to_value(clips).unwrap())]));
+    }
+
+    /// The names of the clips in this file.
+    fn saved(file: &Path) -> Vec<String> {
+        let name = |c: &Clip| c.output.file_name().unwrap().to_string_lossy().into_owned();
+        Job::load(file).unwrap().clips.iter().map(name).collect()
+    }
+
+    fn finish(app: &App, job: usize, clip: usize) {
+        let output = app.lock().shown.jobs[job].clips[clip].output.clone();
+        fs::write(output, "video").unwrap();
+        app.change(|a| a.shown.jobs[job].clips[clip].state = ClipState::Ready);
     }
 
     fn write_job(folder: &Path, name: &str, outputs: &[&str]) -> PathBuf {
@@ -550,12 +858,114 @@ mod tests {
     fn wrong_files_are_refused() {
         let (folder, app) = new();
         let folder = folder.path();
-        app.add_jobs(&[folder.join("ok.dem")]);
-        assert!(problem(&app).contains("opening demos comes later"));
         app.add_jobs(&[folder.join("movie.mov")]);
-        assert!(problem(&app).contains("must end in .json"));
+        assert!(problem(&app).contains("neither a demo"));
         app.add_jobs(&[write_job(folder, "a.json", &["1.mp4"]), write_job(folder, "b.json", &["1.mp4"])]);
         assert!(problem(&app).contains("already in the list"));
         assert_eq!(states(&app).len(), 1);
+    }
+
+    #[test]
+    fn demos_are_opened_and_remembered() {
+        let (folder, app) = with_match();
+        let m = app.match_data().unwrap();
+        assert_eq!((m.kills.len(), m.rounds.last().unwrap().score), (3, [1, 1]));
+        let recent = |app: &App| app.shown().settings.recent_demos.iter().map(|d| d.score).collect::<Vec<_>>();
+        assert_eq!(recent(&start(folder.path())), [[1, 1]]);
+
+        let id = app.shown().demo.unwrap().id;
+        fs::write(folder.path().join("cs2.dem"), "PBDEMS2").unwrap();
+        let job = write_job(folder.path(), "a.json", &["1.mp4"]);
+        app.open(&[folder.path().join("cs2.dem"), job]);
+        assert!(problem(&app).starts_with("cs2.dem: ") && problem(&app).contains("CS2"), "{}", problem(&app));
+        assert_eq!((app.shown().demo.unwrap().id, app.shown().jobs.len(), app.shown().reading), (id, 1, None));
+
+        fs::remove_file(folder.path().join("match.dem")).unwrap();
+        app.open_recent(0);
+        assert!(problem(&app).contains("no such file"), "{}", problem(&app));
+        assert_eq!(recent(&app), [] as [[u32; 2]; 0]);
+    }
+
+    #[test]
+    fn made_clips_are_saved_until_they_are_recorded() {
+        let (folder, app) = with_match();
+        let file = folder.path().join("videos/match/match.json");
+        assert_eq!(app.make_clips(&[0, 1]), Ok(1));
+        assert_eq!(app.make_clips(&[2]), Ok(1));
+        assert_eq!(saved(&file), ["r01_kolt_2k.mov", "r02_brisk_1k.mov"]);
+        assert_eq!(states(&app).len(), 1);
+
+        let closed_early = App::new(folder.path().join("settings"), |_| {});
+        change_clips(&closed_early, |c| c.slow = 2);
+        let later = start(folder.path());
+        assert_eq!(states(&later), states(&app));
+        assert_eq!(later.shown().jobs[0].name, "match.dem");
+        later.remove_clip(1, 1);
+        assert_eq!(saved(&file), ["r02_brisk_1k.mov"]);
+        later.remove_clip(1, 2);
+        assert!(!file.exists());
+        assert_eq!(start(folder.path()).shown().jobs.len(), 0);
+    }
+
+    #[test]
+    fn settings_change_only_clips_that_wait() {
+        let (folder, app) = with_match();
+        let videos = folder.path().join("videos/match");
+        let own = write_job(folder.path(), "own.json", &["own.mp4"]);
+        app.add_jobs(std::slice::from_ref(&own));
+        let written = fs::read(&own).unwrap();
+        app.make_clips(&[0, 2]).unwrap();
+        change_clips(&app, |c| c.preset = "h264".into());
+        assert_eq!(saved(&videos.join("match.json")), ["r01_kolt_1k.mp4", "r02_brisk_1k.mp4"]);
+
+        finish(&app, 1, 0);
+        change_clips(&app, |c| c.fps = 30);
+        assert_eq!(problem(&app), "");
+        assert_eq!(saved(&videos.join("match.json")), ["r01_kolt_1k.mp4"]);
+        assert_eq!(saved(&videos.join("match 2.json")), ["r02_brisk_1k.mp4"]);
+        let shown = app.shown();
+        assert_eq!(
+            shown.jobs.iter().map(|j| (j.made, j.fps)).collect::<Vec<_>>(),
+            [(false, 60), (true, 60), (true, 30)]
+        );
+        assert_eq!(shown.settings.unfinished, [videos.join("match 2.json")]);
+        assert_eq!(fs::read(&own).unwrap(), written);
+
+        // Back to the settings of the first list: the clip returns to it.
+        change_clips(&app, |c| c.fps = 60);
+        assert_eq!(saved(&videos.join("match.json")), ["r01_kolt_1k.mp4", "r02_brisk_1k.mp4"]);
+        assert!(!videos.join("match 2.json").exists());
+        let state = |name: &str, state| (name.to_string(), state);
+        let made = [state("r01_kolt_1k.mp4", ClipState::Ready), state("r02_brisk_1k.mp4", ClipState::Waiting)];
+        assert_eq!(states(&app)[1], made);
+    }
+
+    #[test]
+    fn while_rendering_clips_are_added_but_not_changed() {
+        let (_folder, app) = with_match();
+        app.make_clips(&[0]).unwrap();
+        app.change(|a| a.shown.rendering = true);
+        let (id, _) = app.change(next_job).unwrap();
+        change_clips(&app, |c| c.fps = 30);
+        assert!(problem(&app).contains("when rendering is done"));
+        assert_eq!(app.shown().settings.clips.fps, 60);
+        change_clips(&app, |c| c.after = 1.0);
+        assert_eq!(app.make_clips(&[2]), Ok(1));
+        app.change(|a| update(a, id, 1, |c| c.state = ClipState::Ready));
+        let (again, job) = app.change(next_job).unwrap();
+        assert_eq!((again, job.clips.iter().map(|c| c.number).collect::<Vec<_>>()), (id, vec![2]));
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_used_changes_nothing() {
+        let (folder, app) = with_match();
+        app.make_clips(&[0]).unwrap();
+        let before = states(&app);
+        fs::write(folder.path().join("file"), "").unwrap();
+        change_clips(&app, |c| c.folder = Some(folder.path().join("file")));
+        assert!(problem(&app).contains("cannot use the folder"), "{}", problem(&app));
+        assert_eq!((states(&app), app.shown().settings.clips.folder), (before, Some(folder.path().join("videos"))));
+        app.choose_clip_folder(Path::new("/"));
+        assert!(problem(&app).contains("cannot save files in /"));
     }
 }

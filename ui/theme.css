@@ -56,3 +56,12 @@
 .backdrop i:nth-child(3) { --glow: var(--glow-3); top: 5vmax; left: -55vmax; }
 
 .fx { color: var(--brand-1); }
+
+/* The glass animates new labels from an invisible state and leaves out the end. WebKit then keeps them invisible. */
+@keyframes letter-in { from { opacity: 0; filter: blur(10px) brightness(0); } to { opacity: 1; filter: none; } }
+@keyframes label-in { from { opacity: 0; filter: blur(3px); transform: translateY(4px); } to { opacity: 1; filter: none; transform: none; } }
+:root [data-glass-letter] { animation-name: letter-in; }
+:root [data-glass-in] { animation-name: label-in; }
+@media (prefers-reduced-motion: reduce) {
+  :root [data-glass-letter], :root [data-glass-in] { animation: none; }
+}

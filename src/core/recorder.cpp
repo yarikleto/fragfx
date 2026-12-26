@@ -30,7 +30,8 @@ std::atomic<State> g_state{State::Idle};
 std::mutex g_mutex; // guards everything below while the frame hook may run
 encoder::VideoPipe g_pipe;
 std::vector<char> g_pixels;
-int g_width = 0, g_height = 0, g_fps = 60;
+int g_width = 0, g_height = 0;
+int g_fps = 60, g_gameFps = 60; // frames for each second of the video, and of the match
 unsigned long long g_frames = 0;
 int g_armingTicks = 0;
 bool g_hold = false;
@@ -91,8 +92,9 @@ void Finish() {
     if (ok && !g_frames) ok = false, error = "no frames were rendered";
     double seconds = double(g_frames) / g_fps;
     bool sound = ok && soundtrack::SampleCount(g_wav) > 0;
-    if (sound) ok = soundtrack::Align(g_wav, g_soundAtFrame, g_fps, g_sound, error);
-    if (ok) ok = encoder::Mux(g_ffmpeg, g_part, sound ? g_sound : "", g_muxed, g_log, seconds, g_preset, error);
+    if (sound) ok = soundtrack::Align(g_wav, g_soundAtFrame, g_gameFps, g_sound, error);
+    if (ok) ok = encoder::Mux(g_ffmpeg, g_part, sound ? g_sound : "", g_muxed, g_log, seconds, g_gameFps / g_fps, g_preset,
+                              error);
     if (ok && Exists(g_out)) ok = false, error = g_out + " was created by something else meanwhile";
     if (ok && rename(g_muxed.c_str(), g_out.c_str())) ok = false, error = strerror(errno);
     if (ok) console::Print("afx_record: saved %s (%llu frames, %.3f s, %dx%d, %d fps%s)\n", g_out.c_str(), g_frames, seconds,
@@ -124,7 +126,7 @@ void EndEngineRecording() {
 void Start(const sdk::CCommand &args) {
     if (args.argc < 3) return console::Print("Usage: afx_record start <file> [fps] [h264|prores]\n");
     std::string error;
-    if (!recorder::Begin(recorder::ResolvePath(args.Arg(2)), args.argc > 3 ? atoi(args.Arg(3)) : 60,
+    if (!recorder::Begin(recorder::ResolvePath(args.Arg(2)), args.argc > 3 ? atoi(args.Arg(3)) : 60, 1,
                          args.argc > 4 ? args.Arg(4) : "h264", false, error))
         console::Print("afx_record: %s\n", error.c_str());
 }
@@ -142,10 +144,10 @@ std::string ResolvePath(std::string p) {
     return (dir ? std::string(dir) : std::string(home ? home : "") + "/Movies") + "/" + p;
 }
 
-bool Begin(const std::string &file, int fps, const std::string &preset, bool hold, std::string &error) {
+bool Begin(const std::string &file, int fps, int slow, const std::string &preset, bool hold, std::string &error) {
     auto fail = [&](const std::string &why) { return error = why, false; };
     if (g_state != State::Idle) return fail("already recording.");
-    if (fps < 1 || fps > 2000) return fail("fps must be between 1 and 2000.");
+    if (fps < 1 || slow < 1 || fps * slow > 2000) return fail("fps must be between 1 and 2000.");
     bool prores = preset == "prores";
     if (!prores && preset != "h264") return fail("unknown preset '" + preset + "'.");
     std::string out = file, ext = prores ? ".mov" : ".mp4";
@@ -173,6 +175,7 @@ bool Begin(const std::string &file, int fps, const std::string &preset, bool hol
         // The engine chooses the folder and the upper-case extension.
         g_wav = std::string(cwd) + "/csgo/afx_rec_" + std::to_string(getpid()) + ".WAV";
         g_fps = fps;
+        g_gameFps = fps * slow;
         g_preset = prores ? encoder::Preset::ProRes : encoder::Preset::H264;
         g_frames = 0;
         g_soundAtFrame.clear();
@@ -182,7 +185,7 @@ bool Begin(const std::string &file, int fps, const std::string &preset, bool hol
         g_error.clear();
         RemoveTemporaryFiles();
     }
-    engine::Exec("host_framerate " + std::to_string(fps));
+    engine::Exec("host_framerate " + std::to_string(fps * slow));
     KeepSoundInBackground(true);
     g_state = State::Arming;
     console::Print("afx_record: recording to %s\n", out.c_str());
@@ -193,7 +196,7 @@ bool Ready() { return g_state == State::Ready; }
 bool IsIdle() { return g_state == State::Idle; }
 const Result &Last() { return g_last; }
 void SetDemoTick(int tick) { g_demoTick = tick; }
-double FrameSeconds() { return g_state == State::Idle ? 0 : 1.0 / g_fps; }
+double FrameSeconds() { return g_state == State::Idle ? 0 : 1.0 / g_gameFps; }
 
 void Trigger() {
     if (g_state != State::Ready) return;

@@ -1,6 +1,6 @@
 // Small controls that several places use.
 import { GlassButton } from '@ui/liquid-glass/glass-button'
-import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
 
 /** A button that takes the place of its opposite, such as Stop after Render. The second half of a double click does nothing. */
 export function SwapButton({ onClick, ...props }: Omit<ComponentProps<typeof GlassButton>, 'onClick'> & { onClick: () => void }) {
@@ -9,7 +9,7 @@ export function SwapButton({ onClick, ...props }: Omit<ComponentProps<typeof Gla
   return <GlassButton size="lg" {...props} onClick={() => { if (performance.now() - shown.current > 500) onClick() }} />
 }
 
-export function Choice<T extends string>({ label, value, options, onChange }: {
+export function Choice<T extends string | number>({ label, value, options, onChange }: {
   label: string
   value: T
   options: [T, string][]
@@ -30,11 +30,75 @@ export function Choice<T extends string>({ label, value, options, onChange }: {
   )
 }
 
+/** Follows the mouse at once, but tells the value only when it rests, because each change is saved. */
+export function Slider({ label, value, min, max, step, unit, onChange }: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step: number
+  unit: string
+  onChange: (value: number) => void
+}) {
+  const [at, setAt] = useState(value)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => setAt(value), [value])
+  const tell = (now: number) => {
+    clearTimeout(timer.current)
+    if (now !== value) onChange(now)
+  }
+  return (
+    <label className="slider">
+      <span>{label}</span>
+      <output>{at.toFixed(1)} {unit}</output>
+      <input
+        type="range" min={min} max={max} step={step} value={at}
+        style={{ '--at': `${((at - min) / (max - min)) * 100}%` } as CSSProperties}
+        onChange={(e) => {
+          const now = +e.target.value
+          setAt(now)
+          clearTimeout(timer.current)
+          timer.current = setTimeout(() => tell(now), 150)
+        }}
+        onPointerUp={(e) => tell(+e.currentTarget.value)}
+        onBlur={(e) => tell(+e.currentTarget.value)}
+      />
+    </label>
+  )
+}
+
+const sizes = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]]
+
+export function PictureSize({ width, height, onChange }: { width: number; height: number; onChange: (size: { width: number; height: number }) => void }) {
+  const size = `${width} x ${height}`
+  const known = sizes.map(([w, h]) => `${w} x ${h}`)
+  return (
+    <label className="field">
+      <span>Picture size</span>
+      <select value={size} onChange={(e) => { const [width, height] = e.target.value.split(' x ').map(Number); onChange({ width, height }) }}>
+        {(known.includes(size) ? known : [size, ...known]).map((s) => <option key={s}>{s}</option>)}
+      </select>
+    </label>
+  )
+}
+
+/** A file path. Its button chooses another one. */
+export function PathField({ label, path, onChoose, children }: { label: string; path: string; onChoose: () => void; children?: ReactNode }) {
+  return (
+    <div className="field">
+      <span>{label}</span>
+      <button type="button" className="path" title={path} onClick={onChoose}><bdi>{path}</bdi></button>
+      {children}
+    </div>
+  )
+}
+
 const icons = {
   play: <path d="M5 3.2v9.6l8-4.8z" fill="currentColor" stroke="none" />,
   close: <path d="M4 4l8 8M12 4l-8 8" />,
   folder: <path d="M1.8 12.5v-9h4l1.5 1.8h6.9v7.2z" />,
   grip: <path d="M6 3.5v.01M10 3.5v.01M6 8v.01M10 8v.01M6 12.5v.01M10 12.5v.01" strokeWidth="2" />,
+  headshot: <><circle cx="8" cy="8" r="4.2" /><path d="M8 1v4M8 11v4M1 8h4M11 8h4" /></>,
 } satisfies Record<string, ReactNode>
 
 export const Icon = ({ name }: { name: keyof typeof icons }) => (

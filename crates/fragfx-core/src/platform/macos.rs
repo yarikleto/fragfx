@@ -19,6 +19,11 @@ pub fn settings_dir() -> PathBuf {
     env::home_dir().unwrap_or_default().join("Library/Application Support/FragFX")
 }
 
+/// Where people look for their videos.
+pub fn videos_dir() -> PathBuf {
+    env::home_dir().unwrap_or_default().join("Movies")
+}
+
 pub fn steam_is_running() -> bool {
     super::unix::is_running("steam_osx")
 }

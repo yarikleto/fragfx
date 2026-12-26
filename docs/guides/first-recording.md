@@ -4,6 +4,8 @@ description: "Record your first CS:GO clip on a Mac, step by step: open a demo, 
 
 # Your First Recording
 
+This page is about recording by hand, with your own camera. For the view of a player who gets a kill, it is easier to [choose kills in the app](/desktop/guide#choose-kills).
+
 You need [the app](/desktop/) and a CS:GO demo, a file that ends with `.dem`.
 
 ## 1. Put the demo where the game finds it

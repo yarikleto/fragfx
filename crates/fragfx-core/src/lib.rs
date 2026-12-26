@@ -1,7 +1,10 @@
 //! Everything FragFX does outside the game. The command and the desktop app only show it.
 mod campath;
+pub mod clips;
+pub mod demo;
 pub mod game;
 pub mod job;
+pub mod matches;
 mod platform;
 pub mod render;
 pub mod settings;
@@ -31,6 +34,14 @@ fn full_path(path: &Path, folder: &Path) -> PathBuf {
         }
     }
     result
+}
+
+/// Writes a whole file, so that a crash cannot leave half of it.
+fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut new = path.as_os_str().to_owned();
+    new.push(".new");
+    std::fs::write(&new, text)?;
+    std::fs::rename(new, path)
 }
 
 fn cannot_read(path: &Path, error: &std::io::Error) -> String {

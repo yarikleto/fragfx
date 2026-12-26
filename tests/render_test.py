@@ -127,6 +127,8 @@ class RenderTest(unittest.TestCase):
             "must end in .mov": {"demo": "ok.dem", "preset": "prores", "clips": [self.clip()]},
             "cannot write to folder": {"demo": "ok.dem", "clips": [self.clip(output="no/clip.mp4")]},
             "clip 1: hud must be one of": {"demo": "ok.dem", "clips": [self.clip(hud="some")]},
+            "clip 1: slow must be a whole number from 1 to 10": {"demo": "ok.dem", "clips": [self.clip(slow=0.5)]},
+            "clip 2: slow is too much for 300 fps": {"demo": "ok.dem", "fps": 300, "clips": [self.clip(slow=6), self.clip(2, slow=7)]},
             "clip 1: needs either player or camera": {"demo": "ok.dem", "clips": [self.clip(player=None)]},
             "clip 2: needs either player or camera": {"demo": "ok.dem", "clips": [self.clip(), self.clip(2, camera=GOOD_PATH)]},
             "clip 1: camera: cannot read": {"demo": "ok.dem", "clips": [self.clip(player=None, camera="none.json")]},
@@ -147,7 +149,7 @@ class RenderTest(unittest.TestCase):
         self.assertEqual((r.returncode, self.starts()), (0, 1), r.stdout + r.stderr)
         self.assertEqual([c["duration"] for c in self.result()["clips"]], [10.0, 10.0])
         plan = self.read("plan1")
-        self.assertIn(f"clip 2 400 2280 39734272 full {self.path('clip2.mp4')}\n", plan)
+        self.assertIn(f"clip 2 400 2280 39734272 full 1 {self.path('clip2.mp4')}\n", plan)
 
     def test_camera_and_hud(self):
         with open(GOOD_PATH, "rb") as f:
@@ -155,10 +157,17 @@ class RenderTest(unittest.TestCase):
         clips = [self.clip(1, player=None, camera="my path.json", hud="none"), self.clip(2, hud="killfeed")]
         r = self.render({"demo": "ok.dem", "clips": clips})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn(f"clip 1 1000 2280 0 none {self.path('clip1.mp4')}\n"
+        self.assertIn(f"clip 1 1000 2280 0 none 1 {self.path('clip1.mp4')}\n"
                       "point 59000 -1553.5 2324.6 61.4 9.5 -14.5 0.0 90.0\n"
                       "point 59640 -1000.0 2300.0 100.123456789012 0.0 350.0 -12.25 45.0\n"
-                      f"clip 2 1000 2280 39734272 killfeed {self.path('clip2.mp4')}\n", self.read("plan1"))
+                      f"clip 2 1000 2280 39734272 killfeed 1 {self.path('clip2.mp4')}\n", self.read("plan1"))
+
+    def test_slow_motion(self):
+        r = self.render({"demo": "ok.dem", "clips": [self.clip(1, slow=5), self.clip(2)]})
+        self.assertEqual((r.returncode, self.starts()), (0, 1), r.stdout + r.stderr)
+        plan = self.read("plan1")
+        self.assertIn(f"clip 1 1000 2280 39734272 full 5 {self.path('clip1.mp4')}\n", plan)
+        self.assertIn(f"clip 2 1000 2280 39734272 full 1 {self.path('clip2.mp4')}\n", plan)
 
     def test_path_files(self):
         problems = {

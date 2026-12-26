@@ -1,9 +1,19 @@
-// Encodes generated frames without the game. Usage: encoder_test <output.mov> [frames]
+// Encodes without the game.
+// Usage: encoder_test <output.mov> [frames]
+//        encoder_test mux <video> <wav> <output.mov> <seconds> <slow>
 #include "../src/core/encoder.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 int main(int argc, char **argv) {
+    if (argc == 7 && !strcmp(argv[1], "mux")) {
+        std::string error, out = argv[4];
+        bool ok = encoder::Mux(encoder::Ffmpeg(), argv[2], argv[3], out, out + ".log", atof(argv[5]), atoi(argv[6]),
+                               encoder::Preset::ProRes, error);
+        if (!ok) printf("error: %s\n", error.c_str());
+        return ok ? 0 : 1;
+    }
     const int w = 320, h = 180, frames = argc > 2 ? atoi(argv[2]) : 120;
     std::string error, out = argv[1], ffmpeg = encoder::Ffmpeg();
     encoder::VideoPipe pipe;

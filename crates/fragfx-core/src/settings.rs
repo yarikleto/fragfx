@@ -1,6 +1,7 @@
 //! What the app remembers. The command uses the game folder from here too.
 use crate::platform;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,51 @@ pub struct Settings {
     /// More options for the game, as they would be typed.
     pub game_options: String,
     pub look_for_updates: bool,
+    pub clips: ClipSettings,
+    /// The newest first.
+    pub recent_demos: Vec<RecentDemo>,
+    /// Lists that the app has made and that still have clips to render.
+    pub unfinished: Vec<PathBuf>,
+}
+
+/// For clips that are made from a demo.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct ClipSettings {
+    /// Seconds before the first kill and after the last one.
+    pub before: f64,
+    pub after: f64,
+    pub hud: String,
+    pub slow: i64,
+    pub preset: String,
+    pub fps: i64,
+    pub width: i64,
+    pub height: i64,
+    /// None: a folder in the user's folder for videos.
+    pub folder: Option<PathBuf>,
+}
+
+impl Default for ClipSettings {
+    fn default() -> ClipSettings {
+        ClipSettings {
+            before: 3.0,
+            after: 2.0,
+            hud: "killfeed".into(),
+            slow: 1,
+            preset: "prores".into(),
+            fps: 60,
+            width: 1920,
+            height: 1080,
+            folder: None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct RecentDemo {
+    pub file: PathBuf,
+    pub map: String,
+    pub score: [u32; 2],
 }
 
 impl Default for Settings {
@@ -26,6 +72,9 @@ impl Default for Settings {
             full_screen: false,
             game_options: String::new(),
             look_for_updates: true,
+            clips: ClipSettings::default(),
+            recent_demos: Vec::new(),
+            unfinished: Vec::new(),
         }
     }
 }
@@ -41,25 +90,30 @@ impl Settings {
         Settings::read(&folder())
     }
 
-    pub fn with(&self, changes: serde_json::Map<String, serde_json::Value>) -> Result<Settings, String> {
+    pub fn with(&self, changes: Map<String, Value>) -> Result<Settings, String> {
         let mut all = serde_json::to_value(self).map_err(|e| e.to_string())?;
-        all.as_object_mut().expect("settings are an object").extend(changes);
+        for (name, change) in changes {
+            match (&mut all[&name], change) {
+                (Value::Object(old), Value::Object(new)) => old.extend(new),
+                (old, new) => *old = new,
+            }
+        }
         serde_json::from_value(all).map_err(|e| e.to_string())
     }
 
-    pub fn save(&self) -> Result<(), String> {
-        self.write(&folder()).map_err(|e| format!("cannot save the settings: {e}"))
+    pub fn opened(&mut self, demo: RecentDemo) {
+        self.recent_demos.retain(|d| d.file != demo.file);
+        self.recent_demos.insert(0, demo);
+        self.recent_demos.truncate(5);
     }
 
-    fn read(folder: &Path) -> Settings {
+    pub fn read(folder: &Path) -> Settings {
         fs::read(folder.join("settings.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default()
     }
 
-    fn write(&self, folder: &Path) -> std::io::Result<()> {
+    pub fn write(&self, folder: &Path) -> std::io::Result<()> {
         fs::create_dir_all(folder)?;
-        let new = folder.join("settings.json.new"); // so that a crash cannot leave half a file
-        fs::write(&new, serde_json::to_string_pretty(self)? + "\n")?;
-        fs::rename(new, folder.join("settings.json"))
+        crate::replace_file(&folder.join("settings.json"), &(serde_json::to_string_pretty(self)? + "\n"))
     }
 }
 
@@ -82,6 +136,19 @@ mod tests {
         let changed = settings.with(changes(r#"{"width": 1280, "game_dir": null}"#)).unwrap();
         assert_eq!(changed, Settings { width: 1280, ..Settings::default() });
         assert!(settings.with(changes(r#"{"width": "wide"}"#)).is_err());
+        let changed = settings.with(changes(r#"{"clips": {"fps": 30}}"#)).unwrap();
+        let changed = changed.with(changes(r#"{"clips": {"slow": 5}}"#)).unwrap();
+        assert_eq!(changed.clips, ClipSettings { fps: 30, slow: 5, ..ClipSettings::default() });
+        assert_eq!(changed.width, 2560);
+    }
+
+    #[test]
+    fn the_newest_demos_are_remembered_once() {
+        let mut settings = Settings::default();
+        for name in ["1", "2", "3", "4", "5", "6", "3"] {
+            settings.opened(RecentDemo { file: name.into(), map: "de_nuke".into(), score: [16, 3] });
+        }
+        assert_eq!(settings.recent_demos.iter().map(|d| d.file.to_str().unwrap()).collect::<String>(), "36542");
     }
 
     #[test]
@@ -92,5 +159,7 @@ mod tests {
         assert_eq!(Settings::read(folder.path()), Settings::default());
         fs::write(folder.path().join("settings.json"), "{\"height\": 720, \"from the future\": 1}").unwrap();
         assert_eq!(Settings::read(folder.path()), Settings { height: 720, ..Settings::default() });
+        fs::write(folder.path().join("settings.json"), "{\"clips\": {\"fps\": 30}}").unwrap();
+        assert_eq!(Settings::read(folder.path()).clips, ClipSettings { fps: 30, ..ClipSettings::default() });
     }
 }

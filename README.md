@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <a href="https://yarikleto.github.io/fragfx/desktop/guide"><img src="docs/public/app.webp" width="820" alt="The FragFX app renders five clips from two lists"></a>
+  <a href="https://yarikleto.github.io/fragfx/desktop/guide"><img src="docs/public/app.webp" width="820" alt="The FragFX app shows the kills of a match and makes clips from them"></a>
 </p>
 
 ## Quick start
@@ -36,7 +36,7 @@ You need a Mac (Apple Silicon with Rosetta, or Intel) and Steam with CS:GO (app 
 1. Download **[FragFX-0.6.1-macos.dmg](https://github.com/yarikleto/fragfx/releases/download/v0.6.1/FragFX-0.6.1-macos.dmg)** and drag FragFX to Applications.
 2. Open FragFX. macOS stops it. Click **Done**, then go to **System Settings**, **Privacy & Security**, scroll to the bottom and click **Open Anyway**.
 3. Install ffmpeg, which saves the video. [This page shows every click](https://yarikleto.github.io/fragfx/desktop/).
-4. Click **Start CS:GO** and [record your first clip](https://yarikleto.github.io/fragfx/guides/first-recording), or drop in a list of moments and [render them all](https://yarikleto.github.io/fragfx/guides/render-jobs).
+4. Drop in a demo, [choose your kills](https://yarikleto.github.io/fragfx/desktop/guide) and click **Render**. Or [record by hand](https://yarikleto.github.io/fragfx/guides/first-recording) with your own camera.
 
 The app is new and still experimental. No game files are changed.
 

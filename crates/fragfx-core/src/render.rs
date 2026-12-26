@@ -213,8 +213,16 @@ impl Run<'_> {
                 View::Player(account) => (*account, &[][..]),
                 View::Path(points) => (0, &points[..]),
             };
-            let _ =
-                writeln!(plan, "clip {} {} {} {account} {} {}", c.number, c.start, c.end, c.hud, c.output.display());
+            let _ = writeln!(
+                plan,
+                "clip {} {} {} {account} {} {} {}",
+                c.number,
+                c.start,
+                c.end,
+                c.hud,
+                c.slow,
+                c.output.display()
+            );
             for p in points {
                 // {:?} writes numbers so that reading them gives exactly the same values.
                 let view = p.view.map(|v| format!("{v:?}")).join(" ");
@@ -333,7 +341,8 @@ mod tests {
 
     #[test]
     fn progress_is_a_share_of_the_clip() {
-        let clip = Clip { number: 3, start: 1000, end: 1400, view: View::Player(1), hud: "full", output: "a".into() };
+        let clip =
+            Clip { number: 3, start: 1000, end: 1400, view: View::Player(1), hud: "full", slow: 1, output: "a".into() };
         let mut seen = Vec::new();
         let lines =
             "progress 4 1 90\nrecording 3 990\nrecording 3 1100\nrecording 3 1500\nrecording 9 1100\nrecording 3\n";

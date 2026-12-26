@@ -19,4 +19,5 @@ tauri-plugin-opener = "2"
 tauri-build = { version = "2", features = [] }
 
 [dev-dependencies]
+fragfx-core = { path = "../fragfx-core", features = ["samples"] }
 tempfile = "3"

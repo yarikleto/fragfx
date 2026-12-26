@@ -1,0 +1,309 @@
+//! Turns chosen kills into the clips of a job.
+use crate::demo::Demo;
+use crate::job::{self, Clip, Job, View};
+use crate::matches::{Kill, Match};
+use crate::platform;
+use crate::settings::ClipSettings;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+/// Clips of one player with less than this between them become one.
+const SHORTEST_GAP: f64 = 4.0; // seconds
+
+#[derive(Serialize, Clone, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Planned {
+    /// Without folder and ending.
+    pub name: String,
+    pub start: i64,
+    pub end: i64,
+    pub kills: usize,
+    /// Length of the video in seconds.
+    pub seconds: f64,
+    /// For how many of these seconds the player is dead, so that the game shows somebody else.
+    pub dead: Option<f64>,
+    #[serde(skip)]
+    account: u32,
+}
+
+/// The clips for these kills, given by their positions in the match.
+pub fn plan(m: &Match, kills: &[usize], settings: &ClipSettings) -> Vec<Planned> {
+    let ticks = |seconds: f64| (seconds * m.tickrate).round() as i64;
+    let (before, after) = (ticks(settings.before.clamp(0.0, 60.0)), ticks(settings.after.clamp(0.0, 60.0)));
+    let mut kills: Vec<_> = kills.iter().filter_map(|k| m.kills.get(*k)).collect();
+    kills.sort_by_key(|k| (k.killer, k.tick));
+    kills.dedup_by_key(|k| (k.killer, k.victim, k.tick));
+
+    // (its last kill, start, end, number of kills)
+    let mut parts: Vec<(&Kill, i64, i64, usize)> = Vec::new();
+    for kill in kills {
+        let round = &m.rounds[kill.round];
+        let start = (kill.tick - before).max(round.start).max(job::earliest_start(m.tickrate));
+        let end = (kill.tick + after).min(round.until).min(m.ticks);
+        match parts.last_mut() {
+            Some((last, _, last_end, count))
+                if (last.killer, last.round) == (kill.killer, kill.round)
+                    && start - *last_end < ticks(SHORTEST_GAP) =>
+            {
+                (*last, *last_end, *count) = (kill, end, *count + 1);
+            }
+            _ => parts.push((kill, start, end, 1)),
+        }
+    }
+    parts.sort_by_key(|p| p.1);
+
+    let slow = settings.slow as f64;
+    let clips = parts.into_iter().filter(|p| p.1 < p.2).filter_map(|(kill, start, end, kills)| {
+        let player = &m.players[kill.killer];
+        let steam_id = player.steam_id.as_deref()?; // the game finds a player only by this
+        let death = kill.killer_death.filter(|d| *d < end);
+        Some(Planned {
+            name: format!("r{:02}_{}_{kills}k", m.rounds[kill.round].number, in_file_name(&player.name, steam_id)),
+            start,
+            end,
+            kills,
+            seconds: (end - start) as f64 / m.tickrate * slow,
+            dead: death.map(|d| (end - d.max(start)) as f64 / m.tickrate * slow),
+            account: job::account(steam_id)?,
+        })
+    });
+    clips.collect()
+}
+
+/// Without what file names cannot have on some system, and without the quotes that jobs refuse.
+fn in_file_name(name: &str, otherwise: &str) -> String {
+    let allowed = |c: &char| !c.is_control() && !r#"/\:*?"<>|"#.contains(*c);
+    let name: String = name.chars().filter(allowed).take(40).collect();
+    let name = name.trim_matches([' ', '.']);
+    if name.is_empty() { otherwise.into() } else { name.into() }
+}
+
+/// This path, or with a number if it is taken.
+fn free(folder: &Path, name: &str, ending: &str, taken: impl Fn(&Path) -> bool) -> PathBuf {
+    let names = (1..).map(|n| if n == 1 { format!("{name}{ending}") } else { format!("{name} {n}{ending}") });
+    names.map(|n| folder.join(n)).find(|p| !taken(p)).expect("there is always another number")
+}
+
+/// Where the clips of a demo go.
+fn folder(demo: &Demo, settings: &ClipSettings) -> PathBuf {
+    let name = demo.path.file_stem().unwrap_or_default().to_string_lossy();
+    settings.folder().join(in_file_name(&name, "demo"))
+}
+
+impl ClipSettings {
+    /// The folder that is really used, also when none was chosen.
+    pub fn folder(&self) -> PathBuf {
+        self.folder.clone().unwrap_or_else(|| platform::videos_dir().join("FragFX"))
+    }
+}
+
+/// A list of clips that FragFX has made, and its file.
+#[derive(Clone)]
+pub struct Made {
+    pub job: Job,
+    pub file: PathBuf,
+}
+
+impl Made {
+    /// An empty list with these settings, and a name for its file that is not taken.
+    pub fn new(demo: &Demo, settings: &ClipSettings) -> Result<Made, String> {
+        let folder = folder(demo, settings);
+        std::fs::create_dir_all(&folder).map_err(|e| format!("cannot use the folder {}: {e}", folder.display()))?;
+        let name = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let job = Job {
+            demo: demo.clone(),
+            width: settings.width,
+            height: settings.height,
+            fps: settings.fps,
+            preset: job::preset(&settings.preset)?,
+            clips: Vec::new(),
+        };
+        Ok(Made { job, file: free(&folder, &name, ".json", |p| p.exists()) })
+    }
+
+    /// Whether new clips of this demo with these settings belong into this list.
+    pub fn fits(&self, demo: &Demo, settings: &ClipSettings) -> bool {
+        let job = &self.job;
+        job.demo.path == demo.path
+            && self.file.parent() == Some(&folder(demo, settings))
+            && (job.width, job.height, job.fps) == (settings.width, settings.height, settings.fps)
+            && job.preset == settings.preset
+    }
+
+    pub fn add(&mut self, clips: &[Planned], settings: &ClipSettings) -> Result<(), String> {
+        let hud = job::hud(&settings.hud)?;
+        for c in clips {
+            let clip = Clip {
+                number: 0,
+                start: c.start,
+                end: c.end,
+                view: View::Player(c.account),
+                hud,
+                slow: settings.slow,
+                output: PathBuf::from(&c.name),
+            };
+            self.take(clip);
+        }
+        Ok(())
+    }
+
+    /// Adds a clip that may come from another list. It gets a place in the folder of this one.
+    pub fn take(&mut self, mut clip: Clip) {
+        let folder = self.file.parent().unwrap_or(Path::new("/"));
+        // Not file_stem: a player's name can have a dot in it.
+        let name = clip.output.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = job::without_ending(&name);
+        let taken =
+            |p: &Path| p.exists() || self.job.clips.iter().any(|c| job::same_file(&c.output) == job::same_file(p));
+        clip.output = free(folder, name, job::ending(self.job.preset), taken);
+        clip.number = self.job.clips.iter().map(|c| c.number).max().unwrap_or(0) + 1;
+        self.job.clips.push(clip);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::matches::{Player, Round, Side};
+
+    const RATE: i64 = 128;
+
+    /// Two rounds of 100 seconds, the first one from second 10 on. Kills: (player, second, second of the killer's death).
+    fn sample(kills: &[(usize, i64, Option<i64>)]) -> Match {
+        let player = |name: &str, id: Option<&str>| Player {
+            name: name.into(),
+            steam_id: id.map(Into::into),
+            team: Some(Side::T),
+            kills: 0,
+        };
+        let round = |number, start: i64| Round {
+            number,
+            start: start * RATE,
+            end: (start + 90) * RATE,
+            until: (start + 100) * RATE,
+            winner: None,
+            score: [0, 0],
+        };
+        let kill = |&(killer, second, death): &(usize, i64, Option<i64>)| Kill {
+            round: usize::from(second >= 110),
+            tick: second * RATE,
+            killer,
+            victim: 9,
+            killer_side: None,
+            victim_side: None,
+            weapon: "AWP".into(),
+            headshot: false,
+            killer_death: death.map(|d| d * RATE),
+        };
+        Match {
+            map: "de_dust2".into(),
+            ticks: 205 * RATE,
+            tickrate: RATE as f64,
+            complete: true,
+            players: vec![
+                player("kolt", Some("76561198000000001")),
+                player("w/ \"Том.\" ?", Some("76561198000000002")),
+                player("BOT Kyle", None),
+                player("///", Some("76561198000000003")),
+            ],
+            rounds: vec![round(1, 10), round(2, 110)],
+            kills: kills.iter().map(kill).collect(),
+            moments: Vec::new(),
+        }
+    }
+
+    fn settings(before: f64, after: f64) -> ClipSettings {
+        ClipSettings { before, after, slow: 1, ..ClipSettings::default() }
+    }
+
+    fn times(m: &Match, settings: &ClipSettings) -> Vec<(i64, i64, usize)> {
+        let all: Vec<_> = (0..m.kills.len()).collect();
+        plan(m, &all, settings).iter().map(|c| (c.start / RATE, c.end / RATE, c.kills)).collect()
+    }
+
+    #[test]
+    fn kills_close_together_share_a_clip() {
+        // The first clip would end at 52; the next one would start 3 seconds later, and the last one 4 seconds later.
+        let m = sample(&[(0, 50, None), (0, 58, None), (0, 67, None)]);
+        assert_eq!(times(&m, &settings(3.0, 2.0)), [(47, 60, 2), (64, 69, 1)]);
+    }
+
+    #[test]
+    fn each_player_and_each_round_has_its_own_clips() {
+        let m = sample(&[(0, 108, None), (1, 108, None), (0, 112, None)]);
+        assert_eq!(times(&m, &settings(3.0, 2.0)), [(105, 110, 1), (105, 110, 1), (110, 114, 1)]);
+        assert_eq!(plan(&m, &[2, 2, 77], &settings(3.0, 2.0)).len(), 1);
+    }
+
+    #[test]
+    fn clips_stay_inside_the_demo() {
+        assert_eq!(
+            times(&sample(&[(0, 11, None), (0, 204, None)]), &settings(10.0, 10.0)),
+            [(10, 21, 1), (194, 205, 1)]
+        );
+        let mut m = sample(&[(0, 5, None), (0, 1, None)]);
+        m.rounds[0].start = 0;
+        let clips = plan(&m, &[0], &settings(10.0, 1.0));
+        assert_eq!(clips[0].start, job::earliest_start(128.0));
+        assert_eq!(plan(&m, &[1], &settings(10.0, 1.0)), []); // over before the game can record
+    }
+
+    #[test]
+    fn names_say_what_is_in_the_clip() {
+        let m = sample(&[(0, 50, None), (0, 51, None), (1, 60, None), (2, 70, None), (3, 80, None)]);
+        let clips = plan(&m, &[0, 1, 2, 3, 4], &settings(1.0, 1.0));
+        let names: Vec<_> = clips.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["r01_kolt_2k", "r01_w Том_1k", "r01_76561198000000003_1k"]); // and nothing for the bot
+    }
+
+    #[test]
+    fn it_is_said_when_the_player_dies() {
+        let m = sample(&[(0, 50, Some(51)), (0, 80, Some(90))]);
+        let clips = plan(&m, &[0, 1], &ClipSettings { slow: 5, ..settings(3.0, 2.0) });
+        assert_eq!(clips.iter().map(|c| (c.seconds, c.dead)).collect::<Vec<_>>(), [(25.0, Some(5.0)), (25.0, None)]);
+    }
+
+    #[test]
+    fn made_lists_are_normal_job_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let demo = crate::job::tests::demo(folder.path(), "my demo.dem", 205 * RATE as i32);
+        let m = sample(&[(0, 50, None), (0, 150, None)]);
+        let chosen = ClipSettings { folder: Some(folder.path().join("new/videos")), ..settings(3.0, 2.0) };
+        let mut made = Made::new(&demo, &chosen).unwrap();
+        assert_eq!(made.file, folder.path().join("new/videos/my demo/my demo.json"));
+
+        made.add(&plan(&m, &[0], &chosen), &chosen).unwrap();
+        std::fs::write(made.file.with_file_name("r02_kolt_1k.mov"), "video").unwrap();
+        made.add(&plan(&m, &[0, 1], &chosen), &ClipSettings { slow: 5, hud: "none".into(), ..chosen.clone() }).unwrap();
+        made.job.save(&made.file).unwrap();
+        let job = Job::load(&made.file).unwrap().check_outputs().unwrap();
+        let name = |c: &Clip| c.output.file_name().unwrap().to_string_lossy().into_owned();
+        let clips: Vec<_> =
+            job.clips.iter().map(|c| (c.number, name(c), c.start / RATE, c.end / RATE, c.hud, c.slow)).collect();
+        assert_eq!(
+            clips,
+            [
+                (1, "r01_kolt_1k.mov".into(), 47, 52, "killfeed", 1),
+                (2, "r01_kolt_1k 2.mov".into(), 47, 52, "none", 5),
+                (3, "r02_kolt_1k 2.mov".into(), 147, 152, "none", 5),
+            ]
+        );
+        assert!(matches!(job.clips[0].view, View::Player(39734273)));
+        assert_eq!((job.preset, job.fps, job.width, job.height), ("prores", 60, 1920, 1080));
+        assert_eq!(job.demo.path, demo.path);
+
+        assert!(made.fits(&demo, &chosen));
+        assert!(!made.fits(&demo, &ClipSettings { fps: 30, ..chosen.clone() }));
+        let smaller = ClipSettings { preset: "h264".into(), ..chosen.clone() };
+        let mut other = Made::new(&demo, &smaller).unwrap();
+        assert_eq!(other.file, made.file.with_file_name("my demo 2.json"));
+        job.clips.into_iter().for_each(|c| other.take(c));
+        assert_eq!(name(&other.job.clips[1]), "r01_kolt_1k 2.mp4");
+        other.job.save(&other.file).unwrap();
+
+        other.job.fps = 5;
+        assert!(other.job.save(&other.file).unwrap_err().contains("fps must be"));
+        assert_eq!(Job::load(&other.file).unwrap().fps, 60);
+        assert_eq!(std::fs::read_dir(other.file.parent().unwrap()).unwrap().count(), 3);
+    }
+}

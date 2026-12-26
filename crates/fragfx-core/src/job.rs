@@ -1,16 +1,18 @@
 //! Job files: reading and checking them before the game starts.
 use crate::campath::{self, Point};
+use crate::demo::Demo;
 use crate::platform;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const STEAM_ID_BASE: u64 = 76561197960265728; // SteamID64 of account 0
-const PRESETS: &[(&str, &str)] = &[("h264", ".mp4"), ("prores", ".mov")];
+const PRESETS: [(&str, &str); 2] = [("h264", ".mp4"), ("prores", ".mov")];
 const HUD_CHOICES: &[&str] = &["full", "killfeed", "none"];
 const LARGEST_JOB: u64 = 16 << 20; // bytes; so that a video that was opened by mistake is not read into memory
+const MOST_FPS: i64 = 2000; // that the game renders for each second of the match
 const PREROLL_SECONDS: f64 = 2.0; // the game needs this much of the demo before a clip
 
 #[derive(Clone)]
@@ -24,20 +26,14 @@ pub struct Job {
 }
 
 #[derive(Clone)]
-pub struct Demo {
-    pub path: PathBuf,
-    pub map: String,
-    pub ticks: i64,
-    pub tickrate: f64,
-}
-
-#[derive(Clone)]
 pub struct Clip {
     pub number: usize,
     pub start: i64,
     pub end: i64,
     pub view: View,
     pub hud: &'static str,
+    /// How many times slower than the match the video is.
+    pub slow: i64,
     pub output: PathBuf,
 }
 
@@ -47,32 +43,6 @@ pub enum View {
     /// The player with this account number.
     Player(u32),
     Path(Vec<Point>),
-}
-
-impl Demo {
-    pub fn read(path: PathBuf) -> Result<Demo, String> {
-        let shown = path.display();
-        let mut header = Vec::new();
-        File::open(&path)
-            .and_then(|f| f.take(1072).read_to_end(&mut header))
-            .map_err(|e| format!("demo: {}", crate::cannot_read(&path, &e)))?;
-        if header.starts_with(b"PBDEMS2") {
-            return Err(format!("demo: {shown} is a CS2 demo; only CS:GO demos can be rendered"));
-        }
-        if !header.starts_with(b"HL2DEMO") || header.len() < 1072 {
-            return Err(format!("demo: {shown} is not a CS:GO demo"));
-        }
-        let four = |at: usize| [header[at], header[at + 1], header[at + 2], header[at + 3]];
-        let seconds = f64::from(f32::from_le_bytes(four(1056)));
-        let ticks = i32::from_le_bytes(four(1060));
-        let tickrate = f64::from(ticks) / seconds;
-        if !(seconds > 0.0 && seconds < 1e6 && (1.0..=1000.0).contains(&tickrate)) {
-            return Err(format!("demo: {shown} is damaged or incomplete: its header has no usable length"));
-        }
-        let map = header[536..796].split(|&b| b == 0).next().unwrap_or_default();
-        let map = String::from_utf8_lossy(map).into_owned();
-        Ok(Demo { path, map, ticks: ticks.into(), tickrate })
-    }
 }
 
 /// The settings of a job or a clip, with the place that problems are reported for.
@@ -104,10 +74,9 @@ impl Settings<'_> {
 
     fn choice(&self, key: &str, choices: &[&'static str]) -> Result<&'static str, String> {
         let Some(value) = self.values.get(key) else { return Ok(choices[0]) };
-        choices
-            .iter()
-            .find(|c| Some(**c) == value.as_str())
-            .copied()
+        value
+            .as_str()
+            .and_then(|v| known(v, choices))
             .ok_or_else(|| format!("{}{key} must be one of: {}", self.place, choices.join(", ")))
     }
 
@@ -156,17 +125,20 @@ impl Job {
     /// Reads a job file and checks everything except whether the videos exist; see `check_outputs`.
     pub fn load(file: &Path) -> Result<Job, String> {
         let json = read_json(file)?;
-        let values = json.as_object().ok_or("the job must be a JSON object")?;
         let file = std::path::absolute(file).map_err(|e| crate::cannot_read(file, &e))?;
-        let folder = file.parent().unwrap_or(Path::new("/"));
+        Job::check(&json, file.parent().unwrap_or(Path::new("/")))
+    }
+
+    fn check(json: &Value, folder: &Path) -> Result<Job, String> {
+        let values = json.as_object().ok_or("the job must be a JSON object")?;
         let settings = Settings { values, place: String::new(), folder };
         settings.only(&["demo", "width", "height", "fps", "preset", "clips"])?;
 
         let mut job = Job {
-            preset: settings.choice("preset", &PRESETS.iter().map(|p| p.0).collect::<Vec<_>>())?,
+            preset: settings.choice("preset", &PRESETS.map(|p| p.0))?,
             width: settings.integer("width", 640, 7680, Some(1280))?,
             height: settings.integer("height", 480, 4320, Some(720))?,
-            fps: settings.integer("fps", 24, 2000, Some(60))?,
+            fps: settings.integer("fps", 24, MOST_FPS, Some(60))?,
             demo: Demo::read(settings.path("demo")?)?,
             clips: Vec::new(),
         };
@@ -192,18 +164,47 @@ impl Job {
         }
     }
 
+    /// Writes a job file that gives this job again. A job that would be refused is not written.
+    pub fn save(&self, file: &Path) -> Result<(), String> {
+        let folder = file.parent().unwrap_or(Path::new("/"));
+        let clips = self.clips.iter().map(|c| {
+            let View::Player(account) = c.view else { return Err("camera paths cannot be saved in a job file yet") };
+            let mut clip = json!({
+                "start": c.start,
+                "end": c.end,
+                "player": (STEAM_ID_BASE + u64::from(account)).to_string(),
+                "hud": c.hud,
+                "output": c.output.strip_prefix(folder).unwrap_or(&c.output),
+            });
+            if c.slow != 1 {
+                clip["slow"] = c.slow.into();
+            }
+            Ok(clip)
+        });
+        let job = json!({
+            "demo": self.demo.path,
+            "width": self.width,
+            "height": self.height,
+            "fps": self.fps,
+            "preset": self.preset,
+            "clips": clips.collect::<Result<Vec<_>, _>>()?,
+        });
+        Job::check(&job, folder)?;
+        let text = serde_json::to_string_pretty(&job).map_err(|e| e.to_string())? + "\n";
+        crate::replace_file(file, &text).map_err(|e| format!("cannot write {}: {e}", file.display()))
+    }
+
     fn read_clip(&self, number: usize, settings: &Settings) -> Result<Clip, String> {
         let place = &settings.place;
-        settings.only(&["start", "end", "player", "camera", "hud", "output"])?;
-        let earliest = (PREROLL_SECONDS * self.demo.tickrate) as i64 + 1;
-        let start = settings.integer("start", earliest, self.demo.ticks, None)?;
+        settings.only(&["start", "end", "player", "camera", "hud", "slow", "output"])?;
+        let start = settings.integer("start", earliest_start(self.demo.tickrate), self.demo.ticks, None)?;
         let end = settings.integer("end", 1, self.demo.ticks, None)?;
         if end <= start {
             return Err(format!("{place}end must be after start"));
         }
         let view =
             match (settings.values.get("player"), settings.values.get("camera")) {
-                (Some(player), None) => View::Player(account(player).ok_or_else(|| {
+                (Some(player), None) => View::Player(player.as_str().and_then(account).ok_or_else(|| {
                     format!("{place}player must be a SteamID64 in quotes, like \"76561198000000000\"")
                 })?),
                 (None, Some(_)) => {
@@ -212,8 +213,15 @@ impl Job {
                 _ => return Err(format!("{place}needs either player or camera")),
             };
         let hud = settings.choice("hud", HUD_CHOICES)?;
+        let slow = settings.integer("slow", 1, 10, Some(1))?;
+        if self.fps * slow > MOST_FPS {
+            return Err(format!(
+                "{place}slow is too much for {} fps: fps times slow must be at most {MOST_FPS}",
+                self.fps
+            ));
+        }
         let output = settings.path("output")?;
-        let extension = PRESETS.iter().find(|p| p.0 == self.preset).map_or("", |p| p.1);
+        let extension = ending(self.preset);
         if !output.to_string_lossy().ends_with(extension) {
             return Err(format!("{place}output must end in {extension} for preset {}", self.preset));
         }
@@ -221,19 +229,56 @@ impl Job {
         if !platform::can_write(folder) {
             return Err(format!("{place}cannot write to folder {}", folder.display()));
         }
-        Ok(Clip { number, start, end, view, hud, output })
+        Ok(Clip { number, start, end, view, hud, slow, output })
     }
 }
 
+/// The first tick at which a clip can start.
+pub(crate) fn earliest_start(tickrate: f64) -> i64 {
+    (PREROLL_SECONDS * tickrate) as i64 + 1
+}
+
+fn known(value: &str, choices: &[&'static str]) -> Option<&'static str> {
+    choices.iter().find(|c| **c == value).copied()
+}
+
+pub(crate) fn preset(name: &str) -> Result<&'static str, String> {
+    known(name, &PRESETS.map(|p| p.0)).ok_or_else(|| format!("unknown preset: {name}"))
+}
+
+pub(crate) fn hud(name: &str) -> Result<&'static str, String> {
+    known(name, HUD_CHOICES).ok_or_else(|| format!("unknown hud: {name}"))
+}
+
+/// How the names of videos with this preset end.
+pub(crate) fn ending(preset: &str) -> &'static str {
+    PRESETS.iter().find(|p| p.0 == preset).map_or("", |p| p.1)
+}
+
+pub(crate) fn without_ending(name: &str) -> &str {
+    PRESETS.iter().find_map(|p| name.strip_suffix(p.1)).unwrap_or(name)
+}
+
 /// The same for all names of one new file: through links, and with other upper and lower case, which most Macs ignore.
-fn same_file(path: &Path) -> (PathBuf, String) {
+pub(crate) fn same_file(path: &Path) -> (PathBuf, String) {
     let folder = path.parent().unwrap_or(path);
     let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
     (folder.canonicalize().unwrap_or(folder.into()), name)
 }
 
-fn account(player: &Value) -> Option<u32> {
-    let text = player.as_str().filter(|p| p.bytes().all(|b| b.is_ascii_digit()))?;
+/// The account number of a SteamID64.
+pub(crate) fn account(player: &str) -> Option<u32> {
+    let text = Some(player).filter(|p| p.bytes().all(|b| b.is_ascii_digit()))?;
     let account = text.parse::<u64>().ok()?.checked_sub(STEAM_ID_BASE)?;
     u32::try_from(account).ok().filter(|a| *a > 0)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub fn demo(folder: &Path, name: &str, ticks: i32) -> Demo {
+        std::fs::write(folder.join(name), crate::demo::samples::Sample::new(ticks).file()).unwrap();
+        Demo::read(folder.join(name)).unwrap()
+    }
 }

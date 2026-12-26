@@ -6,6 +6,10 @@ description: "Render many clips from a CS:GO demo in one go: write a short list 
 
 Write a list of your moments, give it to FragFX and take a break. It starts CS:GO, records every clip and closes the game. The list is a small text file, called a job file.
 
+::: tip You only want kills?
+Then you do not need a job file. [Drop the demo into the app](/desktop/guide#choose-kills) and click the kills you like. Job files are for camera flights, for moments without a kill, and for your own programs.
+:::
+
 ## Make your first job file
 
 1. Open **TextEdit**, choose **File**, **New**, then **Format**, **Make Plain Text**.
@@ -34,7 +38,7 @@ Write a list of your moments, give it to FragFX and take a break. It starts CS:G
    | `output` | A name for the video. Every clip needs its own |
 
 4. Save it as `job.json` in the same folder as the demo. If TextEdit asks, choose **Use .json**.
-5. Drop the file into the [FragFX app](/desktop/guide#render-clips) and click **Render**. The videos appear next to the job file.
+5. Drop the file into the [FragFX app](/desktop/guide#job-files) and click **Render**. The videos appear next to the job file.
 
 ::: tip You do not know the SteamID64?
 Leave the number from the example. FragFX then shows a list of all players in the demo with their numbers, and you copy the right one.
@@ -63,11 +67,18 @@ If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the sam
 | `player` | SteamID64 in quotes. The clip shows this player's own view. |
 | `camera` | A [camera path file](#camera-path-files), instead of `player`. |
 | `hud` | `full` (default), `killfeed` or `none`, as in [`afx_hud`](/commands/afx_hud). |
+| `slow` | How many times slower than the match the video plays: a whole number from 1 (default) to 10. `fps` times `slow` can be at most 2000. |
 | `output` | The video file: `.mp4` for `h264`, `.mov` for `prores`. Names must not contain quotes. The CLI refuses a file that exists already; the app keeps it and shows the clip as finished. |
 
 Every clip needs either `player` or `camera`, not both.
 
 A clip shows the player's view while they are alive. When they are dead, the game chooses what to show. If that is already so at the start of the clip, the result has a warning.
+
+### Slow motion
+
+Write `"slow": 5` in a clip, and its video plays five times slower than the match. The game renders five times as many pictures, so the motion stays smooth, and you do not have to slow the clip down in your editor. Four seconds of the match become 20 seconds of video, and recording takes longer too.
+
+The sound is slowed with the picture, so it also gets deeper. If you do not want it, mute the clip in your editor.
 
 ## Camera path files
 

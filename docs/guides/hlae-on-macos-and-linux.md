@@ -19,7 +19,7 @@ HLAE is made for Windows. It works inside the Windows version of the game, so it
 ## What FragFX adds
 
 - **Native macOS and Linux support.** This is the reason the project was started. The tool is written for the game's own build on each platform instead of running the Windows build in a compatibility layer.
-- **Its own commands.** FragFX is a separate project with its own direction. It can add features that HLAE does not have, such as [rendering clips from a job file](/guides/render-jobs).
+- **Its own commands.** FragFX is a separate project with its own direction. It can add features that HLAE does not have, such as [choosing kills from a demo](/desktop/guide#choose-kills) and rendering them all at once.
 - **The same tool everywhere.** Commands, camera paths and job files are meant to work the same way on every platform.
 
 FragFX is much younger and has far fewer features than HLAE. [Coming from HLAE](/guides/from-hlae) shows what is there and what is missing.

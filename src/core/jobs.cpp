@@ -20,7 +20,7 @@ constexpr double kSpareSeconds = 0.1; // between preparing the recorder and the 
 constexpr uint64_t kSteamIdBase = 76561197960265728ull; // SteamID64 of account 0
 
 struct Clip {
-    int number = 0, start = 0, end = 0;
+    int number = 0, start = 0, end = 0, slow = 1;
     unsigned account = 0; // the player whose view is shown, unless there is a camera path
     std::vector<campath::Point> path;
     std::string hud, output;
@@ -76,7 +76,7 @@ bool Load() {
         else if (key == "tickrate") words >> g_tickRate;
         else if (key == "clip") {
             Clip c;
-            words >> c.number >> c.start >> c.end >> c.account >> c.hud;
+            words >> c.number >> c.start >> c.end >> c.account >> c.hud >> c.slow;
             std::getline(words >> std::ws, c.output);
             g_clips.push_back(c);
         } else if (key == "point" && !g_clips.empty()) { // belongs to the clip before it
@@ -175,7 +175,7 @@ void OnTick() {
     ReportProgress(demo);
 
     const bool running = demo.playing && demo.inGame;
-    const double ticksPerFrame = g_tickRate / g_fps;
+    const double ticksPerFrame = g_tickRate / (g_fps * (g_next ? Current().slow : 1));
     std::string error;
 
     switch (g_step) {
@@ -220,7 +220,7 @@ void OnTick() {
         if (recorder::IsIdle()) {
             const int frames = recorder::kPrepareFrames + recorder::kTriggerFrames;
             if (demo.tick + std::ceil(frames * ticksPerFrame + kSpareSeconds * g_tickRate) < Current().start) return;
-            if (!recorder::Begin(Current().output, g_fps, g_preset, true, error)) return Fail(error);
+            if (!recorder::Begin(Current().output, g_fps, Current().slow, g_preset, true, error)) return Fail(error);
         }
         if (demo.tick + std::ceil(recorder::kTriggerFrames * ticksPerFrame) < Current().start) return;
         if (!recorder::Ready()) {

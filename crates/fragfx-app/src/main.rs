@@ -4,6 +4,8 @@
 mod menu;
 mod state;
 
+use fragfx_core::clips::Planned;
+use fragfx_core::matches::Match;
 use serde_json::{Map, Value};
 use state::{App, Shown};
 use std::path::PathBuf;
@@ -59,6 +61,50 @@ fn open_jobs(app: State<Arc<App>>, window: WebviewWindow) {
     let files: Vec<_> = dialog.blocking_pick_files().unwrap_or_default().into_iter().filter_map(path).collect();
     if !files.is_empty() {
         app.add_jobs(&files);
+    }
+}
+
+#[tauri::command(async)]
+fn open_demo(app: State<Arc<App>>, window: WebviewWindow) {
+    let dialog = window.dialog().file().set_parent(&window).add_filter("CS:GO demos", &["dem"]);
+    if let Some(file) = dialog.blocking_pick_file().and_then(path) {
+        app.open_demo(&file);
+    }
+}
+
+#[tauri::command(async)]
+fn open_recent(app: State<Arc<App>>, position: usize) {
+    app.open_recent(position);
+}
+
+#[tauri::command]
+fn close_demo(app: State<Arc<App>>) {
+    app.close_demo();
+}
+
+#[tauri::command(async)]
+fn match_data(app: State<Arc<App>>) -> Option<Arc<Match>> {
+    app.match_data()
+}
+
+#[tauri::command(async)]
+fn plan_clips(app: State<Arc<App>>, kills: Vec<usize>) -> Vec<Planned> {
+    app.plan_clips(&kills)
+}
+
+/// How many clips were made; none if there was a problem, which is then shown.
+#[tauri::command(async)]
+fn make_clips(app: State<Arc<App>>, kills: Vec<usize>) -> usize {
+    app.make_clips(&kills).unwrap_or_else(|problem| {
+        app.show_problem(Some(problem));
+        0
+    })
+}
+
+#[tauri::command(async)]
+fn choose_clip_folder(app: State<Arc<App>>, window: WebviewWindow) {
+    if let Some(folder) = window.dialog().file().set_parent(&window).blocking_pick_folder().and_then(path) {
+        app.choose_clip_folder(&folder);
     }
 }
 
@@ -170,12 +216,18 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .setup(|tauri| {
             let handle = tauri.handle().clone();
-            let app = App::new(move |shown| {
+            let app = App::new(fragfx_core::settings::folder(), move |shown| {
                 let _ = handle.emit("state", shown);
             });
-            // Job files that the app was started with.
-            app.add_jobs(&std::env::args_os().skip(1).map(PathBuf::from).collect::<Vec<_>>());
-            tauri.manage(app);
+            tauri.manage(app.clone());
+            std::thread::spawn(move || {
+                app.reopen();
+                // Files that the app was started with.
+                let files: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+                if !files.is_empty() {
+                    app.open(&files);
+                }
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -188,7 +240,7 @@ fn main() {
             let _ = window.emit("files-over", over);
             if let DragDropEvent::Drop { paths, .. } = event {
                 let (app, paths) = (window.state::<Arc<App>>().inner().clone(), paths.clone());
-                std::thread::spawn(move || app.add_jobs(&paths));
+                std::thread::spawn(move || app.open(&paths));
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -199,6 +251,13 @@ fn main() {
             start_game,
             close_game,
             open_jobs,
+            open_demo,
+            open_recent,
+            close_demo,
+            match_data,
+            plan_clips,
+            make_clips,
+            choose_clip_folder,
             remove_clip,
             render,
             stop,
