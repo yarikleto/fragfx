@@ -24,9 +24,13 @@ FragFX does not change the game's files. If you start CS:GO from Steam, it runs 
 
 ## Why does macOS warn me?
 
-macOS warns about apps that Apple has not signed. Apple charges $99 a year for that, and I am not ready to pay it for a free tool. If you want the warning gone, you can donate towards it :)
+The desktop app is an unverified build: Apple has not signed or checked it. Apple charges $99 a year for that, and I am not ready to pay it for a tool that earns me nothing. If you want the warning gone, you can donate towards it :)
 
-Until then, [allow the app once](/desktop/#install-the-app) in System Settings. The [CLI](/cli/) from Homebrew gives no warning.
+You choose how to go on:
+
+- **Use the download.** GitHub builds it from the [public source code](https://github.com/yarikleto/fragfx), and you [allow it once](/desktop/#install-the-app) in System Settings.
+- **Build the app yourself.** macOS does not block an app that was built on the same Mac. [How to build it](/cli/#build-it-yourself)
+- **Use the [CLI](/cli/).** It comes with Homebrew, and macOS does not block it. It is not signed by Apple either.
 
 ## If something goes wrong
 

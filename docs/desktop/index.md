@@ -36,6 +36,10 @@ softwareupdate --install-rosetta
 
 ## Install the app
 
+::: warning This is an unverified build
+Apple has not signed or checked FragFX, so macOS blocks it until you allow it in step 4. If you do not want that, [build the app yourself or use the CLI](/guides/installation#why-does-macos-warn-me).
+:::
+
 1. Download <a :href="dmgAddress"><strong>{{ dmg }}</strong></a> and open the file.
 2. Drag **FragFX** onto **Applications**.
 3. Open the **Applications** folder and double-click **FragFX**. macOS says that it cannot check the app. Click **Done**.

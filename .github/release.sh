@@ -26,7 +26,7 @@ notes)
     cat <<END
 FragFX makes movies from CS:GO demos on macOS. You need Steam with CS:GO (app 4465480) and ffmpeg.
 
-**Desktop app:** download \`FragFX-${tag#v}-macos.dmg\` below, and [allow it once in System Settings](https://yarikleto.github.io/fragfx/desktop/).
+**Desktop app:** \`FragFX-${tag#v}-macos.dmg\` below. This is an unverified build: Apple has not signed or checked it, so macOS blocks it until you [allow it in System Settings](https://yarikleto.github.io/fragfx/desktop/#install-the-app). You can also [build it yourself](https://yarikleto.github.io/fragfx/cli/#build-it-yourself) or use the command line.
 
 **Command line (CLI):**
 

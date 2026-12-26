@@ -32,7 +32,9 @@ To play normally, close the game and start it from Steam.
 
 ## Why does macOS warn me about the download?
 
-Apple charges $99 a year to sign apps, and I am not ready to pay that for a free tool. If you want the warning gone, you can donate towards it :) Until then, [allow the desktop app once](/desktop/#install-the-app) in System Settings.
+The desktop app is an unverified build: Apple has not signed or checked it. Apple charges $99 a year for that, and I am not ready to pay it for a tool that earns me nothing. If you want the warning gone, you can donate towards it :)
+
+You can [allow the app once](/desktop/#install-the-app), build it yourself, or use the CLI. [More about it](/guides/installation#why-does-macos-warn-me)
 
 ## Does it change my game?
 

@@ -30,8 +30,11 @@
 
 You need a Mac (Apple Silicon with Rosetta, or Intel) and Steam with CS:GO (app 4465480, version 1.38.8.1).
 
+> [!WARNING]
+> The app is an unverified build: Apple has not signed or checked it, because that costs $99 a year and this tool earns nothing. macOS blocks it until you allow it. You can also [build it yourself or use the CLI](https://yarikleto.github.io/fragfx/guides/installation#why-does-macos-warn-me).
+
 1. Download **[FragFX-0.6.1-macos.dmg](https://github.com/yarikleto/fragfx/releases/download/v0.6.1/FragFX-0.6.1-macos.dmg)** and drag FragFX to Applications.
-2. Open FragFX. macOS stops it, because it is not signed by Apple. Click **Done**, then go to **System Settings**, **Privacy & Security**, scroll to the bottom and click **Open Anyway**.
+2. Open FragFX. macOS stops it. Click **Done**, then go to **System Settings**, **Privacy & Security**, scroll to the bottom and click **Open Anyway**.
 3. Install ffmpeg, which saves the video. [This page shows every click](https://yarikleto.github.io/fragfx/desktop/).
 4. Click **Start CS:GO** and [record your first clip](https://yarikleto.github.io/fragfx/guides/first-recording), or drop in a list of moments and [render them all](https://yarikleto.github.io/fragfx/guides/render-jobs).
 
