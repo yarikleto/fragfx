@@ -4,6 +4,7 @@ pub mod clips;
 pub mod demo;
 pub mod game;
 pub mod job;
+pub mod leftovers;
 pub mod matches;
 mod platform;
 pub mod render;

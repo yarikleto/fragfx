@@ -3,6 +3,7 @@
 #include "console.h"
 #include "encoder.h"
 #include "engine.h"
+#include "note.h"
 #include "soundtrack.h"
 #include <algorithm>
 #include <atomic>
@@ -77,6 +78,7 @@ void ReadBackBuffer() {
 void RemoveTemporaryFiles() {
     for (auto *p : {&g_part, &g_muxed, &g_log, &g_wav, &g_sound})
         if (!p->empty()) unlink(p->c_str());
+    note::Remove();
 }
 
 // Completes the file from whatever was recorded. The WAV must no longer be written to.
@@ -207,6 +209,7 @@ double FrameSeconds() { return g_state == State::Idle ? 0 : 1.0 / g_gameFps; }
 void Trigger() {
     if (g_state != State::Ready) return;
     g_state = State::Starting;
+    note::Write({g_hold ? "" : g_out, g_part, g_muxed, {g_log, g_wav, g_sound}});
     engine::Exec("startmovie afx_rec_" + std::to_string(getpid()) + " wav");
     engine::Exec("afx_record _begin");
 }

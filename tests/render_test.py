@@ -29,9 +29,11 @@ crash_once) if [ $n = 1 ]; then say "done 1 600 1280 720 1 2 0"; exit 139; fi
     for c in $(clips); do say "done $c 600 1280 720 1 2 0"; done; say finished;;
 early_exit) if [ $n = 1 ]; then exit 255; fi
     for c in $(clips); do say "done $c 600 1280 720 1 2 0"; done; say finished;;
-crash) say "progress 1"; exit 139;;
+crash) say "progress 1"; clip="$FAKE_DIR/clip1.mp4"; touch "$clip.part-video" "$clip.part-log" "$FAKE_DIR/csgo.WAV"
+    printf "picture $clip.part-video\nmuxed $clip.part\nother $clip.part-log\nother $FAKE_DIR/csgo.WAV\n" > "$AFX_RECORDINGS/recording-$n"; exit 139;;
 stuck) say "progress 1"; exec sleep 60;;
-slow) echo $$ > "$FAKE_DIR/pid"; say "done 1 600 1280 720 1 2 0"; exec sleep 60;;
+slow) echo $$ > "$FAKE_DIR/pid"; touch "$FAKE_DIR/clip2.mp4.part-video"
+    echo "picture $FAKE_DIR/clip2.mp4.part-video" > "$AFX_RECORDINGS/recording-1"; say "done 1 600 1280 720 1 2 0"; exec sleep 60;;
 fatal) printf 'FATAL ERROR: Failed to connect with Steam!\n\nPlease check.\n'; kill -ILL $$;;
 saving) say "recording 1 1200"; say "saving 1"; sleep 3; say "done 1 600 1280 720 1 2 0"; say finished;;
 blocked) echo "library not loaded" >&2; exit 1;;
@@ -81,7 +83,7 @@ class RenderTest(unittest.TestCase):
 
     def start(self, job, fake="ok", timeout="30", running="steam_osx"):  # a first start under Rosetta is slow
         self.write("job.json", job if isinstance(job, bytes) else json.dumps(job).encode())
-        env = dict(os.environ, PATH=self.dir + ":" + os.environ["PATH"], RUNNING=running, GAME_DIR=self.dir,
+        env = dict(os.environ, HOME=self.dir, PATH=self.dir + ":" + os.environ["PATH"], RUNNING=running, GAME_DIR=self.dir,
                    FAKE=fake, FAKE_DIR=self.dir)
         return subprocess.Popen([FRAGFX, "render", self.path("job.json"), "--timeout", timeout], env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -93,6 +95,9 @@ class RenderTest(unittest.TestCase):
 
     def starts(self):
         return int(self.read("starts")) if os.path.exists(self.path("starts")) else 0
+
+    def notes(self):
+        return os.listdir(self.path("Library/Application Support/FragFX/recordings"))
 
     def result(self):
         return json.loads(self.read("job.json.result.json"))
@@ -226,11 +231,11 @@ class RenderTest(unittest.TestCase):
         self.assertIn("loaded", self.read("job.json.game.log"))
 
     def test_second_crash_fails(self):
-        self.write("clip1.mp4.part-video", b"x")
         r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "crash")
         self.assertEqual((r.returncode, self.starts()), (1, 2))
         self.assertIn("ended unexpectedly", self.result()["clips"][0]["error"])
-        self.assertFalse(os.path.exists(self.path("clip1.mp4.part-video")))
+        self.assertEqual([f for f in os.listdir(self.dir) if f.startswith("clip") or f.endswith(".WAV")], [])
+        self.assertEqual(self.notes(), [])
 
     def test_reason_of_the_game_is_shown(self):
         r = self.render({"demo": "ok.dem", "clips": [self.clip()]}, "fatal")
@@ -283,7 +288,6 @@ class RenderTest(unittest.TestCase):
         self.assertIn("did not start: library not loaded", self.result()["clips"][0]["error"])
 
     def test_interruption(self):
-        self.write("clip2.mp4.part-video", b"x")
         process = self.start({"demo": "ok.dem", "clips": [self.clip(1), self.clip(2)]}, "slow", timeout="60")
         self.assertEqual([process.stdout.readline(), process.stdout.readline()][1], "clip 1: finished\n")
         game = int(self.read("pid"))
@@ -292,6 +296,7 @@ class RenderTest(unittest.TestCase):
         self.assertEqual((process.returncode, self.starts()), (1, 1))
         self.assertRaises(ProcessLookupError, os.kill, game, 0)
         self.assertFalse(os.path.exists(self.path("clip2.mp4.part-video")))
+        self.assertEqual(self.notes(), [])
         self.assertEqual([c.get("error") for c in self.result()["clips"]], [None, "cancelled"])
 
 

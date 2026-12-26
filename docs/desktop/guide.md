@@ -101,6 +101,12 @@ Click **Record** or press <kbd>V</kbd>, and again to stop. The game looks slow m
 
 The format, the frame rate and the folder are the ones from **Export**, and the speed is the one from **Match**. The video is as large as the game's window.
 
+#### If the game crashes
+
+FragFX keeps what it had recorded until then. After a few seconds, a message at the bottom of the window tells you where the video is: in the same folder, with **(recovered)** at the end of its name. It has no sound. If the app was closed too, you get the message when you open it again.
+
+If the message says that the recording is lost, record that part again.
+
 ### Use a part as a clip
 
 Instead of recording yourself, you can let FragFX render a part of the demo later, in the size from **Export**.

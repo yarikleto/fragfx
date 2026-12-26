@@ -65,7 +65,7 @@ fn main() -> ExitCode {
     let setup = Setup::find(&Settings::load());
     match Cli::parse().command {
         Action::Launch { options } => {
-            warn!("{}", setup.launch(&options));
+            warn!("{}", setup.launch(&options, |text| warn!("{text}")));
             ExitCode::FAILURE
         }
         Action::Render { job, check, result, timeout } => render(&setup, &job, check, result, timeout),
@@ -130,6 +130,7 @@ fn render(setup: &Setup, file: &Path, check: bool, result: Option<PathBuf>, time
         Event::Progress { .. } => {}
         Event::Clip { number, error: None } => say!("clip {number}: finished"),
         Event::Clip { number, error: Some(_) } => say!("clip {number}: failed"),
+        Event::Interrupted { text } => say!("{text}"),
         Event::Problem { text, again: true } => say!("{text}; trying the unfinished clips again"),
         Event::Problem { text, again: false } => say!("{text}"),
     });

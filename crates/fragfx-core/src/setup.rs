@@ -1,6 +1,6 @@
 //! What FragFX needs on this computer, and starting the game. `launch`, `render` and `doctor` share these checks.
-use crate::platform;
 use crate::settings::Settings;
+use crate::{leftovers, platform};
 use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -89,8 +89,9 @@ impl Setup {
         let mut libraries = vec![self.library.clone().into_os_string()];
         libraries.extend(env::var_os("AFX_EXTRA_LIBS").filter(|l| !l.is_empty()));
         let mut command = platform::game_command(&self.game_dir, &libraries);
-        let _ = std::fs::create_dir_all(platform::settings_dir());
-        command.env(CONTROL, platform::control_address());
+        let recordings = leftovers::notes(&platform::settings_dir());
+        let _ = std::fs::create_dir_all(&recordings);
+        command.env(CONTROL, platform::control_address()).env("AFX_RECORDINGS", recordings);
         command.current_dir(&self.game_dir).env("SteamAppId", STEAM_APP).env("SteamGameId", STEAM_APP);
         if let Ok(ffmpeg) = find_ffmpeg() {
             command.env("AFX_FFMPEG", ffmpeg); // the library in the game does not search for it
@@ -110,8 +111,10 @@ impl Setup {
         Ok(command)
     }
 
-    /// Turns this process into the game. Returns only if that is not possible.
-    pub fn launch(&self, options: &[OsString]) -> String {
+    /// Turns this process into the game. Returns only if that is not possible. `tell`: gets what the user should know
+    /// about a recording that was interrupted.
+    pub fn launch(&self, options: &[OsString], tell: impl FnMut(String)) -> String {
+        leftovers::clean_up(&platform::settings_dir()).into_iter().for_each(tell);
         match self.game_command() {
             Ok(mut command) => {
                 command.args(options);

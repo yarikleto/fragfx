@@ -23,6 +23,17 @@ fragfx launch -windowed -w 1920 -h 1080
 
 `-insecure` is always added. The tool refuses to load without it.
 
+### After a crash
+
+If CS:GO crashes while you record with [`afx_record`](/commands/afx_record), start it again with `fragfx launch` or `fragfx render`, or open [the desktop app](/desktop/guide#if-the-game-crashes). FragFX then does two things:
+
+- It saves what was recorded until the crash as a new video next to the old name, for example `clip (recovered).mp4`, and prints where it is. This video has no sound.
+- It removes the temporary files of that recording.
+
+Sometimes the picture is damaged too. Then FragFX tells you that the recording is lost.
+
+A clip that `fragfx render` did not finish is not kept. It is recorded again.
+
 ## fragfx render
 
 Renders the clips of a [job file](/guides/render-jobs). It starts CS:GO, records every clip, closes the game and reports the result. Steam must be running, and CS:GO must be closed.

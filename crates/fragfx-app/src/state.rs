@@ -3,6 +3,7 @@ use fragfx_core::clips::{self, Made, Part, Planned};
 use fragfx_core::demo::Demo;
 use fragfx_core::game::{self, Game};
 use fragfx_core::job::{Clip, Job, View};
+use fragfx_core::leftovers;
 use fragfx_core::matches::Match;
 use fragfx_core::render::{self, Event, Options};
 use fragfx_core::settings::{ClipSettings, RecentDemo, Settings, StudioWindow};
@@ -152,7 +153,7 @@ impl App {
                 let old = std::mem::replace(&mut *link.lock().unwrap_or_else(|broken| broken.into_inner()), shown.link);
                 if old != shown.link {
                     let app = app.clone();
-                    thread::spawn(move || app.upgrade().inspect(|app| app.check()));
+                    thread::spawn(move || app.upgrade().inspect(|app| app.look_at_game()));
                 }
             };
             let app = weak.clone();
@@ -171,6 +172,7 @@ impl App {
         let unfinished = self.lock().shown.settings.unfinished.clone();
         self.add_files(&unfinished, true);
         self.change(|a| a.reopened = true);
+        self.clean_up();
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -221,6 +223,17 @@ impl App {
         if let Err(problem) = result {
             self.show_problem(Some(problem));
         }
+    }
+
+    /// Takes care of recordings that were interrupted by the end of the game.
+    fn clean_up(&self) {
+        leftovers::clean_up(&self.folder).iter().for_each(|text| self.change(|a| add_message(a, text)));
+    }
+
+    /// After a game was found or is gone.
+    fn look_at_game(&self) {
+        self.check();
+        self.clean_up();
     }
 
     pub fn is_rendering(&self) -> bool {
@@ -322,6 +335,7 @@ impl App {
                     Some(format!("CS:GO ended right after its start. Its messages are in {}", log.display()));
             }
         });
+        self.clean_up();
     }
 
     pub fn open_game(&self) -> OpenGame {
@@ -356,6 +370,7 @@ impl App {
         }
         let left = game::runs();
         self.change(|a| a.shown.game = if left { GameState::Other } else { GameState::Off });
+        self.clean_up();
         if left { Err("CS:GO does not close. Close it in the game first.".into()) } else { Ok(()) }
     }
 
@@ -655,6 +670,7 @@ impl App {
                     mark_next(a, id, job, number);
                 }
                 Event::Problem { .. } => {} // the report has it, for each clip
+                Event::Interrupted { text } => add_message(a, text),
             })
         });
         let cancelled = self.cancelled.load(Ordering::Relaxed);
@@ -686,6 +702,12 @@ impl App {
             }
         });
     }
+}
+
+/// Shows this after a problem that is shown already.
+fn add_message(a: &mut Inner, text: &str) {
+    let shown = a.shown.problem.take().map(|old| old + " ");
+    a.shown.problem = Some(shown.unwrap_or_default() + text);
 }
 
 fn show_clip(clip: &Clip, tickrate: f64) -> ShownClip {
@@ -980,6 +1002,36 @@ mod tests {
         fs::remove_file(video).unwrap();
         assert!(app.video(1, 1).unwrap_err().contains("render it again"));
         assert_eq!(states(&app)[0][0].1, ClipState::Waiting);
+    }
+
+    #[test]
+    fn an_interrupted_recording_is_reported_once() {
+        let (folder, app) = new();
+        let folder = folder.path();
+        assert_eq!(problem(&app), "");
+        let crash = |name: &str| {
+            let files = folder.join(name).display().to_string();
+            let note = format!("video {files}\npicture {files}.part-video\nmuxed {files}.part\n");
+            fs::create_dir_all(folder.join("settings/recordings")).unwrap();
+            fs::write(folder.join("settings/recordings/recording-1"), note).unwrap();
+        };
+        crash("lost.mp4");
+        app.show_problem(Some("CS:GO gave up: no Steam".into()));
+        app.look_at_game();
+        let text = problem(&app);
+        assert!(text.starts_with("CS:GO gave up: no Steam CS:GO ended") && text.contains("lost.mp4 is lost"), "{text}");
+        app.show_problem(None);
+        app.look_at_game();
+        assert_eq!(problem(&app), "");
+
+        crash("good.mp4");
+        let ffmpeg = setup::find_ffmpeg().unwrap();
+        let picture = folder.join("good.mp4.part-video");
+        let source = ["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=64x64:d=0.2", "-f", "mov"];
+        assert!(std::process::Command::new(ffmpeg).args(source).arg(picture).status().unwrap().success());
+        let app = start(folder);
+        assert!(problem(&app).contains("good (recovered).mp4"), "{}", problem(&app));
+        assert!(folder.join("good (recovered).mp4").is_file());
     }
 
     #[test]

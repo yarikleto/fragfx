@@ -1,10 +1,11 @@
 //! Renders the clips of a job: runs the game, watches it, tries again after a crash and reports the result.
 use crate::game;
 use crate::job::{Clip, Job, View};
+use crate::leftovers;
+use crate::settings;
 use crate::setup::{CONTROL, Setup};
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io;
@@ -33,6 +34,8 @@ pub enum Event<'a> {
     Clip { number: usize, error: Option<&'a str> },
     /// The game stopped before all clips were handled. `again`: the unfinished clips are tried once more.
     Problem { text: &'a str, again: bool },
+    /// What became of a recording that an earlier game did not complete.
+    Interrupted { text: &'a str },
 }
 
 /// The result file.
@@ -95,6 +98,7 @@ pub struct Options<'a> {
 pub fn render(setup: &Setup, job: &Job, options: &Options, on_event: &mut dyn FnMut(Event)) -> io::Result<Report> {
     let mut outcomes = Outcomes::new();
     let mut problem = None;
+    clean_up(on_event);
     for attempt in 1..=2 {
         let pending: Vec<&Clip> = job.clips.iter().filter(|c| !outcomes.contains_key(&c.number)).collect();
         if pending.is_empty() {
@@ -116,6 +120,10 @@ pub fn render(setup: &Setup, job: &Job, options: &Options, on_event: &mut dyn Fn
     let clips: Vec<_> = job.clips.iter().map(|c| report(job, c, outcomes.remove(&c.number), problem)).collect();
     let ok = clips.iter().all(|c| c.status == Status::Finished);
     Ok(Report { status: if ok { Status::Finished } else { Status::Failed }, demo: job.demo.path.clone(), clips })
+}
+
+fn clean_up(on_event: &mut dyn FnMut(Event)) {
+    leftovers::clean_up(&settings::folder()).iter().for_each(|text| on_event(Event::Interrupted { text }));
 }
 
 fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str) -> ClipReport {
@@ -197,7 +205,7 @@ impl Run<'_> {
         };
         let stopped = self.watch(&mut game.0, &status, &log, outcomes, on_event);
         game::stop(&mut game.0);
-        self.remove_leftovers(game.0.id());
+        clean_up(on_event);
         if matches!(stopped, Ok(Some(_))) && !self.options.cancelled.load(Ordering::Relaxed) {
             let _ = fs::copy(&log, self.options.game_log); // the log is a help, not a reason to lose the result
         }
@@ -275,18 +283,6 @@ impl Run<'_> {
                 return Ok(Some(Stopped::Unexpectedly(format!("the game made no progress for {seconds} seconds"))));
             }
             sleep(Duration::from_millis(250));
-        }
-    }
-
-    /// A crashed game cannot remove its own temporary files.
-    fn remove_leftovers(&self, game: u32) {
-        let _ = fs::remove_file(self.setup.game_dir.join("csgo").join(format!("afx_rec_{game}.WAV")));
-        for clip in self.clips {
-            for end in [".part", ".part-video", ".part-sound", ".part-log"] {
-                let mut path = OsString::from(&clip.output);
-                path.push(end);
-                let _ = fs::remove_file(path);
-            }
         }
     }
 }

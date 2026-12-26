@@ -52,6 +52,7 @@ The file is ready when the console prints `saved` with its name, length and reso
 - Every rendered frame is recorded. If the computer is too slow, the game waits, and the video stays smooth.
 - Recording is usually slower than real time: about 27 frames per second at 1710x1080 on an M5 Mac.
 - Existing files are never overwritten.
+- If the game crashes, the picture is not lost. [FragFX saves it](/cli/reference#after-a-crash) as `clip (recovered).mp4` next to where the video would have been, without sound.
 - The video has the resolution of the game window, and the game limits that to the size of the display. Changing the resolution ends the recording with an error.
 - Nothing is recorded as sound while the demo is paused.
 - ffmpeg is required. If it is not found, set [`AFX_FFMPEG`](/cli/reference#environment-variables).
