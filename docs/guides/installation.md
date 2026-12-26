@@ -24,7 +24,7 @@ FragFX does not change the game's files. If you start CS:GO from Steam, it runs 
 
 ## Why does macOS warn me?
 
-The desktop app is an unverified build: Apple has not signed or checked it. Apple charges $99 a year for that, and I am not ready to pay it for a tool that earns me nothing. If enough people start to use FragFX, I plan to get it signed. If you want the warning gone sooner, you can donate towards it :)
+The desktop app is an unverified build: Apple has not signed or checked it. Apple charges $99 a year for that, and I am not ready to pay it for a tool that earns me nothing. If enough people start to use FragFX, I plan to get it signed.
 
 You choose how to go on:
 
