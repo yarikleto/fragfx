@@ -66,7 +66,13 @@ body { background: transparent; }
 }
 @media (min-width: 960px) {
   .VPSidebar.VPSidebar { border-right: 1px solid var(--line); }
+  /* It runs under the sidebar, which is see-through here. The room below is for its open menu. */
+  .VPLocalNav.has-sidebar { clip-path: inset(0 0 -100vh var(--vp-sidebar-width)); }
 }
+.VPLocalNavOutlineDropdown .items.items { background: linear-gradient(var(--pane-strong), var(--pane-strong)) var(--page); }
+.VPLocalNavOutlineDropdown .header.header { background: transparent; }
+/* Tailwind has a utility with the name of this class, and it draws a frame. */
+.VPLocalNavOutlineDropdown .outline.outline { outline: 0; border-top: 1px solid var(--line); background: transparent; }
 .VPFooter.VPFooter { background: transparent; }
 
 /* Panes in the text */
