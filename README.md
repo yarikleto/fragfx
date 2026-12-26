@@ -22,13 +22,18 @@
   <a href="https://yarikleto.github.io/fragfx/commands/hlae/csgo"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/card-hlae-dark.svg"><img src=".github/readme/card-hlae-light.svg" width="270" alt="HLAE commands: what already works, and what is still to come"></picture></a>
 </p>
 
+<p align="center">
+  <a href="https://yarikleto.github.io/fragfx/desktop/guide"><img src="docs/public/app.webp" width="820" alt="The FragFX app renders five clips from two lists"></a>
+</p>
+
 ## Quick start
 
 You need a Mac (Apple Silicon with Rosetta, or Intel) and Steam with CS:GO (app 4465480, version 1.38.8.1).
 
 1. Download **[FragFX-0.6.1-macos.dmg](https://github.com/yarikleto/fragfx/releases/download/v0.6.1/FragFX-0.6.1-macos.dmg)** and drag FragFX to Applications.
-2. [Allow the app once, and install ffmpeg](https://yarikleto.github.io/fragfx/desktop/). The page shows every click.
-3. Click **Start CS:GO** and [record your first clip](https://yarikleto.github.io/fragfx/guides/first-recording), or drop in a list of moments and [render them all](https://yarikleto.github.io/fragfx/guides/render-jobs).
+2. Open FragFX. macOS stops it, because it is not signed by Apple. Click **Done**, then go to **System Settings**, **Privacy & Security**, scroll to the bottom and click **Open Anyway**.
+3. Install ffmpeg, which saves the video. [This page shows every click](https://yarikleto.github.io/fragfx/desktop/).
+4. Click **Start CS:GO** and [record your first clip](https://yarikleto.github.io/fragfx/guides/first-recording), or drop in a list of moments and [render them all](https://yarikleto.github.io/fragfx/guides/render-jobs).
 
 The app is new and still experimental. No game files are changed.
 
@@ -59,6 +64,7 @@ make                               # creates build/fragfx and build/libafx.dylib
 make app                           # creates FragFX.app for this Mac
 make -j test                       # does not open the game window
 make -j check                      # only the tests that work without the game
+make check-app                     # the tests of the app
 ./tests/game.sh start              # starts the real game for checks
 ./tests/game.sh cmd afx_version    # sends it a console command
 ./tests/game.sh log
@@ -67,7 +73,9 @@ make -j check                      # only the tests that work without the game
 
 Do not use the game's own `-netconport` on macOS: it freezes the game when a client connects.
 
-To publish a version, change `VERSION` in `Makefile`, push it to `main`, then push the tag: `git tag v1.2.3 && git push origin v1.2.3`. GitHub publishes the files that CI built and tested for this commit, updates the Homebrew formula in `Formula` and the download link in this file, and removes the release before it. Run `git pull` afterwards.
+To publish a version, change `VERSION` in `Makefile`, push it to `main`, then push the tag: `git tag v1.2.3 && git push origin v1.2.3`. GitHub publishes the files that CI built and tested for this commit, updates the Homebrew formula in `Formula` and the download link in this file, and removes the release before it. Run `git pull` afterwards. If a release stops halfway, run its workflow again.
+
+Write comments only where the code is tricky or complicated.
 
 The website is in [`docs`](docs). To see it on your computer: `cd docs && npm ci && npm run dev`
 

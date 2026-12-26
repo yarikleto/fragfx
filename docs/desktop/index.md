@@ -38,8 +38,13 @@ softwareupdate --install-rosetta
 
 1. Download <a :href="dmgAddress"><strong>{{ dmg }}</strong></a> and open the file.
 2. Drag **FragFX** onto **Applications**.
-3. Open FragFX from Applications. macOS says that it cannot check the app. Click **Done**.
-4. Open **System Settings**, then **Privacy & Security**. Scroll down to the message about FragFX and click **Open Anyway**.
+3. Open the **Applications** folder and double-click **FragFX**. macOS says that it cannot check the app. Click **Done**.
+4. Open **System Settings**, then **Privacy & Security**. Scroll to the bottom, to the message about FragFX, and click **Open Anyway**.
+
+::: tip You do not see the message about FragFX?
+- It appears only after step 3, and goes away after about an hour. Open FragFX from Applications again, click **Done**, and go back to System Settings.
+- If FragFX opens without a warning, there is nothing to allow. Go on with the next part.
+:::
 
 From now on, FragFX opens like any other app. [Why does macOS warn me?](/guides/installation#why-does-macos-warn-me)
 

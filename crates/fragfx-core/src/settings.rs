@@ -41,7 +41,6 @@ impl Settings {
         Settings::read(&folder())
     }
 
-    /// These settings with some of them replaced, as the page sends them.
     pub fn with(&self, changes: serde_json::Map<String, serde_json::Value>) -> Result<Settings, String> {
         let mut all = serde_json::to_value(self).map_err(|e| e.to_string())?;
         all.as_object_mut().expect("settings are an object").extend(changes);

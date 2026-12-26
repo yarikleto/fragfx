@@ -132,7 +132,6 @@ fn open(app: State<Arc<App>>, handle: AppHandle, place: &str) {
     }
 }
 
-/// Ends the app. While clips are rendered it asks first.
 fn quit(handle: &AppHandle) {
     static ASKING: AtomicBool = AtomicBool::new(false);
     if !handle.state::<Arc<App>>().is_rendering() {

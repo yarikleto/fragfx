@@ -159,7 +159,6 @@ impl App {
         });
     }
 
-    /// Changes only these settings.
     pub fn change_settings(&self, changes: Map<String, Value>) {
         self.change(|a| {
             let changed = a.shown.settings.with(changes).and_then(|settings| {
@@ -476,7 +475,6 @@ fn mark_next(a: &mut Inner, id: usize, job: &Job, done: usize) {
 mod tests {
     use super::*;
 
-    /// A folder with a demo and an app that has nothing open.
     fn new() -> (tempfile::TempDir, Arc<App>) {
         let folder = tempfile::tempdir().unwrap();
         let mut demo = vec![0; 1072];
@@ -527,7 +525,6 @@ mod tests {
         let seconds = app.lock().shown.jobs[0].clips[0].seconds;
         assert_eq!(seconds, 9.5);
 
-        // Only the clips without a video are rendered.
         let (_, job) = app.change(next_job).unwrap();
         assert_eq!(job.clips.iter().map(|c| c.number).collect::<Vec<_>>(), [2, 3]);
         app.add_jobs(&[first]);

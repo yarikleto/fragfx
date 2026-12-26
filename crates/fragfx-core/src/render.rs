@@ -150,7 +150,6 @@ fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str) -> Cl
     }
 }
 
-/// Whatever happens here, no game is left behind.
 struct Running(Child);
 
 impl Drop for Running {
