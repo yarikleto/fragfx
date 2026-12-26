@@ -17,6 +17,8 @@ export const island = (component) =>
         const { createRoot, hydrateRoot } = await import('react-dom/client')
         const element = createElement(component)
         if (!host.value) return // the visitor has already left the page
+        // React adds a shared style only once. It must outlive this page, or the next one has no style.
+        document.head.append(...host.value.querySelectorAll('style[data-precedence]'))
         if (host.value.firstChild) root = hydrateRoot(host.value, element)
         else (root = createRoot(host.value)).render(element)
       })
