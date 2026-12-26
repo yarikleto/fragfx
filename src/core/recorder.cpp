@@ -43,6 +43,7 @@ std::atomic<int> g_demoTick{0};
 recorder::Result g_last;
 std::vector<long> g_soundAtFrame; // samples in the game's WAV at each recorded frame
 encoder::Preset g_preset = encoder::Preset::H264;
+encoder::Quality g_quality;
 std::string g_error, g_ffmpeg, g_out, g_part, g_muxed, g_log, g_wav, g_sound, g_oldFramerate;
 
 bool Exists(const std::string &p) {
@@ -121,15 +122,19 @@ void EndEngineRecording() {
     engine::Exec("afx_record _finish");
 }
 
-constexpr const char *kUsage = "Usage: afx_record start <file> [fps] [h264|prores] [slow]\n       afx_record stop";
+constexpr const char *kWrongCrf = "crf must be a whole number from 1 (best) to 51 (smallest file).";
+constexpr const char *kUsage = "Usage: afx_record start <file> [fps] [h264|prores] [slow] [crf]\n       afx_record stop";
 
 std::string Start(const sdk::CCommand &args) {
-    if (args.argc < 3 || args.argc > 6) return kUsage;
+    if (args.argc < 3 || args.argc > 7) return kUsage;
     std::string error;
-    const int slow = args.argc > 5 ? atoi(args.Arg(5)) : 1;
-    if (slow < 1 || slow > 10) return "slow must be a whole number from 1 to 10.";
-    recorder::Begin(recorder::ResolvePath(args.Arg(2)), args.argc > 3 ? atoi(args.Arg(3)) : 60, slow,
-                    args.argc > 4 ? args.Arg(4) : "h264", false, error);
+    recorder::Settings settings;
+    if (args.argc > 3) settings.fps = atoi(args.Arg(3));
+    if (args.argc > 4) settings.preset = args.Arg(4);
+    if (args.argc > 5) settings.slow = atoi(args.Arg(5));
+    if (settings.slow < 1 || settings.slow > 10) return "slow must be a whole number from 1 to 10.";
+    if (args.argc > 6 && !(settings.crf = atoi(args.Arg(6)))) return kWrongCrf;
+    recorder::Begin(recorder::ResolvePath(args.Arg(2)), settings, false, error);
     return error;
 }
 
@@ -146,13 +151,16 @@ std::string ResolvePath(std::string p) {
     return (dir ? std::string(dir) : std::string(home ? home : "") + "/Movies") + "/" + p;
 }
 
-bool Begin(const std::string &file, int fps, int slow, const std::string &preset, bool hold, std::string &error) {
+bool Begin(const std::string &file, const Settings &settings, bool hold, std::string &error) {
+    const auto &[fps, slow, preset, crf, speed] = settings;
     auto fail = [&](const std::string &why) { return error = why, false; };
     if (g_state != State::Idle) return fail("already recording.");
     if (fps < 1 || fps > kMostFps) return fail("fps must be between 1 and 2000.");
     if (slow < 1 || fps * slow > kMostFps) return fail("fps times slow must be at most 2000.");
     bool prores = preset == "prores";
     if (!prores && preset != "h264") return fail("unknown preset '" + preset + "'.");
+    if (crf < 0 || crf > 51) return fail(kWrongCrf);
+    if (prores && crf) return fail("prores has no crf; it always has the highest quality.");
     std::string out = file, ext = prores ? ".mov" : ".mp4";
     if (!EndsWith(out, ".mov") && !EndsWith(out, ".mp4")) out += ext;
     if (!EndsWith(out, ext.c_str())) return fail(preset + " files must end in " + ext + ".");
@@ -180,6 +188,9 @@ bool Begin(const std::string &file, int fps, int slow, const std::string &preset
         g_fps = fps;
         g_gameFps = fps * slow;
         g_preset = prores ? encoder::Preset::ProRes : encoder::Preset::H264;
+        g_quality = {};
+        if (crf) g_quality.crf = crf;
+        if (!speed.empty()) g_quality.speed = speed;
         g_frames = 0;
         g_soundAtFrame.clear();
         g_armingTicks = 0;
@@ -271,7 +282,7 @@ void OnFrame(void *window) {
         if (w <= 0 || h <= 0) g_error = "unknown window size";
         else {
             g_pixels.resize(size_t(w) * h * 4);
-            g_pipe.Open(g_ffmpeg, g_part, g_log, w, h, g_fps, g_preset, g_error);
+            g_pipe.Open(g_ffmpeg, g_part, g_log, w, h, g_fps, g_preset, g_quality, g_error);
         }
     } else if (w != g_width || h != g_height) {
         g_error = "the game's resolution changed";

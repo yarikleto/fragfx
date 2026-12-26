@@ -10,7 +10,22 @@ use std::path::{Path, PathBuf};
 
 const STEAM_ID_BASE: u64 = 76561197960265728; // SteamID64 of account 0
 const PRESETS: [(&str, &str); 2] = [("h264", ".mp4"), ("prores", ".mov")];
-const HUD_CHOICES: &[&str] = &["full", "killfeed", "none"];
+const HUD_CHOICES: &[&str] = &["full", "killfeed", "crosshair", "none"];
+const SOUNDS: &[&str] = &["radio", "announcer", "music", "voice"];
+/// The names that x264 has for them.
+const ENCODER_SPEEDS: &[&str] =
+    &["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"];
+/// Set by the library while it records.
+const OWN_SETTINGS: &[&str] = &[
+    "cl_draw_only_deathnotices",
+    "cl_drawhud",
+    "cl_drawhud_force_deathnotices",
+    "engine_no_focus_sleep",
+    "host_framerate",
+    "snd_mute_losefocus",
+    "voice_enable",
+];
+const LONGEST_VALUE: usize = 200;
 const LARGEST_JOB: u64 = 16 << 20; // bytes; so that a video that was opened by mistake is not read into memory
 const MOST_FPS: i64 = 2000; // that the game renders for each second of the match
 const PREROLL_SECONDS: f64 = 2.0; // the game needs this much of the demo before a clip
@@ -22,6 +37,9 @@ pub struct Job {
     pub height: i64,
     pub fps: i64,
     pub preset: &'static str,
+    /// For H.264, 1 is the best picture and 51 the smallest file. None: the usual quality.
+    pub crf: Option<i64>,
+    pub encoder_speed: Option<&'static str>,
     pub clips: Vec<Clip>,
 }
 
@@ -31,10 +49,31 @@ pub struct Clip {
     pub start: i64,
     pub end: i64,
     pub view: View,
-    pub hud: &'static str,
+    pub look: Look,
     /// How many times slower than the match the video is.
     pub slow: i64,
     pub output: PathBuf,
+}
+
+/// What is seen and heard in a clip besides the match itself.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Look {
+    pub hud: &'static str,
+    /// The account number of the only player whose kills the kill feed shows.
+    pub kills_of: Option<u32>,
+    /// Kills stay until the end of the clip.
+    pub keep_kills: bool,
+    pub mute: Vec<&'static str>,
+    pub game_settings: GameSettings,
+}
+
+/// Names and values of variables of the game.
+pub type GameSettings = Vec<(String, String)>;
+
+impl Default for Look {
+    fn default() -> Look {
+        Look { hud: HUD_CHOICES[0], kills_of: None, keep_kills: false, mute: Vec::new(), game_settings: Vec::new() }
+    }
 }
 
 /// What a clip shows.
@@ -78,6 +117,36 @@ impl Settings<'_> {
             .as_str()
             .and_then(|v| known(v, choices))
             .ok_or_else(|| format!("{}{key} must be one of: {}", self.place, choices.join(", ")))
+    }
+
+    fn player(&self, key: &str) -> Result<Option<u32>, String> {
+        let Some(value) = self.values.get(key) else { return Ok(None) };
+        value
+            .as_str()
+            .and_then(account)
+            .map(Some)
+            .ok_or_else(|| format!("{}{key} must be a SteamID64 in quotes, like \"76561198000000000\"", self.place))
+    }
+
+    fn sounds(&self, key: &str) -> Result<Vec<&'static str>, String> {
+        let Some(value) = self.values.get(key) else { return Ok(Vec::new()) };
+        let names = value.as_array().and_then(|list| list.iter().map(Value::as_str).collect::<Option<Vec<_>>>());
+        names
+            .ok_or_else(|| "it is not a list of words in quotes".to_string())
+            .and_then(|names| sounds(&names))
+            .map_err(|e| format!("{}{key} must be a list with any of: {} ({e})", self.place, SOUNDS.join(", ")))
+    }
+
+    fn game_settings(&self, key: &str) -> Result<GameSettings, String> {
+        let Some(value) = self.values.get(key) else { return Ok(Vec::new()) };
+        let example = "must be names and values in curly brackets, like {\"viewmodel_fov\": 68}";
+        let values = value.as_object().ok_or_else(|| format!("{}{key} {example}", self.place))?;
+        let settings = values.iter().map(|(name, value)| match value {
+            Value::String(text) => game_setting(name, text),
+            Value::Number(number) => game_setting(name, &number.to_string()),
+            _ => Err(format!("the value of {name} must be a number or a text in quotes")),
+        });
+        settings.collect::<Result<_, _>>().map_err(|e| format!("{}{key}: {e}", self.place))
     }
 
     /// Relative paths start at the folder of the job file.
@@ -132,10 +201,19 @@ impl Job {
     fn check(json: &Value, folder: &Path) -> Result<Job, String> {
         let values = json.as_object().ok_or("the job must be a JSON object")?;
         let settings = Settings { values, place: String::new(), folder };
-        settings.only(&["demo", "width", "height", "fps", "preset", "clips"])?;
+        settings.only(&["demo", "width", "height", "fps", "preset", "crf", "encoder_speed", "clips"])?;
+        let preset = settings.choice("preset", &PRESETS.map(|p| p.0))?;
+        if let Some(key) = ["crf", "encoder_speed"].iter().find(|k| preset != "h264" && values.contains_key(**k)) {
+            return Err(format!("{key} is only for the preset h264; {preset} always has the same quality"));
+        }
 
         let mut job = Job {
-            preset: settings.choice("preset", &PRESETS.map(|p| p.0))?,
+            preset,
+            crf: values.contains_key("crf").then(|| settings.integer("crf", 1, 51, None)).transpose()?,
+            encoder_speed: values
+                .contains_key("encoder_speed")
+                .then(|| settings.choice("encoder_speed", ENCODER_SPEEDS))
+                .transpose()?,
             width: settings.integer("width", 640, 7680, Some(1280))?,
             height: settings.integer("height", 480, 4320, Some(720))?,
             fps: settings.integer("fps", 24, MOST_FPS, Some(60))?,
@@ -171,7 +249,7 @@ impl Job {
             let mut clip = json!({
                 "start": c.start,
                 "end": c.end,
-                "hud": c.hud,
+                "hud": c.look.hud,
                 "output": c.output.strip_prefix(folder).unwrap_or(&c.output),
             });
             match &c.view {
@@ -181,9 +259,22 @@ impl Job {
             if c.slow != 1 {
                 clip["slow"] = c.slow.into();
             }
+            if let Some(account) = c.look.kills_of {
+                clip["killfeed_player"] = steam_id(account).into();
+            }
+            if c.look.keep_kills {
+                clip["killfeed_keep"] = true.into();
+            }
+            if !c.look.mute.is_empty() {
+                clip["mute"] = json!(c.look.mute);
+            }
+            if !c.look.game_settings.is_empty() {
+                let settings = c.look.game_settings.iter().map(|(name, value)| (name.clone(), value.clone().into()));
+                clip["game_settings"] = Value::Object(settings.collect());
+            }
             clip
         });
-        let job = json!({
+        let mut job = json!({
             "demo": self.demo.path,
             "width": self.width,
             "height": self.height,
@@ -191,6 +282,12 @@ impl Job {
             "preset": self.preset,
             "clips": clips.collect::<Vec<_>>(),
         });
+        if let Some(crf) = self.crf {
+            job["crf"] = crf.into();
+        }
+        if let Some(speed) = self.encoder_speed {
+            job["encoder_speed"] = speed.into();
+        }
         Job::check(&job, folder)?;
         let text = serde_json::to_string_pretty(&job).map_err(|e| e.to_string())? + "\n";
         crate::replace_file(file, &text).map_err(|e| format!("cannot write {}: {e}", file.display()))
@@ -198,27 +295,49 @@ impl Job {
 
     fn read_clip(&self, number: usize, settings: &Settings) -> Result<Clip, String> {
         let place = &settings.place;
-        settings.only(&["start", "end", "player", "camera", "hud", "slow", "output"])?;
+        settings.only(&[
+            "start",
+            "end",
+            "player",
+            "camera",
+            "hud",
+            "killfeed_player",
+            "killfeed_keep",
+            "mute",
+            "game_settings",
+            "slow",
+            "output",
+        ])?;
         let start = settings.integer("start", earliest_start(self.demo.tickrate), self.demo.ticks, None)?;
         let end = settings.integer("end", 1, self.demo.ticks, None)?;
         if end <= start {
             return Err(format!("{place}end must be after start"));
         }
-        let view =
-            match (settings.values.get("player"), settings.values.get("camera")) {
-                (Some(player), None) => View::Player(player.as_str().and_then(account).ok_or_else(|| {
-                    format!("{place}player must be a SteamID64 in quotes, like \"76561198000000000\"")
-                })?),
-                (None, Some(camera)) => {
-                    let points = match camera {
-                        Value::Object(_) => campath::parse(camera.to_string().as_bytes(), campath::LEAST_TO_PLAY),
-                        _ => campath::load(&settings.path("camera")?),
-                    };
-                    View::Path(points.map_err(|e| format!("{place}camera: {e}"))?)
-                }
-                _ => return Err(format!("{place}needs either player or camera")),
-            };
-        let hud = settings.choice("hud", HUD_CHOICES)?;
+        let view = match (settings.player("player")?, settings.values.get("camera")) {
+            (Some(player), None) => View::Player(player),
+            (None, Some(camera)) => {
+                let points = match camera {
+                    Value::Object(_) => campath::parse(camera.to_string().as_bytes(), campath::LEAST_TO_PLAY),
+                    _ => campath::load(&settings.path("camera")?),
+                };
+                View::Path(points.map_err(|e| format!("{place}camera: {e}"))?)
+            }
+            _ => return Err(format!("{place}needs either player or camera")),
+        };
+        let keep_kills = match settings.values.get("killfeed_keep") {
+            Some(value) => value.as_bool().ok_or_else(|| format!("{place}killfeed_keep must be true or false"))?,
+            None => false,
+        };
+        let look = Look {
+            hud: settings.choice("hud", HUD_CHOICES)?,
+            kills_of: settings.player("killfeed_player")?,
+            keep_kills,
+            mute: settings.sounds("mute")?,
+            game_settings: settings.game_settings("game_settings")?,
+        };
+        if look.hud == "none" && (look.kills_of.is_some() || look.keep_kills) {
+            return Err(format!("{place}killfeed_player and killfeed_keep need a hud with a kill feed, not none"));
+        }
         let slow = settings.integer("slow", 1, 10, Some(1))?;
         if self.fps * slow > MOST_FPS {
             return Err(format!(
@@ -235,7 +354,7 @@ impl Job {
         if !platform::can_write(folder) {
             return Err(format!("{place}cannot write to folder {}", folder.display()));
         }
-        Ok(Clip { number, start, end, view, hud, slow, output })
+        Ok(Clip { number, start, end, view, look, slow, output })
     }
 }
 
@@ -254,6 +373,42 @@ pub(crate) fn preset(name: &str) -> Result<&'static str, String> {
 
 pub(crate) fn hud(name: &str) -> Result<&'static str, String> {
     known(name, HUD_CHOICES).ok_or_else(|| format!("unknown hud: {name}"))
+}
+
+/// In the order of `SOUNDS`, each once.
+pub(crate) fn sounds(names: &[&str]) -> Result<Vec<&'static str>, String> {
+    if let Some(wrong) = names.iter().find(|n| !SOUNDS.contains(n)) {
+        return Err(format!("unknown sound: {wrong}"));
+    }
+    Ok(SOUNDS.iter().copied().filter(|s| names.contains(s)).collect())
+}
+
+/// The game reads them as one command, so nothing in them may begin another one.
+fn game_setting(name: &str, value: &str) -> Result<(String, String), String> {
+    let value = value.trim();
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err(format!("\"{name}\" is not the name of a setting"));
+    }
+    if OWN_SETTINGS.contains(&name.to_lowercase().as_str()) {
+        return Err(format!("{name} is set by FragFX itself"));
+    }
+    if value.len() > LONGEST_VALUE || value.contains(['"', ';']) || value.contains(char::is_control) {
+        return Err(format!("the value of {name} must be short and without quotes, semicolons and line breaks"));
+    }
+    Ok((name.into(), value.into()))
+}
+
+/// Reads settings as people type them: one in each line, first the name and then the value.
+pub fn game_settings(text: &str) -> Result<GameSettings, String> {
+    let lines = text.lines().enumerate().filter(|(_, line)| !line.trim().is_empty());
+    let settings = lines.map(|(at, line)| {
+        let (name, value) =
+            line.trim().split_once(char::is_whitespace).ok_or((at, "needs a name and a value".to_string()))?;
+        let value = value.trim();
+        let bare = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value);
+        game_setting(name, bare).map_err(|e| (at, e))
+    });
+    settings.collect::<Result<_, _>>().map_err(|(at, e)| format!("Game settings, line {}: {e}.", at + 1))
 }
 
 /// How the names of videos with this preset end.
@@ -290,5 +445,45 @@ pub(crate) mod tests {
     pub fn demo(folder: &Path, name: &str, ticks: i32) -> Demo {
         std::fs::write(folder.join(name), crate::demo::samples::Sample::new(ticks).file()).unwrap();
         Demo::read(folder.join(name)).unwrap()
+    }
+
+    #[test]
+    fn game_settings_are_read_line_by_line() {
+        let read = game_settings("viewmodel_fov 68\n\n  cl_crosshairsize   \"2.5\" \n").unwrap();
+        let expected = [("viewmodel_fov", "68"), ("cl_crosshairsize", "2.5")];
+        assert_eq!(read, expected.map(|(name, value)| (name.to_string(), value.to_string())));
+        for (wrong, problem) in [
+            ("a 1\n\nviewmodel_fov", "line 3: needs a name and a value"),
+            ("say hi; quit", "without quotes, semicolons"),
+            ("say \"a\" \"b\"", "without quotes, semicolons"),
+            ("+attack 1", "not the name of a setting"),
+            ("Host_Framerate 30", "set by FragFX itself"),
+        ] {
+            let text = game_settings(wrong).unwrap_err();
+            assert!(text.contains(problem), "{wrong}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_saved_job_reads_back_the_same() {
+        let folder = tempfile::tempdir().unwrap();
+        demo(folder.path(), "a.dem", 12800);
+        let file = folder.path().join("job.json");
+        let clip = json!({
+            "start": 1000, "end": 2000, "player": "76561198000000000", "hud": "crosshair", "output": "a.mp4",
+            "killfeed_player": "76561198000000001", "killfeed_keep": true, "mute": ["music", "radio", "music"],
+            "game_settings": {"viewmodel_fov": 68, "cl_crosshairsize": "2.5"},
+        });
+        let old = json!({"start": 1000, "end": 2000, "player": "76561198000000000", "output": "b.mp4"});
+        let json = json!({"demo": "a.dem", "crf": 20, "encoder_speed": "medium", "clips": [clip, old]});
+        std::fs::write(&file, json.to_string()).unwrap();
+        let job = Job::load(&file).unwrap();
+        assert_eq!((job.crf, job.encoder_speed), (Some(20), Some("medium")));
+        assert_eq!(job.clips[0].look.mute, ["radio", "music"]);
+        assert_eq!(job.clips[1].look, Look::default());
+        job.save(&file).unwrap();
+        let again = Job::load(&file).unwrap();
+        assert_eq!((again.crf, again.encoder_speed), (job.crf, job.encoder_speed));
+        assert!(again.clips.iter().zip(&job.clips).all(|(a, b)| a.look == b.look));
     }
 }

@@ -1,6 +1,8 @@
 #include "console.h"
 #include "camera.h"
 #include "hud.h"
+#include "killfeed.h"
+#include "mute.h"
 #include "recorder.h"
 #include "stats.h"
 #include <algorithm>
@@ -25,11 +27,15 @@ using Function = std::string (*)(const sdk::CCommand &); // returns the problem
 
 const struct { const char *name, *help; Function run; } kCommands[] = {
     {"afx_version", "Shows the FragFX version and hook status.", CmdVersion},
-    {"afx_record", "Records video: afx_record start <file> [fps] [h264|prores] [slow], afx_record stop.", recorder::Command},
+    {"afx_record", "Records video: afx_record start <file> [fps] [h264|prores] [slow] [crf], afx_record stop.", recorder::Command},
     {"afx_cam", "Free camera: afx_cam on|off, afx_cam speed|fov|roll <number>.", camera::Command},
     {"afx_path", "Camera path: afx_path add|list|clear|play|stop, afx_path remove <number>, afx_path save|load <file>.",
      camera::PathCommand},
-    {"afx_hud", "Chooses the visible HUD: afx_hud full|killfeed|none.", hud::Command},
+    {"afx_hud", "Chooses the visible HUD: afx_hud full|crosshair|killfeed|none.", hud::Command},
+    {"afx_killfeed", "Chooses the kills in the kill feed: afx_killfeed player <steamid64>, afx_killfeed all, afx_killfeed keep on|off.",
+     killfeed::Command},
+    {"afx_mute", "Mutes kinds of sounds: afx_mute <kind> [kind] [kind] [kind], afx_mute none. The kinds are radio, announcer, music and voice.",
+     mute::Command},
 };
 
 class Command : public sdk::ConCommand {

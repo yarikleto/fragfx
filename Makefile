@@ -5,8 +5,10 @@ CXXFLAGS := -arch x86_64 -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -fvi
             -mmacosx-version-min=11.0 -DGL_SILENCE_DEPRECATION -DAFX_VERSION='"$(VERSION)"'
 CORE     := src/core/console.cpp src/core/engine.cpp src/core/encoder.cpp src/core/recorder.cpp \
             src/core/soundtrack.cpp src/core/jobs.cpp src/core/camera.cpp src/core/campath.cpp src/core/hud.cpp \
-            src/core/background.cpp src/core/playback.cpp src/core/control.cpp src/core/note.cpp
+            src/core/background.cpp src/core/playback.cpp src/core/control.cpp src/core/note.cpp \
+            src/core/killfeed.cpp src/core/mute.cpp
 PLATFORM := src/platform/macos/main.cpp src/platform/macos/rebind.cpp src/platform/macos/window.cpp \
+            src/platform/macos/class_table.cpp \
             src/platform/unix/connection.cpp src/platform/unix/locked_file.cpp
 HEADERS  := $(wildcard src/core/*.h src/platform/*.h src/platform/macos/*.h)
 RUST     := Cargo.toml Cargo.lock $(shell find crates/fragfx crates/fragfx-core -type f)
@@ -47,6 +49,14 @@ build/note_test: tests/note_test.cpp src/core/note.cpp src/platform/unix/locked_
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/note_test.cpp src/core/note.cpp src/platform/unix/locked_file.cpp -o $@
 
+build/class_table_test.dylib: tests/class_table_test.cpp src/platform/macos/class_table.cpp $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/class_table_test.cpp src/platform/macos/class_table.cpp -o $@
+
+build/clean_test: tests/clean_test.cpp src/core/killfeed.cpp src/core/mute.cpp $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/clean_test.cpp src/core/killfeed.cpp src/core/mute.cpp -o $@
+
 build/fake_game: tests/fake_game.c Makefile
 	@mkdir -p build
 	$(CC) -arch x86_64 -Wall -Wextra tests/fake_game.c -o $@
@@ -55,7 +65,7 @@ build/fake_game: tests/fake_game.c Makefile
 PACKAGE := build/package/fragfx
 
 # Tests that need neither the game nor a window. All tests can run at the same time: make -j test
-CHECKS := check-core check-soundtrack check-campath check-control check-note check-render check-encoder check-launcher
+CHECKS := check-core check-soundtrack check-campath check-control check-class-table check-clean check-note check-render check-encoder check-launcher
 check: $(CHECKS)
 
 check-core:
@@ -70,6 +80,10 @@ check-campath: build/campath_test
 	./build/campath_test
 check-control: build/control_test
 	./build/control_test
+check-class-table: build/class_table_test.dylib
+	./build/class_table_test.dylib
+check-clean: build/clean_test
+	./build/clean_test
 check-note: build/note_test
 	./build/note_test
 check-render: all build/fake_game

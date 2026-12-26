@@ -57,6 +57,8 @@ If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the sam
 | `height` | Height of the video | 480 to 4320 | 720 |
 | `fps` | Frames per second | 24 to 2000 | 60 |
 | `preset` | Video format | `h264` or `prores` | `h264` |
+| `crf` | Quality of `h264`: a small number gives a better picture and a larger file | 1 to 51 | 16 |
+| `encoder_speed` | How much time `h264` takes to make the file smaller. The picture hardly changes | `ultrafast`, `superfast`, `veryfast`, `faster`, `fast`, `medium`, `slow`, `slower`, `veryslow` | `fast` |
 | `clips` | The clips to record | At least one | Required |
 
 ### Clip settings
@@ -66,7 +68,11 @@ If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the sam
 | `start`, `end` | Demo ticks. `start` must be more than two seconds after the start of the demo. |
 | `player` | SteamID64 in quotes. The clip shows this player's own view. |
 | `camera` | A [camera path](#camera-path-files), instead of `player`: the name of its file, or the points themselves. |
-| `hud` | `full` (default), `killfeed` or `none`, as in [`afx_hud`](/commands/afx_hud). |
+| `hud` | `full` (default), `killfeed`, `crosshair` or `none`, as in [`afx_hud`](/commands/afx_hud). |
+| `killfeed_player` | SteamID64 in quotes. The kill feed shows only the kills of this player, with a red frame. Without it, everybody's. |
+| `killfeed_keep` | `true`: kills stay until the end of the clip. Kills from before the clip do not appear. |
+| `mute` | A list of sounds to leave out: `radio`, `announcer`, `music`, `voice`, as in [`afx_mute`](/commands/afx_mute). |
+| `game_settings` | [Settings of the game](#game-settings) for this clip. |
 | `slow` | How many times slower than the match the video plays: a whole number from 1 (default) to 10. `fps` times `slow` can be at most 2000. |
 | `output` | The video file: `.mp4` for `h264`, `.mov` for `prores`. Names must not contain quotes. The CLI refuses a file that exists already; the app keeps it and shows the clip as finished. |
 
@@ -74,11 +80,44 @@ Every clip needs either `player` or `camera`, not both.
 
 A clip shows the player's view while they are alive. When they are dead, the game chooses what to show. If that is already so at the start of the clip, the result has a warning.
 
+### Clean clips
+
+This clip shows only the kills of its player, keeps them until the end, and has no radio, announcer or music:
+
+```json
+{ "start": 59000, "end": 60280, "output": "clean.mp4",
+  "player": "76561198000000000",
+  "hud": "crosshair",
+  "killfeed_player": "76561198000000000", "killfeed_keep": true,
+  "mute": ["radio", "announcer", "music"],
+  "game_settings": { "viewmodel_fov": 68 } }
+```
+
+::: tip The crosshair is missing or looks different?
+The game shows the crosshair that the player in the demo has chosen, and some players have one that you hardly see. For your own crosshair, add `"cl_show_observer_crosshair": 0` to `game_settings`. Then settings such as `cl_crosshairsize` work too.
+:::
+
+### Game settings
+
+`game_settings` changes settings that you know from the console of CS:GO, only for this clip. The next clip has your own settings again, and FragFX does not save the changes in your game.
+
+Write the name of a setting and its value. A value is a number, or a text in quotes. Commands do not work here, only settings.
+
+If the game does not know a setting or does not accept the value, the clip fails and tells you which one it was. Settings that FragFX needs itself, such as `host_framerate`, cannot be changed.
+
 ### Slow motion
 
 Write `"slow": 5` in a clip, and its video plays five times slower than the match. The game renders five times as many pictures, so the motion stays smooth, and you do not have to slow the clip down in your editor. Four seconds of the match become 20 seconds of video, and recording takes longer too.
 
 The sound is slowed with the picture, so it also gets deeper. If you do not want it, mute the clip in your editor.
+
+## Videos larger than your display
+
+The window of the game must fit on your display, or the video becomes smaller than you asked for. A MacBook, for example, often shows 1710 x 1107 points, too few for 1920 x 1080.
+
+FragFX therefore changes the resolution of the main display while it records, if it has a mode that is large enough. Everything on it looks smaller for this time. When the job is done, stopped or has crashed, the display changes back by itself.
+
+If you do not want that, switch off **Fit the display to large videos** in the app, or use [`--keep-display`](/cli/reference#fragfx-render) in the CLI. The video then has the size that fits, and the result says so. The same happens if no mode is large enough, for example for 3840 x 2160 on most MacBooks.
 
 ## Camera path files
 

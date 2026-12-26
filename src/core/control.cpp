@@ -5,6 +5,8 @@
 #include "console.h"
 #include "engine.h"
 #include "hud.h"
+#include "killfeed.h"
+#include "mute.h"
 #include "playback.h"
 #include "recorder.h"
 #include <algorithm>
@@ -69,13 +71,16 @@ std::string Numbers(const double *v) { return "[" + Number(v[0]) + "," + Number(
 std::string State() {
     const engine::Demo demo = engine::GetDemo();
     const camera::Status cam = camera::GetStatus();
+    std::string muted;
+    for (const std::string &kind : mute::Now()) muted += (muted.empty() ? "" : ",") + Quote(kind);
     const char *recording = recorder::IsRecording() ? "on" : recorder::IsIdle() ? "off" : "busy";
     return std::string("{\"state\":{\"playing\":") + YesNo(demo.playing && demo.inGame) + ",\"tick\":" + std::to_string(demo.tick) +
            ",\"total\":" + std::to_string(demo.totalTicks) + ",\"paused\":" + YesNo(demo.paused) +
            ",\"moving\":" + YesNo(playback::Busy()) + ",\"camera\":\"" + cam.mode + "\",\"position\":" + Numbers(cam.view.position) +
            ",\"angles\":" + Numbers(cam.view.angles) + ",\"fov\":" + Number(cam.view.fov) + ",\"speed\":" + Number(cam.speed) +
            ",\"watched\":\"" + std::to_string(engine::GetWatchedPlayer()) + "\",\"hud\":\"" + hud::Choice() +
-           "\",\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) + "}}";
+           "\",\"kills\":\"" + std::to_string(killfeed::Now().player) + "\",\"keep\":" + YesNo(killfeed::Now().keep) +
+           ",\"muted\":[" + muted + "],\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) + "}}";
 }
 
 std::string PathMessage(const Client &c) {
@@ -122,12 +127,11 @@ std::string Special(Client &c, long number, const std::string &line) {
     } else if (verb == "@stop") {
         camera::StopPath();
     } else if (verb == "@record") {
-        int fps = 0, slow = 0;
-        std::string preset;
-        words >> fps >> slow >> preset;
+        recorder::Settings settings;
+        words >> settings.fps >> settings.slow >> settings.preset >> settings.crf;
         const engine::Demo demo = engine::GetDemo();
         if (!demo.playing || !demo.inGame) return "play a demo first.";
-        if (!recorder::Begin(rest(), fps, slow, preset, false, error)) return error;
+        if (!recorder::Begin(rest(), settings, false, error)) return error;
         recorder::PlayDemoAtStart();
         g_recordingFor = c.connection;
     } else {

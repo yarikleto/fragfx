@@ -1,8 +1,9 @@
 //! What the app knows. The page gets a copy of it after each change and only draws it.
 use fragfx_core::clips::{self, Made, Part, Planned};
 use fragfx_core::demo::Demo;
+use fragfx_core::display;
 use fragfx_core::game::{self, Game};
-use fragfx_core::job::{Clip, Job, View};
+use fragfx_core::job::{Clip, Job, Look, View};
 use fragfx_core::leftovers;
 use fragfx_core::matches::Match;
 use fragfx_core::render::{self, Event, Options};
@@ -267,6 +268,7 @@ impl App {
         self.change(|a| {
             a.shown.problem = None;
             let changed = a.shown.settings.with(changes).and_then(|settings| {
+                restyle(a, &settings.clips)?;
                 regroup(a, &settings.clips)?;
                 a.shown.settings = settings;
                 Ok(())
@@ -469,8 +471,11 @@ impl App {
             a.shown.problem = None;
             let settings = a.shown.settings.clips.clone();
             let (_, m) = a.demo.clone().ok_or("no demo is open")?;
-            let hud = Some(studio.game.hud).filter(|h| !h.is_empty()).unwrap_or(settings.hud.clone());
-            add_to_made(a, |list| list.add_part(&m, Part { start, end, view, hud }, &settings))
+            let mut look = settings.look(&view)?;
+            if let Some(now) = studio.game.look() {
+                look = Look { game_settings: look.game_settings, ..now };
+            }
+            add_to_made(a, |list| list.add_part(&m, Part { start, end, view, look }, &settings))
         })
     }
 
@@ -486,7 +491,7 @@ impl App {
         let view = player.unwrap_or(View::Path(Vec::new()));
         let clips: Vec<_> = self.lock().jobs.iter().flat_map(|j| &j.clips).map(|c| c.output.clone()).collect();
         let file = clips::recording(&m, &demo, game.tick, &view, &settings, &clips)?;
-        self.studio.record(&file, settings.fps, settings.slow, &settings.preset)
+        self.studio.record(&file, settings.fps, settings.slow, &settings.preset, settings.quality())
     }
 
     pub fn shown_studio_window(&self) -> StudioWindow {
@@ -631,6 +636,17 @@ impl App {
         Ok(())
     }
 
+    /// Whether rendering the clips that wait would change the resolution of the display.
+    pub fn changes_display(&self) -> bool {
+        let sizes: Vec<_> = {
+            let shown = &self.lock().shown;
+            let waits = |j: &&ShownJob| j.clips.iter().any(|c| c.state != ClipState::Ready);
+            let sizes = shown.jobs.iter().filter(waits).map(|j| (j.width, j.height));
+            sizes.filter(|_| shown.settings.change_display).collect()
+        };
+        sizes.into_iter().any(|(width, height)| display::would_change(width, height))
+    }
+
     /// Asks the renderer to stop. The clips that are not finished wait again.
     pub fn stop(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
@@ -658,7 +674,12 @@ impl App {
     fn render_job(&self, setup: &Setup, id: usize, job: &Job) {
         let log = self.folder.join("game.log");
         let _ = fs::create_dir_all(&self.folder);
-        let options = Options { timeout: Duration::from_secs(120), game_log: &log, cancelled: &self.cancelled };
+        let options = Options {
+            timeout: Duration::from_secs(120),
+            game_log: &log,
+            cancelled: &self.cancelled,
+            keep_display: !self.lock().shown.settings.change_display,
+        };
         let report = render::render(setup, job, &options, &mut |event| {
             self.change(|a| match event {
                 Event::Progress { number, share } => {
@@ -669,6 +690,7 @@ impl App {
                     update(a, id, number, |c| (c.state, c.note) = (state, error.map(Into::into)));
                     mark_next(a, id, job, number);
                 }
+                Event::Display { .. } => {} // the page has said it before
                 Event::Problem { .. } => {} // the report has it, for each clip
                 Event::Interrupted { text } => add_message(a, text),
             })
@@ -716,7 +738,7 @@ fn show_clip(clip: &Clip, tickrate: f64) -> ShownClip {
         name: clip.output.file_name().unwrap_or_default().to_string_lossy().into_owned(),
         output: clip.output.clone(),
         camera: matches!(clip.view, View::Path(_)),
-        hud: clip.hud,
+        hud: clip.look.hud,
         slow: clip.slow,
         seconds: (clip.end - clip.start) as f64 / tickrate * clip.slow as f64,
         state: ClipState::Waiting,
@@ -785,6 +807,35 @@ fn show_made(a: &mut Inner, at: Option<usize>, list: Made) {
             a.jobs.push(list.job);
         }
     }
+}
+
+/// Gives the clips that are not recorded yet what has changed in how clips look and sound.
+fn restyle(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
+    let before = a.shown.settings.clips.clone();
+    settings.look(&View::Path(Vec::new()))?; // mistakes are also told when no clip waits
+    let mut changed = Vec::new();
+    for at in 0..a.jobs.len() {
+        let Some(mut list) = made(a, at) else { continue };
+        let waits =
+            |c: &&mut Clip| a.shown.jobs[at].clips.iter().any(|s| s.number == c.number && s.state != ClipState::Ready);
+        let mut other = false;
+        for clip in list.job.clips.iter_mut().filter(waits) {
+            let old = clip.look.clone();
+            settings.update(&before, &mut clip.look, &clip.view)?;
+            other |= clip.look != old;
+        }
+        if other {
+            changed.push((at, list));
+        }
+    }
+    if a.shown.rendering && !changed.is_empty() {
+        return Err("These settings can be changed when rendering is done.".into());
+    }
+    for (at, list) in changed {
+        list.job.save(&list.file)?;
+        a.jobs[at] = list.job;
+    }
+    Ok(())
 }
 
 /// Gives the clips that are not recorded yet these settings. They leave lists with recorded clips, because a list has
@@ -1118,6 +1169,31 @@ mod tests {
         let state = |name: &str, state| (name.to_string(), state);
         let made = [state("r01_kolt_1k.mp4", ClipState::Ready), state("r02_brisk_1k.mp4", ClipState::Waiting)];
         assert_eq!(states(&app)[1], made);
+    }
+
+    #[test]
+    fn a_new_look_reaches_the_clips_that_wait() {
+        let (folder, app) = with_match();
+        let file = folder.path().join("videos/match/match.json");
+        let looks = || Job::load(&file).unwrap().clips.into_iter().map(|c| c.look).collect::<Vec<_>>();
+        app.make_clips(&[0, 2]).unwrap();
+        assert_eq!(
+            looks().iter().map(|l| (l.kills_of, l.keep_kills)).collect::<Vec<_>>(),
+            [(Some(39734273), true), (Some(39734274), true)]
+        );
+        finish(&app, 0, 0);
+        change_clips(&app, |c| (c.own_kills, c.mute) = (false, vec!["radio".into()]));
+        change_clips(&app, |c| c.game_settings = "viewmodel_fov 68".into());
+        let looks = looks();
+        assert_eq!((looks[0].kills_of, looks[0].mute.len(), looks[0].game_settings.len()), (Some(39734273), 0, 0));
+        assert_eq!((looks[1].kills_of, looks[1].mute.len(), looks[1].game_settings.len()), (None, 1, 1));
+
+        change_clips(&app, |c| c.game_settings = "viewmodel_fov 68\nfov".into());
+        assert!(problem(&app).contains("line 2"), "{}", problem(&app));
+        assert_eq!(app.shown().settings.clips.game_settings, "viewmodel_fov 68");
+        app.change(|a| a.shown.rendering = true);
+        change_clips(&app, |c| c.keep_kills = false);
+        assert!(problem(&app).contains("when rendering is done"));
     }
 
     #[test]

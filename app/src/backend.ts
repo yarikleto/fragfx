@@ -10,6 +10,7 @@ export type Settings = {
   full_screen: boolean
   game_options: string
   look_for_updates: boolean
+  change_display: boolean
   clips: ClipSettings
   studio: { pin: boolean }
   recent_demos: { file: string; map: string; score: [number, number] }[]
@@ -18,15 +19,21 @@ export type ClipSettings = {
   before: number
   after: number
   hud: Hud
+  own_kills: boolean
+  keep_kills: boolean
+  mute: Sound[]
+  game_settings: string
   slow: number
   preset: Preset
+  crf: number
   fps: number
   width: number
   height: number
   folder: string | null
 }
 type Changes = Partial<Omit<Settings, 'clips'>> & { clips?: Partial<ClipSettings> }
-export type Hud = 'full' | 'killfeed' | 'none'
+export type Hud = 'full' | 'killfeed' | 'crosshair' | 'none'
+export type Sound = 'radio' | 'announcer' | 'music' | 'voice'
 export type Preset = 'h264' | 'prores'
 export type Clip = {
   number: number
@@ -99,6 +106,7 @@ export const backend = {
   chooseClipFolder: () => invoke('choose_clip_folder'),
   removeClip: (job: number, clip: number) => invoke('remove_clip', { job, clip }),
   render: () => invoke('render'),
+  changesDisplay: () => inOrder<boolean>('changes_display', {}),
   stop: () => invoke('stop'),
   closeProblem: () => invoke('close_problem'),
   showInFolder: (job: number, clip: number) => invoke('show_in_folder', { job, clip }),

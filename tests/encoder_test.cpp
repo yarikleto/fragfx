@@ -1,5 +1,5 @@
 // Encodes without the game.
-// Usage: encoder_test <output.mov> [frames]
+// Usage: encoder_test <output.mov> [frames] [crf] [speed]
 //        encoder_test mux <video> <wav> <output.mov> <seconds> <slow>
 #include "../src/core/encoder.h"
 #include <cstdio>
@@ -16,13 +16,16 @@ int main(int argc, char **argv) {
     }
     const int w = 320, h = 180, frames = argc > 2 ? atoi(argv[2]) : 120;
     std::string error, out = argv[1], ffmpeg = encoder::Ffmpeg();
+    encoder::Quality quality;
+    if (argc > 3) quality.crf = atoi(argv[3]);
+    if (argc > 4) quality.speed = argv[4];
     encoder::VideoPipe pipe;
     std::vector<unsigned char> px(w * h * 4);
-    bool ok = !ffmpeg.empty() && pipe.Open(ffmpeg, out, out + ".log", w, h, 60, encoder::Preset::H264, error);
+    bool ok = !ffmpeg.empty() && pipe.Open(ffmpeg, out, out + ".log", w, h, 60, encoder::Preset::H264, quality, error);
     for (int f = 0; ok && f < frames; f++) {
         for (int i = 0; i < w * h; i++) { // top half red, bottom half blue, in bottom-up BGRA
             bool top = i >= w * h / 2;
-            px[i * 4] = top ? 0 : 255, px[i * 4 + 1] = 0, px[i * 4 + 2] = top ? 255 : 0, px[i * 4 + 3] = 255;
+            px[i * 4] = top ? 0 : 255, px[i * 4 + 1] = i % w > w / 2 ? rand() % 256 : 0, px[i * 4 + 2] = top ? 255 : 0, px[i * 4 + 3] = 255;
         }
         ok = pipe.Write(px.data(), px.size(), error);
     }

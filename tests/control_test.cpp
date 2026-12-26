@@ -4,6 +4,8 @@
 #include "../src/core/control.h"
 #include "../src/core/engine.h"
 #include "../src/core/hud.h"
+#include "../src/core/killfeed.h"
+#include "../src/core/mute.h"
 #include "../src/core/playback.h"
 #include "../src/core/recorder.h"
 #include <cerrno>
@@ -34,6 +36,12 @@ bool Exec(const std::string &command) { return g_done += "exec " + command + ";"
 namespace hud {
 const std::string &Choice() { static std::string choice = "full"; return choice; }
 } // namespace hud
+namespace killfeed {
+const Choice &Now() { static Choice choice{76561198000000002, true}; return choice; }
+} // namespace killfeed
+namespace mute {
+const std::vector<std::string> &Now() { static std::vector<std::string> kinds = {"radio", "music"}; return kinds; }
+} // namespace mute
 namespace background {
 bool Keep(Reason, bool on) { return g_done += on ? "keep;" : "", true; }
 } // namespace background
@@ -52,8 +60,8 @@ void Jump(int tick, bool playOn) { g_done += "jump " + std::to_string(tick) + (p
 bool Busy() { return false; }
 } // namespace playback
 namespace recorder {
-bool Begin(const std::string &file, int fps, int slow, const std::string &preset, bool, std::string &) {
-    g_done += "record " + file + " " + std::to_string(fps * slow) + " " + preset + ";";
+bool Begin(const std::string &file, const Settings &s, bool, std::string &) {
+    g_done += "record " + file + " " + std::to_string(s.fps * s.slow) + " " + s.preset + " " + std::to_string(s.crf) + ";";
     return g_idle = false, true;
 }
 void PlayDemoAtStart() {}
@@ -147,6 +155,7 @@ int main(int argc, char **argv) {
     std::string first = Say(a, ""), second = Say(b, "");
     Expect("says its version first", !first.compare(0, 9, "{\"hello\":") && Has(second, "hello"));
     Expect("tells the state", Has(first, "\"tick\":77,\"total\":1000") && Has(first, "\"watched\":\"76561198000000001\""));
+    Expect("tells what is seen and heard", Has(first, "\"kills\":\"76561198000000002\",\"keep\":true,\"muted\":[\"radio\",\"music\"]"));
     Expect("does not repeat a state that did not change", Count(Say(a, "", 200), "{\"state\"") <= 1); // one a second shows that it is alive
     Expect("shows that it is alive", Has(Say(a, "", 1100), "state"));
 
@@ -170,8 +179,8 @@ int main(int argc, char **argv) {
     Expect("tells about the record key", control::RecordKey() && Has(Say(a, ""), "{\"key\":\"record\"}"));
 
     g_done.clear();
-    Say(a, "30 @record 60 5 prores /my videos/x.mov\n");
-    Expect("records", g_done == "record /my videos/x.mov 300 prores;" && !g_idle);
+    Say(a, "30 @record 60 5 h264 20 /my videos/x.mp4\n");
+    Expect("records", g_done == "record /my videos/x.mp4 300 h264 20;" && !g_idle);
     close(a);
     Run(60);
     Expect("ends the recording of somebody who left", g_idle && Has(Say(b, ""), "{\"recorded\":{\"file\":\"/video.mov\""));

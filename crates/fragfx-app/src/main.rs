@@ -140,6 +140,11 @@ fn render(app: State<Arc<App>>, window: WebviewWindow) {
 }
 
 #[tauri::command(async)]
+fn changes_display(app: State<Arc<App>>) -> bool {
+    app.changes_display()
+}
+
+#[tauri::command(async)]
 fn stop(app: State<Arc<App>>) {
     app.stop();
 }
@@ -277,6 +282,7 @@ fn main() {
             choose_clip_folder,
             remove_clip,
             render,
+            changes_display,
             stop,
             close_problem,
             video,

@@ -2,6 +2,7 @@
 pub mod campath;
 pub mod clips;
 pub mod demo;
+pub mod display;
 pub mod game;
 pub mod job;
 pub mod leftovers;

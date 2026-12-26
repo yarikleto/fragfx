@@ -9,6 +9,12 @@ namespace encoder {
 
 enum class Preset { H264, ProRes };
 
+// For H.264 only: 1 is the best picture, 51 the smallest file. Slower speeds make smaller files.
+struct Quality {
+    int crf = 16;
+    std::string speed = "fast";
+};
+
 // $AFX_FFMPEG, which `fragfx` sets when it starts the game. Empty if that is not a program.
 std::string Ffmpeg();
 
@@ -16,7 +22,7 @@ class VideoPipe {
 public:
     // Frames are BGRA, bottom row first (OpenGL order). Messages from ffmpeg go to logPath.
     bool Open(const std::string &ffmpeg, const std::string &out, const std::string &logPath, int width, int height,
-              int fps, Preset preset, std::string &error);
+              int fps, Preset preset, const Quality &quality, std::string &error);
     bool Write(const void *data, size_t size, std::string &error); // blocks while ffmpeg is busy
     bool Close(std::string &error);                                // waits until the file is complete
     bool IsOpen() const { return fd_ >= 0; }

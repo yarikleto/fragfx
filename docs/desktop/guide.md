@@ -27,7 +27,7 @@ A demo is a recording of a match, a file that ends with `.dem`.
    | --- | --- |
    | Before the first kill, After the last kill | How many seconds the clip shows before and after |
    | Speed | **2x slower** and **5x slower** give you smooth slow motion. The video is already slow, so do not slow it down again in your editor. The sound is slower and deeper too |
-   | HUD | Everything the game shows on the screen, only the list of kills, or a clean picture |
+   | HUD | Everything the game shows on the screen, only the list of kills, the list with the crosshair (**Crosshair**), or a clean picture |
 
 5. Click **Make clips**. They wait for you in **Export**, and you can choose more.
 
@@ -95,6 +95,19 @@ You choose a few views, called points, and the camera flies smoothly through the
 
 FragFX remembers the flight of every demo, also when you quit the app or the game crashes. **Save path** and **Open path** are for flights that you want to use elsewhere, such as in a [job file](/guides/render-jobs#camera-path-files).
 
+### Kill feed and sounds
+
+The panel on the right also chooses what the game shows and plays:
+
+| Setting | What it does |
+| --- | --- |
+| HUD | Everything, only the list of kills, the list with the crosshair (**Crosshair**), or nothing |
+| Only kills of | The list shows only the kills of the player that you watch now, also if you watch somebody else later |
+| Kills stay | Kills do not disappear from the list. After a jump it starts empty |
+| Mute | Leaves out radio messages, the announcer, the music or voice chat |
+
+You see and hear the change at once. A recording and a clip that you make here get the same.
+
 ### Record what you see
 
 Click **Record** or press <kbd>V</kbd>, and again to stop. The game looks slow meanwhile. That is normal: it saves every single picture, and the video plays smoothly. Then **Show in Finder** shows the file.
@@ -125,9 +138,24 @@ Click **Export** at the top. FragFX can record many clips while you do something
    | Setting | What it does |
    | --- | --- |
    | Made for | **Editing** makes large files that every editor cuts smoothly (ProRes). **Sharing** makes small files to send and upload (H.264) |
+   | Quality | Only for **Sharing**. **Small file** is enough for messengers, **Highest** is for a video that you cut again |
    | Your timeline | The frames per second of your project in the editor |
    | Picture size | The size of the videos |
    | Save in | The folder for your videos. Each demo gets its own folder in it. Without a choice, this is **Movies**, **FragFX** |
+   | Fit the display to large videos | If a video does not fit on your display, everything on it looks smaller while FragFX renders. Then it changes back by itself. If you switch this off, such videos become smaller than chosen |
+
+   Click **Kill feed, sounds, game settings** for more:
+
+   | Setting | What it does |
+   | --- | --- |
+   | Only the kills of the clip’s player | The kill feed shows nobody else's kills. For clips that show a player's view |
+   | Kills stay until the end | You see all kills of the clip when it ends |
+   | Mute | Leaves out radio messages, the announcer, the music or voice chat |
+   | Game settings | For people who know the console of CS:GO: a name and a value in each line, such as `viewmodel_fov 68`. They are only for the clips, and [your game stays as it is](/guides/render-jobs#game-settings) |
+
+   ::: tip You chose **Crosshair**, but see none?
+   The game shows the crosshair that the player in the demo has chosen, and some players have one that you hardly see. For your own crosshair, write `cl_show_observer_crosshair 0` into **Game settings**.
+   :::
 
 2. Click **Render**. CS:GO opens by itself, records one clip after another and closes. Steam must be running. Leave the game window alone meanwhile.
 3. **Drag** a finished clip straight into your video editor. You can also click its picture to watch it, or the folder to find the file.

@@ -3,6 +3,8 @@
 #include "console.h"
 #include "engine.h"
 #include "hud.h"
+#include "killfeed.h"
+#include "mute.h"
 #include "playback.h"
 #include "recorder.h"
 #include <algorithm>
@@ -11,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 namespace {
@@ -19,13 +22,15 @@ namespace {
 constexpr double kLoadingScreenSeconds = 5;
 constexpr double kSpareSeconds = 0.1; // between preparing the recorder and the clip, for a slow frame
 constexpr int kLateStarts = 3;        // a busy computer can have slower frames; then the clip starts again
-constexpr uint64_t kSteamIdBase = 76561197960265728ull; // SteamID64 of account 0
 
 struct Clip {
     int number = 0, start = 0, end = 0, slow = 1;
     unsigned account = 0; // the player whose view is shown, unless there is a camera path
     std::vector<campath::Point> path;
     std::string hud, output;
+    killfeed::Choice kills;
+    std::vector<std::string> muted;
+    std::vector<std::pair<std::string, std::string>> settings; // names and values of the game's variables
 };
 
 enum class Step { Inactive, Menu, Loading, Next, Seeking, Waiting, Recording, LastFrame, Finishing, Done };
@@ -39,8 +44,9 @@ size_t g_next = 0;     // index of the clip after the current one
 int g_lateStarts = 0;
 std::string g_failure; // why the current clip cannot be used even though it was recorded
 
-std::string g_demo, g_preset = "h264", g_statusPath;
-int g_fps = 60;
+std::string g_demo, g_statusPath;
+recorder::Settings g_video; // slow is set for each clip
+std::map<std::string, std::string> g_usersSettings; // the values before the job, of all that it has changed
 double g_tickRate = 64;
 std::vector<Clip> g_clips;
 
@@ -74,15 +80,28 @@ bool Load() {
         std::string key;
         words >> key;
         if (key == "demo") g_demo = line.substr(5);
-        else if (key == "fps") words >> g_fps;
-        else if (key == "preset") words >> g_preset;
+        else if (key == "fps") words >> g_video.fps;
+        else if (key == "preset") words >> g_video.preset;
+        else if (key == "crf") words >> g_video.crf;
+        else if (key == "speed") words >> g_video.speed;
         else if (key == "tickrate") words >> g_tickRate;
         else if (key == "clip") {
             Clip c;
             words >> c.number >> c.start >> c.end >> c.account >> c.hud >> c.slow;
             std::getline(words >> std::ws, c.output);
             g_clips.push_back(c);
-        } else if (key == "point" && !g_clips.empty()) { // belongs to the clip before it
+        } else if (g_clips.empty()) {
+            continue;
+        } else if (key == "killfeed") { // this and the following belong to the clip before them
+            words >> g_clips.back().kills.player >> g_clips.back().kills.keep;
+        } else if (key == "mute") {
+            for (std::string kind; words >> kind;) g_clips.back().muted.push_back(kind);
+        } else if (key == "set") {
+            std::string name, value;
+            words >> name;
+            std::getline(words >> std::ws, value);
+            g_clips.back().settings.push_back({name, value});
+        } else if (key == "point") {
             campath::Point p;
             words >> p.tick;
             for (double &v : p.view.position) words >> v;
@@ -113,20 +132,54 @@ void Fail(const std::string &why) {
     Enter(Step::Next);
 }
 
-// Empty if the clip's player is in the demo at this point.
-std::string MissingPlayer() {
+// Empty if the player is in the demo at this point.
+std::string MissingPlayer(uint64_t player) {
     std::string list;
     for (auto &p : engine::GetPlayers()) {
-        if (p.steamId == kSteamIdBase + Current().account) return "";
+        if (p.steamId == player) return "";
         list += (list.empty() ? "" : ", ") + p.name + " (" + std::to_string(p.steamId) + ")";
     }
-    return "player " + std::to_string(kSteamIdBase + Current().account) +
-           " is not in the demo at this point. Players: " + (list.empty() ? "none" : list);
+    return "player " + std::to_string(player) + " is not in the demo at this point. Players: " + (list.empty() ? "none" : list);
+}
+
+std::string SetCommand(const std::string &name, const std::string &value) { return name + " \"" + value + "\""; }
+
+// The game saves its settings when it quits, which can also happen in the middle of a clip.
+void RestoreAtQuit() {
+    for (const auto &[name, value] : g_usersSettings) engine::ExecNow(SetCommand(name, value));
+}
+
+bool SetForClip(const Clip &c, std::string &error) {
+    static bool hooked = false;
+    if (!c.settings.empty() && !hooked && !(hooked = engine::HookQuit(RestoreAtQuit)))
+        return error = "game settings cannot be changed in this game version", false;
+    for (const auto &[name, value] : c.settings) {
+        std::string users;
+        if (!engine::GetCvar(name.c_str(), users)) return error = "the game does not know the setting " + name, false;
+        g_usersSettings.insert({name, users});
+        engine::Exec(SetCommand(name, value));
+    }
+    return true;
+}
+
+// Names the first setting that the game has not taken over.
+std::string RefusedSetting() {
+    for (const auto &[name, value] : Current().settings) {
+        std::string now;
+        engine::GetCvar(name.c_str(), now);
+        char *end = nullptr;
+        const double wanted = strtod(value.c_str(), &end);
+        const bool number = !value.empty() && !*end;
+        if (now != value && !(number && wanted == strtod(now.c_str(), nullptr)))
+            return "the game does not accept " + value + " for the setting " + name + "; it stays at " + now;
+    }
+    return "";
 }
 
 void StartClip() {
     std::string error;
     camera::Off();
+    for (const auto &[name, value] : g_usersSettings) engine::Exec(SetCommand(name, value));
     if (g_next == g_clips.size()) {
         hud::Set("full", error);
         Report("finished");
@@ -140,7 +193,10 @@ void StartClip() {
     int target = std::max(1, c.start - int(2 * g_tickRate));
     playback::Leave();
     engine::Exec("spec_autodirector 0");
-    if (!hud::Set(c.hud, error)) return Fail(error);
+    // Kills are kept from the first frame on, so none of the seconds before the clip may appear.
+    killfeed::Block(c.kills.keep);
+    if (!hud::Set(c.hud, error) || !killfeed::Set({c.kills.player, false}, error) || !mute::Set(c.muted, error) || !SetForClip(c, error))
+        return Fail(error);
     if (!c.path.empty()) {
         if (!camera::Play(c.path, error)) return Fail(error);
     } else {
@@ -171,7 +227,7 @@ void OnTick() {
     ReportProgress(demo);
 
     const bool running = demo.playing && demo.inGame;
-    const double ticksPerFrame = g_tickRate / (g_fps * (g_next ? Current().slow : 1));
+    const double ticksPerFrame = g_tickRate / (g_video.fps * (g_next ? Current().slow : 1));
     std::string error;
 
     switch (g_step) {
@@ -196,13 +252,16 @@ void OnTick() {
             return;
         }
         if (g_moved < 5) return;
-        if (Current().path.empty() && !(error = MissingPlayer()).empty()) return Fail(error);
+        if (Current().path.empty()) error = MissingPlayer(engine::kFirstSteamId + Current().account);
+        if (error.empty() && Current().kills.player) error = MissingPlayer(Current().kills.player);
+        if (error.empty()) error = RefusedSetting();
+        if (!error.empty()) return Fail(error);
         playback::Arrive();
         return Enter(Step::Waiting);
 
     case Step::Waiting:
         // spec_lock_to_accountid alone takes seconds to switch; ask directly until the view is right.
-        g_otherView = Current().path.empty() ? engine::GetWatchedPlayer() != kSteamIdBase + Current().account
+        g_otherView = Current().path.empty() ? engine::GetWatchedPlayer() != engine::kFirstSteamId + Current().account
                                              : !camera::Playing();
         if (g_otherView && Current().path.empty() && g_passes % 10 == 1)
             engine::Exec("spec_player_by_accountid " + std::to_string(Current().account));
@@ -215,7 +274,8 @@ void OnTick() {
         if (recorder::IsIdle()) {
             const int frames = recorder::kPrepareFrames + recorder::kTriggerFrames;
             if (demo.tick + std::ceil(frames * ticksPerFrame + kSpareSeconds * g_tickRate) < Current().start) return;
-            if (!recorder::Begin(Current().output, g_fps, Current().slow, g_preset, true, error)) return Fail(error);
+            g_video.slow = Current().slow;
+            if (!recorder::Begin(Current().output, g_video, true, error)) return Fail(error);
         }
         if (demo.tick + std::ceil(recorder::kTriggerFrames * ticksPerFrame) < Current().start) return;
         if (!recorder::Ready()) {
@@ -229,6 +289,8 @@ void OnTick() {
         }
         g_lateStarts = 0;
         recorder::Trigger();
+        killfeed::Set(Current().kills, error);
+        killfeed::Block(false);
         return Enter(Step::Recording);
 
     case Step::Recording:

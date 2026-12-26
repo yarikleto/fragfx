@@ -17,9 +17,15 @@ struct Result {
 std::string Command(const sdk::CCommand &args); // afx_record
 void OnTick();                                  // every main-loop pass
 
-// Prepares a recording. The video has this fps and is so many times slower than the match.
-// With hold, it waits in the Ready state for Trigger(); otherwise it starts by itself.
-bool Begin(const std::string &file, int fps, int slow, const std::string &preset, bool hold, std::string &error);
+struct Settings {
+    int fps = 60;  // of the video
+    int slow = 1;  // how many times slower than the match it is
+    std::string preset = "h264";
+    int crf = 0;       // for H.264, 1 to 51; 0 for the usual quality
+    std::string speed; // of the encoder of H.264; empty for the usual one
+};
+// Prepares a recording. With hold, it waits in the Ready state for Trigger(); otherwise it starts by itself.
+bool Begin(const std::string &file, const Settings &settings, bool hold, std::string &error);
 bool Ready();
 void Trigger();       // the first frame follows within kTriggerFrames frames
 void Stop();          // completes the file; IsIdle() turns true when it is done

@@ -2,7 +2,7 @@ import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { backend, type ClipSettings, type Match, type Moment, type Planned } from './backend'
-import { Choice, Icon, Slider } from './parts'
+import { Choice, HudChoice, Icon, Slider } from './parts'
 
 type Filter = 'multi' | 'headshots' | 'awp' | 'all'
 
@@ -77,7 +77,7 @@ export function MatchView({ match, name, settings, clips, filesOver, inert, hidd
           <Slider label="Before the first kill" value={before} min={0.5} max={10} step={0.5} unit="s" onChange={(before) => change({ before })} />
           <Slider label="After the last kill" value={after} min={0.5} max={10} step={0.5} unit="s" onChange={(after) => change({ after })} />
           <div data-control="speed-of-clip"><Choice label="Speed" value={slow} onChange={(slow) => change({ slow })} options={[[1, 'Normal'], [2, '2x slower'], [5, '5x slower']]} /></div>
-          <Choice label="HUD" value={settings.hud} onChange={(hud) => change({ hud })} options={[['full', 'Full'], ['killfeed', 'Kill feed'], ['none', 'None']]} />
+          <HudChoice value={settings.hud} onChange={(hud) => change({ hud })} />
           <Deaths planned={planned} />
           <GlassButton size="lg" material="tinted" className="wide main-action" disabled={!planned.length} onClick={make}>
             {planned.length > 1 ? `Make ${planned.length} clips` : 'Make clip'}

@@ -1,8 +1,8 @@
 import { GlassCard } from '@ui/liquid-glass/glass-card'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { backend, type Settings, type State } from './backend'
 import { useStudio } from './studio-state'
-import { Choice, PathField, PictureSize, SwapButton } from './parts'
+import { Check, Choice, PathField, PictureSize, SwapButton, TextField } from './parts'
 
 export function GamePanel({ state, problems, onClose }: { state: State; problems: State['checks']; onClose: () => void }) {
   const { settings } = state
@@ -34,7 +34,7 @@ export function GamePanel({ state, problems, onClose }: { state: State; problems
           </PathField>
           <PictureSize width={settings.width} height={settings.height} onChange={change} />
           <Choice label="Show as" value={settings.full_screen ? 'full' : 'window'} onChange={(v) => change({ full_screen: v === 'full' })} options={[['window', 'Window'], ['full', 'Full screen']]} />
-          <GameOptions value={settings.game_options} onChange={(game_options) => change({ game_options })} />
+          <TextField label="More game options" placeholder="+exec movie.cfg" value={settings.game_options} onChange={(game_options) => change({ game_options })} />
           {state.game === 'other' && !connected ? (
             <p className="ready">CS:GO is open, but not from here. Close it in the game first.</p>
           ) : state.game !== 'off' ? (
@@ -43,29 +43,10 @@ export function GamePanel({ state, problems, onClose }: { state: State; problems
             <SwapButton key="start" material="tinted" className="wide main-action" disabled={blocked || state.rendering} onClick={backend.startGame}>Start CS:GO</SwapButton>
           )}
           <p className="note">Always starts with -insecure, for demos and movies only. Your normal CS:GO stays as it is.</p>
-          <label className="check">
-            <input type="checkbox" checked={settings.look_for_updates} onChange={(e) => change({ look_for_updates: e.target.checked })} />
-            Tell me about new FragFX versions
-          </label>
+          <Check label="Tell me about new FragFX versions" value={settings.look_for_updates} onChange={(look_for_updates) => change({ look_for_updates })} />
           <p className="note" data-control="version" tabIndex={-1}>FragFX {state.version}{connected && ', connected to the game'}</p>
         </div>
       </GlassCard>
     </div>
-  )
-}
-
-/** Saved when the user is done typing, not after each letter. */
-function GameOptions({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const [text, setText] = useState(value)
-  useEffect(() => setText(value), [value])
-  const save = () => text !== value && onChange(text)
-  const last = useRef(save)
-  last.current = save
-  useEffect(() => () => void last.current(), []) // the panel can close before the field loses the focus
-  return (
-    <label className="field">
-      <span>More game options</span>
-      <input placeholder="+exec movie.cfg" spellCheck={false} autoCorrect="off" autoCapitalize="off" value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} />
-    </label>
   )
 }

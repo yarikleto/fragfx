@@ -46,7 +46,7 @@ Every frame is rendered and saved, however long it takes. An M5 Mac records abou
 
 ## Why is my video smaller than I asked for?
 
-The video has the resolution of the game window, and the game limits it to the size of your display.
+The video has the resolution of the game window, and the game limits it to the size of your display. When you render clips, FragFX can [change the display for larger videos](/guides/render-jobs#videos-larger-than-your-display).
 
 ## Why does my video have no sound?
 

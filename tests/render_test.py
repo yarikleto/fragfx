@@ -85,7 +85,7 @@ class RenderTest(unittest.TestCase):
         self.write("job.json", job if isinstance(job, bytes) else json.dumps(job).encode())
         env = dict(os.environ, HOME=self.dir, PATH=self.dir + ":" + os.environ["PATH"], RUNNING=running, GAME_DIR=self.dir,
                    FAKE=fake, FAKE_DIR=self.dir)
-        return subprocess.Popen([FRAGFX, "render", self.path("job.json"), "--timeout", timeout], env=env,
+        return subprocess.Popen([FRAGFX, "render", self.path("job.json"), "--timeout", timeout, "--keep-display"], env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def render(self, job, *args, **kwargs):
@@ -138,6 +138,21 @@ class RenderTest(unittest.TestCase):
             "clip 2: needs either player or camera": {"demo": "ok.dem", "clips": [self.clip(), self.clip(2, camera=GOOD_PATH)]},
             "clip 1: camera: cannot read": {"demo": "ok.dem", "clips": [self.clip(player=None, camera="none.json")]},
             "clip 1: camera is missing": {"demo": "ok.dem", "clips": [self.clip(player=None, camera=5)]},
+            "clip 1: killfeed_player must be a SteamID64": {"demo": "ok.dem", "clips": [self.clip(killfeed_player="me")]},
+            "clip 1: killfeed_keep must be true or false": {"demo": "ok.dem", "clips": [self.clip(killfeed_keep="yes")]},
+            "clip 2: killfeed_player and killfeed_keep need a hud": {"demo": "ok.dem", "clips": [self.clip(), self.clip(2, hud="none", killfeed_player=PLAYER)]},
+            "clip 1: killfeed_player and killfeed_keep need a hud": {"demo": "ok.dem", "clips": [self.clip(hud="none", killfeed_keep=True)]},
+            "clip 1: mute must be a list with any of: radio, announcer, music, voice (unknown sound: steps)": {"demo": "ok.dem", "clips": [self.clip(mute=["radio", "steps"])]},
+            "clip 1: mute must be a list": {"demo": "ok.dem", "clips": [self.clip(mute="radio")]},
+            "clip 1: game_settings must be names and values": {"demo": "ok.dem", "clips": [self.clip(game_settings=["fov"])]},
+            "without quotes, semicolons": {"demo": "ok.dem", "clips": [self.clip(game_settings={"viewmodel_fov": "68; quit"})]},
+            "\"fov;quit\" is not the name of a setting": {"demo": "ok.dem", "clips": [self.clip(game_settings={"fov;quit": 1})]},
+            "host_framerate is set by FragFX itself": {"demo": "ok.dem", "clips": [self.clip(game_settings={"host_framerate": 30})]},
+            "must be a number or a text in quotes": {"demo": "ok.dem", "clips": [self.clip(game_settings={"cl_showfps": True})]},
+            "crf must be a whole number from 1 to 51": {"demo": "ok.dem", "crf": 0, "clips": [self.clip()]},
+            "encoder_speed must be one of: ultrafast": {"demo": "ok.dem", "encoder_speed": "quick", "clips": [self.clip()]},
+            "crf is only for the preset h264": {"demo": "ok.dem", "preset": "prores", "crf": 20, "clips": [self.clip(output="a.mov")]},
+            "encoder_speed is only for the preset h264": {"demo": "ok.dem", "preset": "prores", "encoder_speed": "fast", "clips": [self.clip(output="a.mov")]},
             "unknown setting: colour": {"demo": "ok.dem", "colour": 1, "clips": [self.clip()]},
         }
         for message, job in cases.items():
@@ -166,6 +181,22 @@ class RenderTest(unittest.TestCase):
                       "point 59000 -1553.5 2324.6 61.4 9.5 -14.5 0.0 90.0\n"
                       "point 59640 -1000.0 2300.0 100.123456789012 0.0 350.0 -12.25 45.0\n"
                       f"clip 2 1000 2280 39734272 killfeed 1 {self.path('clip2.mp4')}\n", self.read("plan1"))
+
+    def test_clean_clip(self):
+        clean = self.clip(1, hud="crosshair", killfeed_player="76561198000000001", killfeed_keep=True, mute=["music", "radio"],
+                          game_settings={"viewmodel_fov": 68, "cl_crosshairsize": "2.5"})
+        r = self.render({"demo": "ok.dem", "crf": 20, "encoder_speed": "medium", "clips": [clean, self.clip(2)]})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        plan = self.read("plan1")
+        self.assertIn("\ncrf 20\nspeed medium\n", plan)
+        self.assertTrue(plan.endswith(f"clip 1 1000 2280 39734272 crosshair 1 {self.path('clip1.mp4')}\n"
+                                      "killfeed 76561198000000001 1\nmute radio music\nset cl_crosshairsize 2.5\nset viewmodel_fov 68\n"
+                                      f"clip 2 1000 2280 39734272 full 1 {self.path('clip2.mp4')}\n"), plan)
+
+    def test_old_jobs_give_the_same_plan(self):
+        self.assertEqual(self.render({"demo": "ok.dem", "clips": [self.clip()]}).returncode, 0)
+        self.assertEqual(self.read("plan1"), f"demo {self.path('ok.dem')}\nfps 60\npreset h264\ntickrate 128.0000\n"
+                                             f"clip 1 1000 2280 39734272 full 1 {self.path('clip1.mp4')}\n")
 
     def test_camera_path_inside_the_job(self):
         with open(GOOD_PATH, encoding="utf-8") as f:

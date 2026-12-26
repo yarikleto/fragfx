@@ -47,6 +47,7 @@ fragfx render job.json
 | `--check` | Only check the job file. The game does not start. |
 | `--result FILE` | Where to write the result. Default: `<job>.result.json`. Its folder must exist. |
 | `--timeout SECONDS` | How long to wait without progress before giving up, at least 1. Default: 120. Saving a finished clip may take up to 30 minutes. |
+| `--keep-display` | Never change the resolution of the display. Without it, FragFX does so while the job runs if [the video is larger than the display](/guides/render-jobs#videos-larger-than-your-display). |
 
 ### Result
 

@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "../platform/class_table.h"
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
@@ -7,8 +8,8 @@
 
 namespace {
 // VEngineClient014 slots, checked in the running game.
-enum EngineSlot { kGetPlayerInfo = 8, kGetLocalPlayer = 12, kIsInGame = 26, kIsPlayingDemo = 82, kGetDemoPlaybackTick = 86,
-                  kGetDemoPlaybackTotalTicks = 89, kIsDemoPaused = 90, kClientCmdUnrestricted = 113 };
+enum EngineSlot { kGetPlayerInfo = 8, kGetPlayerForUserId = 9, kGetLocalPlayer = 12, kIsInGame = 26, kIsPlayingDemo = 82, kGetDemoPlaybackTick = 86,
+                  kGetDemoPlaybackTotalTicks = 89, kIsDemoPaused = 90, kExecuteClientCmd = 108, kClientCmdUnrestricted = 113 };
 
 void *Client() {
     static void *client = nullptr;
@@ -88,8 +89,99 @@ bool OnSetupAudioState(void *self, float *state) { // position, angles, and whet
 struct PlayerInfo {
     uint64_t version, steamId;
     char name[128];
+    int userId;
     char rest[1024];
 };
+// Puts another function into a table of virtual functions. False if the table is not what it should be.
+template <typename F> bool Replace(void **entry, F replacement, F &original) {
+    if (!platform::InSameFile(entry, *entry)) return false;
+    const uintptr_t page = uintptr_t(sysconf(_SC_PAGESIZE)), first = uintptr_t(entry) & ~(page - 1);
+    if (mprotect(reinterpret_cast<void *>(first), uintptr_t(entry + 1) - first, PROT_READ | PROT_WRITE)) return false;
+    original = reinterpret_cast<F>(*entry);
+    *entry = reinterpret_cast<void *>(replacement);
+    return true;
+}
+
+constexpr int kSetQuitting = 10;
+using SetQuittingFn = void (*)(void *, int);
+SetQuittingFn g_setQuitting = nullptr;
+void (*g_onQuit)() = nullptr;
+
+void OnSetQuitting(void *self, int how) { // 0: not at all
+    if (how) g_onQuit();
+    g_setQuitting(self, how);
+}
+
+// The part of the kill feed that gets events begins 32 bytes into the object.
+constexpr long kKillFeedEvents = 32;
+enum KillFeedSlot { kFireGameEvent = 2, kRemoveOldKills = 10 };
+enum EventSlot { kGetEventName = 2, kGetEventInt = 7 };
+using FireGameEventFn = void (*)(void *, void *);
+using RemoveOldKillsFn = void (*)(void *);
+FireGameEventFn g_fireGameEvent = nullptr;
+RemoveOldKillsFn g_removeOldKills = nullptr;
+engine::Kill (*g_showsKill)(int) = nullptr;
+bool (*g_killsExpire)() = nullptr;
+
+// The kill feed marks the kills of the local player, which is the camera while a demo plays. For one kill, the camera
+// says that it is the killer.
+constexpr int kGetPlayerIndex = 85;
+using GetIndexFn = int (*)(void *);
+GetIndexFn g_getPlayerIndex = nullptr;
+void *g_disguised = nullptr;
+int g_disguise = 0;
+
+int OnGetPlayerIndex(void *self) { return self == g_disguised ? g_disguise : g_getPlayerIndex(self); }
+
+void Disguise(int userId) {
+    void *viewer = Viewer();
+    if (!viewer || (!g_getPlayerIndex && !Replace(*reinterpret_cast<void ***>(viewer) + kGetPlayerIndex, OnGetPlayerIndex, g_getPlayerIndex)))
+        return;
+    g_disguise = sdk::VCall<int, int>(Client(), kGetPlayerForUserId, userId);
+    g_disguised = viewer;
+}
+
+void OnKillFeedEvent(void *self, void *event) {
+    const char *name = sdk::VCall<const char *>(event, kGetEventName);
+    if (name && !strcmp(name, "player_death")) {
+        const int killer = sdk::VCall<int, const char *, int>(event, kGetEventInt, "attacker", 0);
+        const engine::Kill kill = g_showsKill(killer);
+        if (kill == engine::Kill::Hidden) return;
+        if (kill == engine::Kill::Marked) Disguise(killer);
+    }
+    g_fireGameEvent(self, event);
+    g_disguised = nullptr;
+}
+void OnRemoveOldKills(void *self) {
+    if (g_killsExpire()) g_removeOldKills(self);
+}
+
+// Every sound of the game and of the demo is asked for its name when it begins, and this one is never played.
+constexpr const char *kNoSound = "common/null.wav";
+constexpr int kGetFileName = 0;
+using GetFileNameFn = const char *(*)(void *, char *, size_t);
+GetFileNameFn g_getFileName = nullptr;
+bool (*g_soundPlays)(const char *) = nullptr;
+
+// Names are also asked for in order to load files, and then they must be right. Only the code that begins a sound
+// compares the name with kNoSound right after the call.
+bool BeginsSound(const unsigned char *code) {
+    for (int i = 0; i < 0x90; i++) {
+        if (code[i] != 0x48 || code[i + 1] != 0x8d || code[i + 2] != 0x35) continue; // lea rsi, [rip + offset]
+        int32_t offset;
+        memcpy(&offset, code + i + 3, sizeof offset);
+        auto *text = reinterpret_cast<const char *>(code + i + 7 + offset);
+        if (platform::InSameFile(text, code) && !strcmp(text, kNoSound)) return true;
+    }
+    return false;
+}
+
+const char *OnGetFileName(void *self, char *buffer, size_t size) {
+    const char *name = g_getFileName(self, buffer, size);
+    const bool plays = !name || g_soundPlays(name) || !BeginsSound(static_cast<const unsigned char *>(__builtin_return_address(0)));
+    return plays ? name : kNoSound;
+}
+
 bool ReadPlayer(int slot, PlayerInfo &info) {
     info = {};
     if (!sdk::VCall<bool, int, void *>(Client(), kGetPlayerInfo, slot, &info)) return false;
@@ -111,6 +203,19 @@ bool Exec(const std::string &command) {
     if (!Client()) return false;
     sdk::VCall<void, const char *, bool>(Client(), kClientCmdUnrestricted, command.c_str(), true);
     return true;
+}
+
+bool ExecNow(const std::string &command) {
+    if (!Client()) return false;
+    sdk::VCall<void, const char *>(Client(), kExecuteClientCmd, command.c_str());
+    return true;
+}
+
+bool HookQuit(void (*onQuit)()) {
+    void **table = platform::FindClassTable("engine", "7CEngine", 0);
+    if (!table) return false;
+    g_onQuit = onQuit;
+    return Replace(table + kSetQuitting, OnSetQuitting, g_setQuitting);
 }
 
 bool GetCvar(const char *name, std::string &value) {
@@ -160,7 +265,7 @@ std::vector<Player> GetPlayers() {
     std::vector<Player> players;
     for (int slot = 1; slot <= 64 && Client(); slot++) {
         PlayerInfo info;
-        if (ReadPlayer(slot, info)) players.push_back({info.steamId, info.name});
+        if (ReadPlayer(slot, info)) players.push_back({info.steamId, info.name, info.userId});
     }
     return players;
 }
@@ -192,15 +297,27 @@ bool HookView(ViewCallback callback) {
     void *tools = factory ? factory("VCLIENTENGINETOOLS001", nullptr) : nullptr;
     if (!tools) return false;
     void **table = *reinterpret_cast<void ***>(tools);
-    const uintptr_t page = uintptr_t(sysconf(_SC_PAGESIZE)), first = uintptr_t(table + kSetupEngineView) & ~(page - 1);
-    if (mprotect(reinterpret_cast<void *>(first), uintptr_t(table + kSetupAudioState + 1) - first, PROT_READ | PROT_WRITE))
-        return false;
     g_viewCallback = callback;
-    g_setupEngineView = reinterpret_cast<SetupEngineViewFn>(table[kSetupEngineView]);
-    g_setupAudioState = reinterpret_cast<SetupAudioStateFn>(table[kSetupAudioState]);
-    table[kSetupEngineView] = reinterpret_cast<void *>(OnSetupEngineView);
-    table[kSetupAudioState] = reinterpret_cast<void *>(OnSetupAudioState);
-    return true;
+    return Replace(table + kSetupEngineView, OnSetupEngineView, g_setupEngineView) &&
+           Replace(table + kSetupAudioState, OnSetupAudioState, g_setupAudioState);
+}
+
+bool HookKills(Kill (*shows)(int), bool (*expires)()) {
+    if (g_showsKill) return false;
+    void **table = platform::FindClassTable("client", "20CCSGO_HudDeathNotice", kKillFeedEvents);
+    if (!table) return false;
+    g_showsKill = shows;
+    g_killsExpire = expires;
+    return Replace(table + kFireGameEvent, OnKillFeedEvent, g_fireGameEvent) &&
+           Replace(table + kRemoveOldKills, OnRemoveOldKills, g_removeOldKills);
+}
+
+bool HookSounds(bool (*plays)(const char *)) {
+    if (g_soundPlays) return false;
+    void **table = platform::FindClassTable("engine", "9CSfxTable", 0);
+    if (!table) return false;
+    g_soundPlays = plays;
+    return Replace(table + kGetFileName, OnGetFileName, g_getFileName);
 }
 
 } // namespace engine

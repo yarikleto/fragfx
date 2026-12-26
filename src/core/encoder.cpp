@@ -92,7 +92,7 @@ std::string Ffmpeg() {
 }
 
 bool VideoPipe::Open(const std::string &ffmpeg, const std::string &out, const std::string &logPath, int width,
-                     int height, int fps, Preset preset, std::string &error) {
+                     int height, int fps, Preset preset, const Quality &quality, std::string &error) {
     int fds[2];
     if (pipe(fds)) {
         error = std::string("pipe: ") + strerror(errno);
@@ -111,7 +111,7 @@ bool VideoPipe::Open(const std::string &ffmpeg, const std::string &out, const st
                    (preset == Preset::H264 ? "yuv420p" : "yuv422p10le") +
                    ",setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"};
     if (preset == Preset::H264)
-        args.insert(args.end(), {"-c:v", "libx264", "-preset", "fast", "-crf", "16"});
+        args.insert(args.end(), {"-c:v", "libx264", "-preset", quality.speed, "-crf", std::to_string(quality.crf)});
     else
         args.insert(args.end(), {"-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0"});
     args.insert(args.end(), {"-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",

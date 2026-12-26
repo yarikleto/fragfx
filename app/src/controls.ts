@@ -12,8 +12,11 @@ export const controls = {
   'delete-all': { title: 'Delete the camera path', place: 'studio', does: ['afx_path clear'] },
   'save-path': { title: 'Save the camera path to a file', place: 'studio', does: ['afx_path save <file>'] },
   'open-path': { title: 'Open a camera path from a file', place: 'studio', does: ['afx_path load <file>'] },
-  hud: { title: 'HUD: full, kill feed or none', place: 'studio', does: ['afx_hud full', 'afx_hud killfeed', 'afx_hud none', 'afx_hud'] },
-  record: { title: 'Record what the game shows', place: 'studio', does: ['afx_record start <file> [fps] [h264|prores] [slow]', 'afx_record stop'] },
+  hud: { title: 'HUD: full, kill feed, crosshair or none', place: 'studio', does: ['afx_hud full', 'afx_hud killfeed', 'afx_hud crosshair', 'afx_hud none', 'afx_hud'] },
+  'kills-of': { title: 'Kill feed with the kills of one player', place: 'studio', does: ['afx_killfeed player <steamid64>', 'afx_killfeed all', 'afx_killfeed'] },
+  'keep-kills': { title: 'Kills stay in the kill feed', place: 'studio', does: ['afx_killfeed keep on|off'] },
+  mute: { title: 'Mute radio, announcer, music or voice chat', place: 'studio', does: ['afx_mute <kind> ...', 'afx_mute none', 'afx_mute'] },
+  record: { title: 'Record what the game shows', place: 'studio', does: ['afx_record start <file> [fps] [h264|prores] [slow] [crf]', 'afx_record stop'] },
   'speed-of-clip': { title: 'Slow motion', place: 'match', does: [] },
   version: { title: 'Version of FragFX', place: 'game', does: ['afx_version'] },
 } as const satisfies Record<string, { title: string; place: 'match' | 'studio' | 'export' | 'game'; does: readonly string[]; hlae?: readonly string[] }>

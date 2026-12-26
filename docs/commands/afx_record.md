@@ -3,7 +3,7 @@ title: afx_record
 description: "Record CS:GO demos on macOS to H.264 or ProRes video with sound, at any frame rate."
 summary: "Record video with sound"
 usage:
-  - args: "start <file> [fps] [h264|prores] [slow]"
+  - args: "start <file> [fps] [h264|prores] [slow] [crf]"
     text: "Start recording to a file"
   - args: "stop"
     text: "Stop and finish the video"
@@ -23,6 +23,7 @@ Records the game to a video file with sound.
 | `fps` | Frames per second, from 1 to 2000 | 60 |
 | `h264` or `prores` | Video format | `h264` |
 | `slow` | How many times slower than the game, from 1 to 10 | 1 |
+| `crf` | Quality of `h264`, from 1 (best picture) to 51 (smallest file). `prores` has no choice | 16 |
 
 Examples:
 
@@ -30,6 +31,7 @@ Examples:
 afx_record start clip.mp4
 afx_record start edit.mov 60 prores
 afx_record start slowmotion.mp4 60 h264 5
+afx_record start small.mp4 60 h264 1 23
 ```
 
 | Format | File | Video | Sound |
@@ -53,6 +55,6 @@ The file is ready when the console prints `saved` with its name, length and reso
 - Recording is usually slower than real time: about 27 frames per second at 1710x1080 on an M5 Mac.
 - Existing files are never overwritten.
 - If the game crashes, the picture is not lost. [FragFX saves it](/cli/reference#after-a-crash) as `clip (recovered).mp4` next to where the video would have been, without sound.
-- The video has the resolution of the game window, and the game limits that to the size of the display. Changing the resolution ends the recording with an error.
+- The video has the resolution of the game window, and the game limits that to the size of the display. [Job files and the app](/guides/render-jobs#videos-larger-than-your-display) can change the display for larger videos. Changing the resolution ends the recording with an error.
 - Nothing is recorded as sound while the demo is paused.
 - ffmpeg is required. If it is not found, set [`AFX_FFMPEG`](/cli/reference#environment-variables).

@@ -8,6 +8,10 @@ ok "120 frames" 120 "$(ffprobe -v error -count_frames -select_streams v -show_en
 ok "color tags" "tv,bt709,bt709,bt709" "$(ffprobe -v error -select_streams v -show_entries stream=color_range,color_space,color_transfer,color_primaries -of csv=p=0 "$T/a.mov")"
 px() { ffmpeg -v error -i "$T/a.mov" -frames:v 1 -vf "crop=2:2:100:$1,format=rgb24" -f rawvideo - | od -An -tu1 -N3 | awk 'NF==3 {print ($1>200)?"red":($3>200)?"blue":"other"}'; }
 ok "top is red" red "$(px 20)"; ok "bottom is blue" blue "$(px 160)"
+size() { stat -f %z "$1"; }
+./build/encoder_test "$T/small.mov" 120 35 medium || fails=1
+ok "a higher crf makes a smaller file" yes "$([ $(size "$T/small.mov") -lt $(size "$T/a.mov") ] && echo yes)"
+ok "with the same frames" 120 "$(ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 "$T/small.mov")"
 # 0.4 seconds of the match, silent in the first half, become 2 seconds.
 ffmpeg -v error -f lavfi -i "sine=1000:r=44100:d=0.4" -af "volume=0:enable='lt(t,0.2)'" -ac 2 -c:a pcm_s16le "$T/a.wav"
 ./build/encoder_test mux "$T/a.mov" "$T/a.wav" "$T/slow.mov" 2 5 || fails=1

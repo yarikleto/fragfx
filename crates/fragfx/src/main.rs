@@ -48,6 +48,9 @@ enum Action {
         /// Seconds without progress before giving up
         #[arg(long, value_name = "SECONDS", default_value = "120", value_parser = seconds)]
         timeout: Duration,
+        /// Never change the resolution of the display, even if the video is larger
+        #[arg(long, action = ArgAction::SetTrue)]
+        keep_display: bool,
     },
     /// Check that everything FragFX needs is there
     Doctor,
@@ -68,7 +71,9 @@ fn main() -> ExitCode {
             warn!("{}", setup.launch(&options, |text| warn!("{text}")));
             ExitCode::FAILURE
         }
-        Action::Render { job, check, result, timeout } => render(&setup, &job, check, result, timeout),
+        Action::Render { job, check, result, timeout, keep_display } => {
+            render(&setup, &job, check, result, timeout, keep_display)
+        }
         Action::Doctor => doctor(&setup),
     }
 }
@@ -95,7 +100,14 @@ fn beside(job: &Path, end: &str) -> PathBuf {
     path.into()
 }
 
-fn render(setup: &Setup, file: &Path, check: bool, result: Option<PathBuf>, timeout: Duration) -> ExitCode {
+fn render(
+    setup: &Setup,
+    file: &Path,
+    check: bool,
+    result: Option<PathBuf>,
+    timeout: Duration,
+    keep_display: bool,
+) -> ExitCode {
     let job = match Job::load(file).and_then(Job::check_outputs) {
         Ok(job) => job,
         Err(problem) => {
@@ -125,12 +137,16 @@ fn render(setup: &Setup, file: &Path, check: bool, result: Option<PathBuf>, time
     }
 
     let game_log = beside(file, ".game.log");
-    let options = render::Options { timeout, game_log: &game_log, cancelled: fragfx_core::interruption() };
+    let options =
+        render::Options { timeout, game_log: &game_log, cancelled: fragfx_core::interruption(), keep_display };
     let report = render::render(setup, &job, &options, &mut |event| match event {
         Event::Progress { .. } => {}
         Event::Clip { number, error: None } => say!("clip {number}: finished"),
         Event::Clip { number, error: Some(_) } => say!("clip {number}: failed"),
         Event::Interrupted { text } => say!("{text}"),
+        Event::Display { width, height } => {
+            say!("the display shows {width} x {height} points until the job is done, so that the game fits")
+        }
         Event::Problem { text, again: true } => say!("{text}; trying the unfinished clips again"),
         Event::Problem { text, again: false } => say!("{text}"),
     });

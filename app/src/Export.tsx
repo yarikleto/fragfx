@@ -1,10 +1,10 @@
 import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { backend, useVideo, type Clip, type ClipSettings, type Job, type State } from './backend'
-import { Choice, Icon, PathField, PictureSize, SwapButton } from './parts'
+import { Check, Choice, Icon, MutedSounds, PathField, PictureSize, SwapButton, TextField } from './parts'
 
-const huds = { full: 'full HUD', killfeed: 'kill feed only', none: 'no HUD' }
+const huds = { full: 'full HUD', killfeed: 'kill feed only', crosshair: 'kill feed and crosshair', none: 'no HUD' }
 const formats = { h264: 'H.264', prores: 'ProRes 422 HQ' }
 const count = (n: number) => (n === 1 ? '1 clip' : `${n} clips`)
 
@@ -56,6 +56,7 @@ export function Export({ state, filesOver, inert, onMatch }: { state: State; fil
         <div className="scroll">
           <h2>{count(clips.length)}, {seconds.toFixed(0)} s of video</h2>
           {(state.demo || state.jobs.some((j) => j.made)) && <Settings state={state} />}
+          {!state.rendering && left > 0 && <DisplayNotice state={state} />}
           {state.rendering ? (
             <SwapButton key="stop" className="wide" disabled={state.stopping} onClick={backend.stop}>{state.stopping ? 'Stopping' : 'Stop'}</SwapButton>
           ) : left > 0 && (
@@ -75,6 +76,24 @@ export function Export({ state, filesOver, inert, onMatch }: { state: State; fil
   )
 }
 
+/** The window of the game may need more room than the display has now. */
+function DisplayNotice({ state }: { state: State }) {
+  const [changes, setChanges] = useState(false)
+  const { change_display } = state.settings
+  const sizes = state.jobs.map((j) => `${j.width} x ${j.height} ${j.clips.some((c) => c.state !== 'ready')}`).join()
+  useEffect(() => {
+    let old = false
+    backend.changesDisplay().then((changes) => { if (!old) setChanges(changes) })
+    return () => { old = true }
+  }, [sizes, change_display])
+  return (
+    <>
+      <Check label="Fit the display to large videos" value={change_display} onChange={(change_display) => backend.changeSettings({ change_display })} />
+      {changes && <p className="note" role="status">This size does not fit your display. While the clips are rendered, everything on it looks smaller. Then it changes back by itself.</p>}
+    </>
+  )
+}
+
 /** For clips made from a demo. Job files from elsewhere have their own. */
 function Settings({ state }: { state: State }) {
   const { clips } = state.settings
@@ -84,11 +103,22 @@ function Settings({ state }: { state: State }) {
       <legend>{state.jobs.some((j) => !j.made) ? 'For clips from Match. Job files keep their own settings.' : 'For all clips that are not recorded yet'}</legend>
       <Choice label="Made for" value={clips.preset} onChange={(preset) => change({ preset })} options={[['prores', 'Editing'], ['h264', 'Sharing']]} />
       <p>{clips.preset === 'prores' ? 'ProRes 422 HQ, .mov. Large files that cut smoothly in every editor.' : 'H.264, .mp4. Small files for sending and uploading.'}</p>
+      {clips.preset === 'h264' && <Choice label="Quality" value={clips.crf} onChange={(crf) => change({ crf })} options={[[23, 'Small file'], [16, 'High'], [12, 'Highest']]} />}
       <Choice label="Your timeline" value={clips.fps} onChange={(fps) => change({ fps })} options={[[24, '24 fps'], [30, '30 fps'], [60, '60 fps']]} />
       <PictureSize width={clips.width} height={clips.height} onChange={change} />
       <PathField label="Save in" path={state.clipFolder} onChoose={backend.chooseClipFolder}>
         {clips.folder && <button type="button" className="link" onClick={() => change({ folder: null })}>Use the usual folder</button>}
       </PathField>
+      <details className="more">
+        <summary>Kill feed, sounds, game settings</summary>
+        <fieldset className="checks">
+          <legend>Kill feed</legend>
+          <Check label="Only the kills of the clip’s player" value={clips.own_kills} onChange={(own_kills) => change({ own_kills })} />
+          <Check label="Kills stay until the end" value={clips.keep_kills} onChange={(keep_kills) => change({ keep_kills })} />
+        </fieldset>
+        <MutedSounds value={clips.mute} onChange={(mute) => change({ mute })} />
+        <TextField label="Game settings, one in each line" lines={3} placeholder="viewmodel_fov 68" value={clips.game_settings} onChange={(game_settings) => change({ game_settings })} />
+      </details>
     </fieldset>
   )
 }

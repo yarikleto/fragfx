@@ -1,6 +1,7 @@
 //! Controls the running game. The other side, and what the lines between them look like, is in src/core/control.h.
 use crate::campath::{self, Point};
 use crate::demo::Demo;
+use crate::job::{self, Look};
 use crate::platform::{self, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -33,8 +34,32 @@ pub struct GameState {
     /// SteamID64 of the player whose view is shown, or 0.
     pub watched: String,
     pub hud: String,
+    /// SteamID64 of the only player whose kills are shown, or 0.
+    pub kills: String,
+    /// Kills stay in the kill feed.
+    pub keep: bool,
+    pub muted: Vec<String>,
     pub recording: String,
     pub seconds: f64,
+}
+
+impl GameState {
+    /// What is seen and heard now, or None without the game.
+    pub fn look(&self) -> Option<Look> {
+        let hud = job::hud(&self.hud).ok()?;
+        let feed = hud != "none";
+        Some(Look {
+            hud,
+            kills_of: job::account(&self.kills).filter(|_| feed),
+            keep_kills: self.keep && feed,
+            mute: self.sounds()?,
+            ..Look::default()
+        })
+    }
+
+    fn sounds(&self) -> Option<Vec<&'static str>> {
+        job::sounds(&self.muted.iter().map(String::as_str).collect::<Vec<_>>()).ok()
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -325,7 +350,23 @@ impl Studio {
     }
 
     pub fn hud(&self, choice: &str) -> Result<(), String> {
-        self.ask(&format!("afx_hud {}", crate::job::hud(choice)?))
+        self.ask(&format!("afx_hud {}", job::hud(choice)?))
+    }
+
+    /// Shows only the kills of this player, or everybody's.
+    pub fn kills_of(&self, player: Option<&str>) -> Result<(), String> {
+        let Some(player) = player else { return self.ask("afx_killfeed all") };
+        let account = job::account(player).ok_or("Bots cannot be chosen.")?;
+        self.ask(&format!("afx_killfeed player {}", job::steam_id(account)))
+    }
+
+    pub fn keep_kills(&self, on: bool) -> Result<(), String> {
+        self.ask(if on { "afx_killfeed keep on" } else { "afx_killfeed keep off" })
+    }
+
+    pub fn mute(&self, sounds: &[String]) -> Result<(), String> {
+        let sounds = job::sounds(&sounds.iter().map(String::as_str).collect::<Vec<_>>())?;
+        self.ask(&format!("afx_mute {}", if sounds.is_empty() { "none".into() } else { sounds.join(" ") }))
     }
 
     pub fn add_point(&self) -> Result<(), String> {
@@ -382,9 +423,10 @@ impl Studio {
         self.change(|s| s.shown.range = range.filter(|[start, end]| start < end));
     }
 
-    pub fn record(&self, file: &Path, fps: i64, slow: i64, preset: &str) -> Result<(), String> {
+    /// `crf`: None for the usual quality of the preset.
+    pub fn record(&self, file: &Path, fps: i64, slow: i64, preset: &str, crf: Option<i64>) -> Result<(), String> {
         self.change(|s| s.shown.recorded = None);
-        self.ask(&format!("@record {fps} {slow} {preset} {}", file.display()))
+        self.ask(&format!("@record {fps} {slow} {preset} {} {}", crf.unwrap_or(0), file.display()))
     }
 
     pub fn stop_recording(&self) -> Result<(), String> {
@@ -591,6 +633,7 @@ mod tests {
             let state = json!({
                 "playing": false, "tick": 0, "total": 0, "paused": false, "moving": false, "camera": "off",
                 "position": [0, 0, 0], "angles": [0, 0, 0], "fov": 90, "speed": 400, "watched": "0", "hud": "full",
+                "kills": "0", "keep": false, "muted": [],
                 "recording": "off", "seconds": 0
             });
             let mut stand = Stand { listener, lines: BufReader::new(stream), state };
@@ -820,16 +863,47 @@ mod tests {
     }
 
     #[test]
+    fn a_clip_looks_like_the_game_now() {
+        let place = place();
+        let studio = place.studio();
+        assert_eq!(studio.shown().game.look(), None);
+        let mut game = place.game();
+        let (player, muted) = ("76561198000000001", json!(["radio", "music"]));
+        game.state(json!({"playing": true, "hud": "crosshair", "kills": player, "keep": true, "muted": muted}));
+        let look = until(&studio, |s| s.game.playing).game.look().unwrap();
+        assert_eq!((look.hud, look.kills_of, look.keep_kills), ("crosshair", Some(39734273), true));
+        assert_eq!(look.mute, ["radio", "music"]);
+        game.state(json!({"hud": "none"}));
+        let look = until(&studio, |s| s.game.hud == "none").game.look().unwrap();
+        assert_eq!((look.kills_of, look.keep_kills), (None, false));
+
+        let asked = thread::spawn(move || {
+            studio.kills_of(Some(player)).unwrap();
+            studio.kills_of(None).unwrap();
+            studio.keep_kills(true).unwrap();
+            studio.mute(&["voice".into(), "radio".into()]).unwrap();
+            studio.mute(&[]).unwrap();
+            assert!(studio.kills_of(Some("0")).is_err() && studio.mute(&["steps".into()]).is_err());
+        });
+        for command in
+            ["killfeed player 76561198000000001", "killfeed all", "killfeed keep on", "mute radio voice", "mute none"]
+        {
+            assert_eq!(game.next(), format!("afx_{command}"));
+        }
+        asked.join().unwrap();
+    }
+
+    #[test]
     fn problems_of_the_game_are_passed_on() {
         let place = place();
         let studio = place.studio();
         let mut game = place.game();
         game.state(json!({"playing": true}));
         until(&studio, |s| s.game.playing);
-        let asked = thread::spawn(move || studio.record(Path::new("/a b.mov"), 60, 5, "prores"));
+        let asked = thread::spawn(move || studio.record(Path::new("/a b.mov"), 60, 5, "h264", Some(12)));
         let mut line = String::new();
         game.lines.read_line(&mut line).unwrap();
-        assert_eq!(line, "1 @record 60 5 prores /a b.mov\n");
+        assert_eq!(line, "1 @record 60 5 h264 12 /a b.mov\n");
         game.say(&json!({"answer": 1, "problem": "ffmpeg not found."}));
         assert_eq!(asked.join().unwrap(), Err("ffmpeg not found.".into()));
     }

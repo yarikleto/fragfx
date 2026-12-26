@@ -34,7 +34,7 @@ const features = [
   ['Every frame, recorded', 'Video with synchronized sound, in H.264 or ProRes. If your computer is slow, the game waits and the video stays smooth.', '/commands/afx_record'],
   ['Smooth camera paths', 'Store views along the demo and let the camera glide exactly through them. Save a path and play it again later.', '/desktop/guide#make-a-camera-flight'],
   ['Free camera', 'Fly through a demo with keyboard and mouse. A timeline and buttons in the app control the rest.', '/desktop/guide#studio'],
-  ['Clean picture', 'Show the full HUD, only the kill feed, or nothing at all.', '/commands/afx_hud'],
+  ['Clean picture', 'Show the full HUD, only the kills of your player, or nothing at all. Mute the radio, the announcer and the music.', '/commands/afx_hud'],
   ['From kills to clips', 'Drop a demo into the app and click the kills you like. FragFX starts the game and records them all.', '/desktop/guide#choose-kills'],
   ['Your game stays as it is', 'No game files are changed. The game always starts with -insecure, for demos and movies only.', '/faq/#is-it-safe-for-my-account'],
 ]

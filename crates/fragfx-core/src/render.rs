@@ -1,6 +1,7 @@
 //! Renders the clips of a job: runs the game, watches it, tries again after a crash and reports the result.
+use crate::display;
 use crate::game;
-use crate::job::{Clip, Job, View};
+use crate::job::{Clip, Job, View, steam_id};
 use crate::leftovers;
 use crate::settings;
 use crate::setup::{CONTROL, Setup};
@@ -36,6 +37,8 @@ pub enum Event<'a> {
     Problem { text: &'a str, again: bool },
     /// What became of a recording that an earlier game did not complete.
     Interrupted { text: &'a str },
+    /// The display has this size, in points, until the job is done.
+    Display { width: i64, height: i64 },
 }
 
 /// The result file.
@@ -92,12 +95,15 @@ pub struct Options<'a> {
     pub game_log: &'a Path,
     /// Set this to stop: the game is closed and the unfinished clips are reported as cancelled.
     pub cancelled: &'a AtomicBool,
+    /// Never changes the resolution of the display, even if the window of the game does not fit.
+    pub keep_display: bool,
 }
 
 /// Fails only if the temporary files cannot be written. Problems with clips and the game are in the report.
 pub fn render(setup: &Setup, job: &Job, options: &Options, on_event: &mut dyn FnMut(Event)) -> io::Result<Report> {
     let mut outcomes = Outcomes::new();
     let mut problem = None;
+    let mut display = None;
     clean_up(on_event);
     for attempt in 1..=2 {
         let pending: Vec<&Clip> = job.clips.iter().filter(|c| !outcomes.contains_key(&c.number)).collect();
@@ -105,7 +111,7 @@ pub fn render(setup: &Setup, job: &Job, options: &Options, on_event: &mut dyn Fn
             break;
         }
         let run = Run { setup, job, clips: &pending, options };
-        let (text, again) = match run.start(&mut outcomes, on_event)? {
+        let (text, again) = match run.start(&mut outcomes, &mut display, on_event)? {
             None => continue,
             Some(Stopped::ForGood(text)) => (text, false),
             Some(Stopped::Unexpectedly(text)) => (text, attempt == 1),
@@ -175,7 +181,12 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    fn start(&self, outcomes: &mut Outcomes, on_event: &mut dyn FnMut(Event)) -> io::Result<Option<Stopped>> {
+    fn start(
+        &self,
+        outcomes: &mut Outcomes,
+        display: &mut Option<display::Changed>,
+        on_event: &mut dyn FnMut(Event),
+    ) -> io::Result<Option<Stopped>> {
         let demo = &self.job.demo.path;
         if !demo.is_file() {
             // The game would wait for it until the timeout.
@@ -199,6 +210,12 @@ impl Run<'_> {
             .stdin(Stdio::null())
             .stdout(output.try_clone()?)
             .stderr(output);
+        if display.is_none() && !self.options.keep_display {
+            *display = display::fit(self.job.width, self.job.height);
+            if let Some(changed) = display {
+                on_event(Event::Display { width: changed.width, height: changed.height });
+            }
+        }
         let mut game = match command.spawn() {
             Ok(game) => Running(game),
             Err(e) => return Ok(Some(Stopped::ForGood(format!("the game did not start: {e}")))),
@@ -217,6 +234,12 @@ impl Run<'_> {
         let job = self.job;
         let mut plan = format!("demo {}\nfps {}\npreset {}\n", job.demo.path.display(), job.fps, job.preset);
         let _ = writeln!(plan, "tickrate {:.4}", job.demo.tickrate);
+        if let Some(crf) = job.crf {
+            let _ = writeln!(plan, "crf {crf}");
+        }
+        if let Some(speed) = job.encoder_speed {
+            let _ = writeln!(plan, "speed {speed}");
+        }
         for c in self.clips {
             let (account, points) = match &c.view {
                 View::Player(account) => (*account, &[][..]),
@@ -228,10 +251,20 @@ impl Run<'_> {
                 c.number,
                 c.start,
                 c.end,
-                c.hud,
+                c.look.hud,
                 c.slow,
                 c.output.display()
             );
+            if c.look.kills_of.is_some() || c.look.keep_kills {
+                let player = c.look.kills_of.map_or("0".into(), steam_id);
+                let _ = writeln!(plan, "killfeed {player} {}", i32::from(c.look.keep_kills));
+            }
+            if !c.look.mute.is_empty() {
+                let _ = writeln!(plan, "mute {}", c.look.mute.join(" "));
+            }
+            for (name, value) in &c.look.game_settings {
+                let _ = writeln!(plan, "set {name} {value}");
+            }
             for p in points {
                 // {:?} writes numbers so that reading them gives exactly the same values.
                 let numbers = p.position.iter().chain(&p.angles).chain([&p.fov]).map(|v| format!("{v:?}"));
@@ -338,8 +371,8 @@ mod tests {
 
     #[test]
     fn progress_is_a_share_of_the_clip() {
-        let clip =
-            Clip { number: 3, start: 1000, end: 1400, view: View::Player(1), hud: "full", slow: 1, output: "a".into() };
+        let look = crate::job::Look::default();
+        let clip = Clip { number: 3, start: 1000, end: 1400, view: View::Player(1), look, slow: 1, output: "a".into() };
         let mut seen = Vec::new();
         let lines =
             "progress 4 1 90\nrecording 3 990\nrecording 3 1100\nrecording 3 1500\nrecording 9 1100\nrecording 3\n";

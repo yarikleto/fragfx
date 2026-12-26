@@ -2,7 +2,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useSyncExternalStore } from 'react'
-import type { Hud } from './backend'
+import type { Hud, Sound } from './backend'
 
 export type Point = { tick: number; position: [number, number, number]; angles: [number, number, number]; fov: number }
 export type Range = [number, number]
@@ -22,6 +22,10 @@ export type StudioState = {
     speed: number
     watched: string
     hud: Hud | ''
+    /** SteamID64 of the only player whose kills are shown, or 0. */
+    kills: string
+    keep: boolean
+    muted: Sound[]
     recording: string
     seconds: number
   }
@@ -35,6 +39,9 @@ type Action =
   | { do: 'play' | 'camera' | 'playPath'; on: boolean }
   | { do: 'setCamera'; setting: 'fov' | 'roll' | 'speed'; value: number }
   | { do: 'hud'; choice: Hud }
+  | { do: 'killsOf'; player: string | null }
+  | { do: 'keepKills'; on: boolean }
+  | { do: 'mute'; sounds: Sound[] }
   | { do: 'addPoint' | 'undo' | 'record' }
   | { do: 'setPoints'; points: Point[]; step: number }
   | { do: 'showPoint'; position: number }
@@ -47,6 +54,7 @@ const show = (state: StudioState) => {
   // Parts that stayed the same must stay the same object, or everything would be drawn again.
   for (const part of ['points', 'range', 'recorded'] as const)
     if (current && JSON.stringify(current[part]) === JSON.stringify(state[part])) Object.assign(state, { [part]: current[part] })
+  if (current && current.game.muted.join() === state.game.muted.join()) state.game.muted = current.game.muted
   current = state
   readers.forEach((tell) => tell())
 }

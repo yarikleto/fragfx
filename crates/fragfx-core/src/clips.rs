@@ -1,6 +1,6 @@
 //! Turns chosen kills into the clips of a job.
 use crate::demo::Demo;
-use crate::job::{self, Clip, Job, View};
+use crate::job::{self, Clip, Job, Look, View};
 use crate::matches::{Kill, Match};
 use crate::platform;
 use crate::settings::ClipSettings;
@@ -95,13 +95,52 @@ impl ClipSettings {
     pub fn folder(&self) -> PathBuf {
         self.folder.clone().unwrap_or_else(|| platform::videos_dir().join("FragFX"))
     }
+
+    /// None for formats that have no choice.
+    pub fn quality(&self) -> Option<i64> {
+        (self.preset == "h264").then_some(self.crf)
+    }
+
+    /// How a clip looks and sounds with these settings.
+    pub fn look(&self, view: &View) -> Result<Look, String> {
+        let mut look = Look { hud: job::hud(&self.hud)?, mute: self.sounds()?, ..Look::default() };
+        look.game_settings = job::game_settings(&self.game_settings)?;
+        self.choose_kills(&mut look, view);
+        Ok(look)
+    }
+
+    /// Passes what has changed since `before` on to a clip that was made earlier. The HUD is chosen for each clip.
+    pub fn update(&self, before: &ClipSettings, look: &mut Look, view: &View) -> Result<(), String> {
+        if (self.own_kills, self.keep_kills) != (before.own_kills, before.keep_kills) {
+            self.choose_kills(look, view);
+        }
+        if self.mute != before.mute {
+            look.mute = self.sounds()?;
+        }
+        if self.game_settings != before.game_settings {
+            look.game_settings = job::game_settings(&self.game_settings)?;
+        }
+        Ok(())
+    }
+
+    fn choose_kills(&self, look: &mut Look, view: &View) {
+        if let View::Player(account) = view {
+            let feed = look.hud != "none";
+            look.kills_of = (feed && self.own_kills).then_some(*account);
+            look.keep_kills = feed && self.keep_kills;
+        }
+    }
+
+    fn sounds(&self) -> Result<Vec<&'static str>, String> {
+        job::sounds(&self.mute.iter().map(String::as_str).collect::<Vec<_>>())
+    }
 }
 
 pub struct Part {
     pub start: i64,
     pub end: i64,
     pub view: View,
-    pub hud: String,
+    pub look: Look,
 }
 
 /// The view of the player that the game shows now, if it shows one.
@@ -160,6 +199,8 @@ impl Made {
             height: settings.height,
             fps: settings.fps,
             preset: job::preset(&settings.preset)?,
+            crf: settings.quality(),
+            encoder_speed: None,
             clips: Vec::new(),
         };
         Ok(Made { job, file: free(&folder, &name, ".json", |p| p.exists()) })
@@ -172,17 +213,18 @@ impl Made {
             && self.file.parent() == Some(&folder(demo, settings))
             && (job.width, job.height, job.fps) == (settings.width, settings.height, settings.fps)
             && job.preset == settings.preset
+            && job.crf == settings.quality()
     }
 
     pub fn add(&mut self, clips: &[Planned], settings: &ClipSettings) -> Result<(), String> {
-        let hud = job::hud(&settings.hud)?;
         for c in clips {
+            let view = View::Player(c.account);
             let clip = Clip {
                 number: 0,
                 start: c.start,
                 end: c.end,
-                view: View::Player(c.account),
-                hud,
+                look: settings.look(&view)?,
+                view,
                 slow: settings.slow,
                 output: PathBuf::from(&c.name),
             };
@@ -204,7 +246,7 @@ impl Made {
             end,
             output: name_of_part(m, start, &part.view).into(),
             view: part.view,
-            hud: job::hud(&part.hud)?,
+            look: part.look,
             slow: settings.slow,
         });
         Ok(())
@@ -343,7 +385,7 @@ mod tests {
         let job = Job::load(&made.file).unwrap().check_outputs().unwrap();
         let name = |c: &Clip| c.output.file_name().unwrap().to_string_lossy().into_owned();
         let clips: Vec<_> =
-            job.clips.iter().map(|c| (c.number, name(c), c.start / RATE, c.end / RATE, c.hud, c.slow)).collect();
+            job.clips.iter().map(|c| (c.number, name(c), c.start / RATE, c.end / RATE, c.look.hud, c.slow)).collect();
         assert_eq!(
             clips,
             [
@@ -356,10 +398,15 @@ mod tests {
         assert_eq!((job.preset, job.fps, job.width, job.height), ("prores", 60, 1920, 1080));
         assert_eq!(job.demo.path, demo.path);
 
+        assert_eq!((job.clips[0].look.kills_of, job.clips[0].look.keep_kills), (Some(39734273), true));
+        assert_eq!((job.clips[1].look.kills_of, job.clips[1].look.keep_kills), (None, false));
+
         assert!(made.fits(&demo, &chosen));
         assert!(!made.fits(&demo, &ClipSettings { fps: 30, ..chosen.clone() }));
         let smaller = ClipSettings { preset: "h264".into(), ..chosen.clone() };
         let mut other = Made::new(&demo, &smaller).unwrap();
+        assert_eq!((made.job.crf, other.job.crf), (None, Some(16)));
+        assert!(!other.fits(&demo, &ClipSettings { crf: 23, ..smaller }));
         assert_eq!(other.file, made.file.with_file_name("my demo 2.json"));
         job.clips.into_iter().for_each(|c| other.take(c));
         assert_eq!(name(&other.job.clips[1]), "r01_kolt_1k 2.mp4");
@@ -369,6 +416,24 @@ mod tests {
         assert!(other.job.save(&other.file).unwrap_err().contains("fps must be"));
         assert_eq!(Job::load(&other.file).unwrap().fps, 60);
         assert_eq!(std::fs::read_dir(other.file.parent().unwrap()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn a_change_leaves_the_other_choices_of_a_clip() {
+        let before = ClipSettings::default();
+        let player = View::Player(7);
+        let mut look = Look { kills_of: Some(9), ..before.look(&player).unwrap() };
+        let quiet = ClipSettings { mute: vec!["music".into(), "radio".into()], ..before.clone() };
+        quiet.update(&before, &mut look, &player).unwrap();
+        assert_eq!((look.kills_of, look.keep_kills, &look.mute[..]), (Some(9), true, &["radio", "music"][..]));
+        let everybody = ClipSettings { own_kills: false, ..quiet.clone() };
+        everybody.update(&quiet, &mut look, &player).unwrap();
+        assert_eq!((look.kills_of, look.keep_kills, look.mute.len()), (None, true, 2));
+
+        let mut camera = before.look(&View::Path(Vec::new())).unwrap();
+        assert_eq!((camera.kills_of, camera.keep_kills), (None, false));
+        let wrong = ClipSettings { game_settings: "r_drawviewmodel 0\nfov".into(), ..before.clone() };
+        assert!(wrong.update(&before, &mut camera, &player).unwrap_err().contains("line 2"));
     }
 
     #[test]
@@ -384,7 +449,7 @@ mod tests {
             fov: 45.3,
         };
         let points = vec![point(6000, 0.1 + 0.2), point(7000, 1234.5678901234567)];
-        let part = |view| Part { start: 0, end: 7000, view, hud: "none".into() };
+        let part = |view| Part { start: 0, end: 7000, view, look: Look { hud: "none", ..Look::default() } };
 
         let mut made = Made::new(&demo, &chosen).unwrap();
         made.add_part(&m, part(View::Path(points.clone())), &chosen).unwrap();
@@ -393,7 +458,10 @@ mod tests {
         made.job.save(&made.file).unwrap();
         let job = Job::load(&made.file).unwrap();
         assert!(matches!(&job.clips[0].view, View::Path(read) if *read == points));
-        assert_eq!((job.clips[0].start, job.clips[0].hud, job.clips[0].slow), (job::earliest_start(128.0), "none", 2));
+        assert_eq!(
+            (job.clips[0].start, job.clips[0].look.hud, job.clips[0].slow),
+            (job::earliest_start(128.0), "none", 2)
+        );
         let names: Vec<_> = job.clips.iter().map(|c| c.output.file_name().unwrap().to_str().unwrap()).collect();
         assert_eq!(names, ["r01_camera.mov", "r01_kolt.mov"]);
 

@@ -1,6 +1,7 @@
 // Small controls that several places use.
 import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
+import type { Hud, Sound } from './backend'
 
 /** A button that takes the place of its opposite, such as Stop after Render. The second half of a double click does nothing. */
 export function SwapButton({ onClick, ...props }: Omit<ComponentProps<typeof GlassButton>, 'onClick'> & { onClick: () => void }) {
@@ -27,6 +28,51 @@ export function Choice<T extends string | number>({ label, value, options, onCha
         ))}
       </div>
     </fieldset>
+  )
+}
+
+export function HudChoice({ value, onChange }: { value: Hud; onChange: (value: Hud) => void }) {
+  return <Choice label="HUD" value={value} onChange={onChange} options={[['full', 'Full'], ['killfeed', 'Kill feed'], ['crosshair', 'Crosshair'], ['none', 'None']]} />
+}
+
+export function Check({ label, value, disabled, control, onChange }: { label: string; value: boolean; disabled?: boolean; control?: string; onChange: (value: boolean) => void }) {
+  return (
+    <label className="check">
+      <input type="checkbox" data-control={control} checked={value} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      {label}
+    </label>
+  )
+}
+
+const sounds: [Sound, string][] = [['radio', 'Radio messages'], ['announcer', 'Announcer'], ['music', 'Music'], ['voice', 'Voice chat']]
+
+export function MutedSounds({ value, onChange }: { value: readonly Sound[]; onChange: (value: Sound[]) => void }) {
+  return (
+    <fieldset className="checks">
+      <legend>Mute</legend>
+      {sounds.map(([sound, label]) => (
+        <Check key={sound} label={label} value={value.includes(sound)} onChange={(on) => onChange(on ? [...value, sound] : value.filter((s) => s !== sound))} />
+      ))}
+    </fieldset>
+  )
+}
+
+/** Saved when the user is done typing, not after each letter. */
+export function TextField({ label, value, placeholder, lines, onChange }: { label: string; value: string; placeholder: string; lines?: number; onChange: (value: string) => void }) {
+  const [text, setText] = useState(value)
+  useEffect(() => setText(value), [value])
+  const save = () => text !== value && onChange(text)
+  const last = useRef(save)
+  last.current = save
+  useEffect(() => () => void last.current(), []) // the panel can close before the field loses the focus
+  const field = { placeholder, spellCheck: false, autoCorrect: 'off', autoCapitalize: 'off', value: text, onBlur: save }
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {lines
+        ? <textarea rows={lines} {...field} onChange={(e) => setText(e.target.value)} />
+        : <input {...field} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />}
+    </label>
   )
 }
 

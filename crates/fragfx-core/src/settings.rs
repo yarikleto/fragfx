@@ -16,6 +16,8 @@ pub struct Settings {
     /// More options for the game, as they would be typed.
     pub game_options: String,
     pub look_for_updates: bool,
+    /// Clips may change the resolution of the display while they are rendered.
+    pub change_display: bool,
     pub clips: ClipSettings,
     /// The newest first.
     pub recent_demos: Vec<RecentDemo>,
@@ -32,8 +34,17 @@ pub struct ClipSettings {
     pub before: f64,
     pub after: f64,
     pub hud: String,
+    /// The kill feed shows only the kills of the player of the clip.
+    pub own_kills: bool,
+    /// Kills stay until the end of the clip.
+    pub keep_kills: bool,
+    pub mute: Vec<String>,
+    /// Lines with a name and a value.
+    pub game_settings: String,
     pub slow: i64,
     pub preset: String,
+    /// For H.264 only.
+    pub crf: i64,
     pub fps: i64,
     pub width: i64,
     pub height: i64,
@@ -47,8 +58,13 @@ impl Default for ClipSettings {
             before: 3.0,
             after: 2.0,
             hud: "killfeed".into(),
+            own_kills: true,
+            keep_kills: true,
+            mute: Vec::new(),
+            game_settings: String::new(),
             slow: 1,
             preset: "prores".into(),
+            crf: 16,
             fps: 60,
             width: 1920,
             height: 1080,
@@ -82,6 +98,7 @@ impl Default for Settings {
             full_screen: false,
             game_options: String::new(),
             look_for_updates: true,
+            change_display: true,
             clips: ClipSettings::default(),
             recent_demos: Vec::new(),
             studio: StudioWindow::default(),

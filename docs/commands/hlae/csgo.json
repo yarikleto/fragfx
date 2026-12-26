@@ -333,13 +333,13 @@
       {"args": "filter add <option>=<value> ...", "text": "Change or block matching death messages. Options: attackerName, attackerId, attackerIsLocal, assisterName, assisterId, victimName, victimId, victimIsLocal, assistedflash, weapon, headshot, penetrated, dominated, revenge, wipe, noscope, thrusmoke, attackerblind."},
       {"args": "filter edit <list nr> <option>=<value> ...", "text": "Change an entry of the filter list"},
       {"args": "fake <option>=<value> ...", "text": "Show a made-up death message. It needs a real one earlier in the demo."},
-      {"args": "lifetime default|<seconds>", "text": "How long death messages stay on the screen"},
+      {"args": "lifetime default|<seconds>", "text": "How long death messages stay on the screen", "available": "afx_killfeed keep"},
       {"args": "lifetimeMod default|<value>", "text": "Lifetime factor for death messages of the \"local\" player"},
-      {"args": "localPlayer default|<user id>|x<XUID>|k<spectator key>", "text": "Who counts as the \"local\" player, whose death messages are highlighted"},
+      {"args": "localPlayer default|<user id>|x<XUID>|k<spectator key>", "text": "Who counts as the \"local\" player, whose death messages are highlighted", "available": "afx_killfeed player"},
       {"args": "help id", "text": "Explain the ways to name a player"},
       {"args": "filter move <list nr> <target list nr>", "text": "Move entry in list"},
       {"args": "filter remove <list nr>", "text": "Remove entry in list"},
-      {"args": "filter clear", "text": "Clear filter list"},
+      {"args": "filter clear", "text": "Clear filter list", "available": "afx_killfeed all"},
       {"args": "filter print", "text": "Print current list entries"},
       {"args": "debug 0|1", "text": "Print debug information about death messages"},
       {"args": "showNumbers 0|1|2", "text": "Default (0), only numbers (1), prepend numbers (2)"}
@@ -561,10 +561,10 @@
     "name": "mirv_snd_filter",
     "summary": "Blocks sounds",
     "usage": [
-      {"args": "block <mask>", "text": "Block sounds that match. * is a wildcard."},
-      {"args": "print", "text": "Prints current blocks"},
+      {"args": "block <mask>", "text": "Block sounds that match. * is a wildcard.", "available": "afx_mute"},
+      {"args": "print", "text": "Prints current blocks", "available": "afx_mute"},
       {"args": "remove <index>", "text": "Removes the block with index <index> (You can get that from the print sub-command)"},
-      {"args": "clear", "text": "Clears all blocks"},
+      {"args": "clear", "text": "Clears all blocks", "available": "afx_mute none"},
       {"args": "debug 0|1", "text": "Print sounds played into console"}
     ]
   },

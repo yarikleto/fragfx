@@ -18,17 +18,30 @@ int g_target = 0, g_going = 0;
 bool g_playOn = false;
 
 // After a jump the game plays the voice chat of the skipped part all at once, very loud.
-void PlayVoices(bool on) {
+bool g_away = false;
+bool g_voicesMuted = false;
+
+void ApplyVoices() {
     std::string users;
-    if (engine::GetCvar("voice_enable", users)) engine::OverrideCvar("voice_enable", on ? atoi(users.c_str()) : 0);
+    if (engine::GetCvar("voice_enable", users)) engine::OverrideCvar("voice_enable", g_away || g_voicesMuted ? 0 : atoi(users.c_str()));
 }
 
 } // namespace
 
 namespace playback {
 
-void Leave() { PlayVoices(false); }
-void Arrive() { PlayVoices(true); }
+void Leave() {
+    g_away = true;
+    ApplyVoices();
+}
+void Arrive() {
+    g_away = false;
+    ApplyVoices();
+}
+void MuteVoices(bool on) {
+    g_voicesMuted = on;
+    ApplyVoices();
+}
 
 void Open(const std::string &file) {
     g_open = file;
