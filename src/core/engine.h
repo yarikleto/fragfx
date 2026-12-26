@@ -25,6 +25,8 @@ struct Demo {
     int tick = 0, totalTicks = 0;
 };
 Demo GetDemo();
+// Keeps the movement in a demo smooth when frames take long. False if this game version does not allow it.
+bool AllowSlowFrames(bool on);
 double GetExactTick(); // where the picture being drawn is between two demo ticks; whole ticks if unknown
 
 constexpr uint64_t kFirstSteamId = 76561197960265728ull; // SteamID64 of account 0

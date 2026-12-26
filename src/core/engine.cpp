@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "../platform/class_table.h"
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
@@ -8,8 +9,9 @@
 
 namespace {
 // VEngineClient014 slots, checked in the running game.
-enum EngineSlot { kGetPlayerInfo = 8, kGetPlayerForUserId = 9, kGetLocalPlayer = 12, kIsInGame = 26, kIsPlayingDemo = 82, kGetDemoPlaybackTick = 86,
-                  kGetDemoPlaybackTotalTicks = 89, kIsDemoPaused = 90, kExecuteClientCmd = 108, kClientCmdUnrestricted = 113 };
+enum EngineSlot { kGetPlayerInfo = 8, kGetPlayerForUserId = 9, kGetLocalPlayer = 12, kIsInGame = 26, kGetNetChannelInfo = 78,
+                  kIsPlayingDemo = 82, kGetDemoPlaybackTick = 86, kGetDemoPlaybackTotalTicks = 89, kIsDemoPaused = 90,
+                  kExecuteClientCmd = 108, kClientCmdUnrestricted = 113 };
 
 void *Client() {
     static void *client = nullptr;
@@ -101,6 +103,15 @@ template <typename F> bool Replace(void **entry, F replacement, F &original) {
     *entry = reinterpret_cast<void *>(replacement);
     return true;
 }
+
+// Without news from the server for half a second, the game no longer moves players smoothly: they jump and then stand
+// still. It asks the real clock, also in a demo, so a recording that renders slowly would become jerky.
+enum ChannelSlot { kGetTimeSinceLastReceived = 22 };
+using SecondsWithoutNewsFn = float (*)(void *);
+SecondsWithoutNewsFn g_secondsWithoutNews = nullptr;
+std::atomic<bool> g_slowFrames{false};
+
+float OnSecondsWithoutNews(void *channel) { return g_slowFrames ? 0 : g_secondsWithoutNews(channel); }
 
 constexpr int kSetQuitting = 10;
 using SetQuittingFn = void (*)(void *, int);
@@ -259,6 +270,17 @@ Demo GetDemo() {
         d.paused = sdk::VCall<bool>(Client(), kIsDemoPaused);
     }
     return d;
+}
+
+bool AllowSlowFrames(bool on) {
+    g_slowFrames = on;
+    if (!on || g_secondsWithoutNews) return true;
+    void *channel = Client() ? sdk::VCall<void *>(Client(), kGetNetChannelInfo) : nullptr;
+    if (!channel) return false;
+    const float seconds = sdk::VCall<float>(channel, kGetTimeSinceLastReceived);
+    if (!(seconds >= 0 && seconds < 3600)) return false;
+    void **table = *reinterpret_cast<void ***>(channel);
+    return Replace(table + kGetTimeSinceLastReceived, OnSecondsWithoutNews, g_secondsWithoutNews);
 }
 
 std::vector<Player> GetPlayers() {

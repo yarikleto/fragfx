@@ -118,6 +118,7 @@ void EndEngineRecording() {
     { std::lock_guard<std::mutex> wait(g_mutex); } // a frame in progress completes first
     engine::Exec("endmovie");
     engine::Exec("host_framerate " + g_oldFramerate);
+    engine::AllowSlowFrames(false);
     background::Keep(background::kRecording, false);
     engine::Exec("afx_record _finish");
 }
@@ -201,6 +202,8 @@ bool Begin(const std::string &file, const Settings &settings, bool hold, std::st
         RemoveTemporaryFiles();
     }
     engine::Exec("host_framerate " + std::to_string(fps * slow));
+    if (!engine::AllowSlowFrames(true))
+        console::Print("afx_record: if this computer is busy, the movement in the video may be jerky.\n");
     if (!background::Keep(background::kRecording, true))
         console::Print("afx_record: keep the game window in front, or the recording will have no sound.\n");
     g_state = State::Arming;
@@ -232,6 +235,7 @@ void Stop() {
 void Cancel() {
     if (g_state != State::Arming && g_state != State::Ready) return;
     engine::Exec("host_framerate " + g_oldFramerate);
+    engine::AllowSlowFrames(false);
     background::Keep(background::kRecording, false);
     g_state = State::Idle;
 }
