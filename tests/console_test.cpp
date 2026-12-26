@@ -11,10 +11,10 @@
 #include <initializer_list>
 
 // Stubs: this test only covers command registration.
-void recorder::Command(const sdk::CCommand &) {}
-void camera::Command(const sdk::CCommand &) {}
-void camera::PathCommand(const sdk::CCommand &) {}
-void hud::Command(const sdk::CCommand &) {}
+std::string recorder::Command(const sdk::CCommand &) { return ""; }
+std::string camera::Command(const sdk::CCommand &) { return ""; }
+std::string camera::PathCommand(const sdk::CCommand &) { return ""; }
+std::string hud::Command(const sdk::CCommand &) { return ""; }
 
 int main() {
     if (!dlopen("libtier0.dylib", RTLD_NOW | RTLD_GLOBAL) || !dlopen("libvstdlib.dylib", RTLD_NOW | RTLD_GLOBAL)) {

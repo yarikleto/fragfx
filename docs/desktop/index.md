@@ -56,7 +56,7 @@ From now on, FragFX opens like any other app. [Why does macOS warn me?](/guides/
 
 Click **CS:GO** in the top right corner of FragFX. If something is missing, you see it there. If everything is fine, click **Start CS:GO**.
 
-Next: [drop in a demo and choose your kills](/desktop/guide), or [record a clip by hand](/guides/first-recording).
+Next: [drop in a demo and choose your kills](/desktop/guide), or [record your own camera flight](/guides/first-recording).
 
 ## Update
 

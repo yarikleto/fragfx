@@ -6,15 +6,16 @@ namespace recorder {
 
 struct Result {
     bool ok = false;
-    std::string error;
+    std::string file, error;
+    double seconds = 0;
     unsigned long long frames = 0;
     int width = 0, height = 0;
     int firstTick = 0, lastTick = 0; // demo ticks of the first and last recorded frame
 };
 
 // Main thread only.
-void Command(const sdk::CCommand &args); // afx_record
-void OnTick();                           // every main-loop pass
+std::string Command(const sdk::CCommand &args); // afx_record
+void OnTick();                                  // every main-loop pass
 
 // Prepares a recording. The video has this fps and is so many times slower than the match.
 // With hold, it waits in the Ready state for Trigger(); otherwise it starts by itself.
@@ -25,6 +26,9 @@ void Stop();          // completes the file; IsIdle() turns true when it is done
 void Cancel();        // drops a recording that was not triggered yet
 bool IsIdle();
 const Result &Last(); // valid while IsIdle()
+bool IsRecording();
+double Seconds();
+void PlayDemoAtStart(); // resumes a paused demo with the first frame
 void SetDemoTick(int tick);
 double FrameSeconds(); // movie time per frame, or 0 when nothing is being recorded
 

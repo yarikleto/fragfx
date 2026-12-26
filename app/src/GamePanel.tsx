@@ -1,6 +1,7 @@
 import { GlassCard } from '@ui/liquid-glass/glass-card'
 import { useEffect, useRef, useState } from 'react'
 import { backend, type Settings, type State } from './backend'
+import { useStudio } from './studio-state'
 import { Choice, PathField, PictureSize, SwapButton } from './parts'
 
 export function GamePanel({ state, problems, onClose }: { state: State; problems: State['checks']; onClose: () => void }) {
@@ -8,6 +9,8 @@ export function GamePanel({ state, problems, onClose }: { state: State; problems
   const change = (part: Partial<Settings>) => backend.changeSettings(part)
   // ffmpeg is needed for recording only.
   const blocked = problems.some((p) => p.name !== 'ffmpeg')
+
+  const connected = useStudio((s) => s.link === 'on')
 
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => { panel.current?.querySelector<HTMLElement>('[role=dialog]')?.focus() }, [])
@@ -32,7 +35,7 @@ export function GamePanel({ state, problems, onClose }: { state: State; problems
           <PictureSize width={settings.width} height={settings.height} onChange={change} />
           <Choice label="Show as" value={settings.full_screen ? 'full' : 'window'} onChange={(v) => change({ full_screen: v === 'full' })} options={[['window', 'Window'], ['full', 'Full screen']]} />
           <GameOptions value={settings.game_options} onChange={(game_options) => change({ game_options })} />
-          {state.game === 'other' ? (
+          {state.game === 'other' && !connected ? (
             <p className="ready">CS:GO is open, but not from here. Close it in the game first.</p>
           ) : state.game !== 'off' ? (
             <SwapButton key="close" className="wide" disabled={state.game === 'closing'} onClick={backend.closeGame}>{state.game === 'closing' ? 'Closing CS:GO' : 'Close CS:GO'}</SwapButton>
@@ -44,6 +47,7 @@ export function GamePanel({ state, problems, onClose }: { state: State; problems
             <input type="checkbox" checked={settings.look_for_updates} onChange={(e) => change({ look_for_updates: e.target.checked })} />
             Tell me about new FragFX versions
           </label>
+          <p className="note" data-control="version" tabIndex={-1}>FragFX {state.version}{connected && ', connected to the game'}</p>
         </div>
       </GlassCard>
     </div>

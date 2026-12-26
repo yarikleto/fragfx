@@ -1,0 +1,141 @@
+//! What the page can do in Studio.
+use crate::state::App;
+use fragfx_core::campath::Point;
+use fragfx_core::settings::StudioWindow;
+use fragfx_core::studio::{CameraSetting, Shown};
+use serde::Deserialize;
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, LogicalSize, Manager, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+const SMALLEST: LogicalSize<f64> = LogicalSize::new(920.0, 600.0);
+const SMALLEST_IN_STUDIO: LogicalSize<f64> = LogicalSize::new(760.0, 360.0);
+
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+pub enum Action {
+    Open { tick: i64 },
+    Play { on: bool },
+    Jump { tick: i64 },
+    Camera { on: bool },
+    SetCamera { setting: CameraSetting, value: f64 },
+    Hud { choice: String },
+    AddPoint,
+    SetPoints { points: Vec<Point>, step: u64 },
+    ShowPoint { position: usize },
+    PlayPath { on: bool },
+    Undo,
+    SetRange { range: Option<[i64; 2]> },
+    Record,
+    UseAsClip { camera_path: bool },
+}
+
+#[tauri::command]
+pub fn studio_state(app: State<Arc<App>>) -> Shown {
+    app.studio.shown()
+}
+
+/// Whether it worked. A problem is shown.
+#[tauri::command(async)]
+pub fn studio(app: State<Arc<App>>, action: Action) -> bool {
+    let studio = &app.studio;
+    let result = match action {
+        Action::Open { tick } => studio.open_at(tick),
+        Action::Play { on } => studio.play(on),
+        Action::Jump { tick } => studio.jump(tick),
+        Action::Camera { on } => studio.camera(on),
+        Action::SetCamera { setting, value } => studio.set_camera(setting, value),
+        Action::Hud { choice } => studio.hud(&choice),
+        Action::AddPoint => studio.add_point(),
+        Action::SetPoints { points, step } => studio.set_points(points, step),
+        Action::ShowPoint { position } => studio.show_point(position),
+        Action::PlayPath { on } => studio.play_path(on),
+        Action::Undo => studio.undo(),
+        Action::SetRange { range } => {
+            studio.set_range(range);
+            Ok(())
+        }
+        Action::Record => app.toggle_recording(),
+        Action::UseAsClip { camera_path } => app.use_as_clip(camera_path),
+    };
+    let worked = result.is_ok();
+    app.show_result(result);
+    worked
+}
+
+#[tauri::command(async)]
+pub fn save_path(app: State<Arc<App>>, window: WebviewWindow) {
+    let dialog = window.dialog().file().set_parent(&window).add_filter("Camera paths", &["json"]);
+    if let Some(file) = dialog.set_file_name("camera path.json").blocking_save_file().and_then(crate::path) {
+        app.show_if_failed(app.studio.save_path(&file));
+    }
+}
+
+#[tauri::command(async)]
+pub fn open_path(app: State<Arc<App>>, window: WebviewWindow) {
+    let dialog = window.dialog().file().set_parent(&window).add_filter("Camera paths", &["json"]);
+    if let Some(file) = dialog.blocking_pick_file().and_then(crate::path) {
+        app.show_if_failed(app.studio.open_path(&file));
+    }
+}
+
+#[tauri::command(async)]
+pub fn show_recording(app: State<Arc<App>>, handle: AppHandle) {
+    if let Some(recorded) = app.studio.shown().recorded {
+        app.show_if_failed(handle.opener().reveal_item_in_dir(recorded.file).map_err(|e| e.to_string()));
+    }
+}
+
+/// The size of the window before Studio, while it is in Studio.
+#[derive(Default)]
+pub struct WindowBefore(Mutex<Option<LogicalSize<f64>>>);
+
+/// In Studio the window can be low, to fit beside the game, and can stay above it.
+#[tauri::command(async)]
+pub fn studio_window(
+    app: State<Arc<App>>,
+    before: State<WindowBefore>,
+    window: WebviewWindow,
+    on: bool,
+    pin: bool,
+) -> Result<(), String> {
+    let mut before = before.0.lock().unwrap_or_else(|broken| broken.into_inner());
+    let mut arrange = || -> tauri::Result<()> {
+        let size = window.inner_size()?.to_logical(window.scale_factor()?);
+        window.set_always_on_top(on && pin)?;
+        if on && before.is_none() {
+            *before = Some(size);
+            window.set_min_size(Some(SMALLEST_IN_STUDIO))?;
+            if let Some([width, height]) = app.shown_studio_window().size {
+                window.set_size(LogicalSize::new(width, height))?;
+            }
+        } else if !on && let Some(old) = before.take() {
+            app.remember_studio_window(StudioWindow {
+                size: Some([size.width, size.height]),
+                ..app.shown_studio_window()
+            });
+            window.set_min_size(Some(SMALLEST))?;
+            window.set_size(old)?;
+        }
+        Ok(())
+    };
+    arrange().map_err(|e| e.to_string())?;
+    if on {
+        app.remember_studio_window(StudioWindow { pin, ..app.shown_studio_window() });
+    }
+    Ok(())
+}
+
+/// Before the app ends in Studio.
+pub fn remember_window(handle: &AppHandle) {
+    let state = handle.state::<WindowBefore>();
+    let in_studio = state.0.lock().unwrap_or_else(|broken| broken.into_inner()).is_some();
+    let app = handle.state::<Arc<App>>();
+    if let Some(window) = handle.get_webview_window("main").filter(|_| in_studio)
+        && let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor())
+    {
+        let size = size.to_logical::<f64>(scale);
+        app.remember_studio_window(StudioWindow { size: Some([size.width, size.height]), ..app.shown_studio_window() });
+    }
+}

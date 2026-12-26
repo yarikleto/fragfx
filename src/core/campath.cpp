@@ -203,8 +203,8 @@ View Evaluate(const std::vector<Point> &points, double tick) {
     return v;
 }
 
-std::string Check(const std::vector<Point> &points) {
-    if (points.size() < size_t(kMinPoints)) return "a path needs at least two points";
+std::string Check(const std::vector<Point> &points, size_t least) {
+    if (points.size() < least) return "a path needs at least two points";
     for (size_t i = 0; i < points.size(); i++) {
         const View &v = points[i].view;
         std::string where = "point " + std::to_string(i + 1) + ": ";
@@ -230,7 +230,7 @@ std::string ToJson(const std::vector<Point> &points) {
     return out + "\n] }\n";
 }
 
-bool FromJson(const std::string &text, std::vector<Point> &points, std::string &error) {
+bool FromJson(const std::string &text, std::vector<Point> &points, std::string &error, size_t least) {
     Json json;
     if (!Parser(text).Document(json)) return error = "not valid JSON", false;
     if (json.type != Json::Object || json.items.size() != 1 || json.items[0].first != "points" ||
@@ -243,7 +243,7 @@ bool FromJson(const std::string &text, std::vector<Point> &points, std::string &
         if (!error.empty()) return error = "point " + std::to_string(read.size() + 1) + ": " + error, false;
         read.push_back(point);
     }
-    if (!(error = Check(read)).empty()) return false;
+    if (!(error = Check(read, least)).empty()) return false;
     points = std::move(read);
     return true;
 }

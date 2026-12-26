@@ -1,7 +1,7 @@
 //! Renders the clips of a job: runs the game, watches it, tries again after a crash and reports the result.
 use crate::game;
 use crate::job::{Clip, Job, View};
-use crate::setup::Setup;
+use crate::setup::{CONTROL, Setup};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -185,6 +185,7 @@ impl Run<'_> {
         let output = File::create(&log)?;
         command
             .args(game::window_options(self.job.width, self.job.height, false))
+            .env_remove(CONTROL)
             .env("AFX_JOB", &plan)
             .env("AFX_JOB_STATUS", &status)
             .stdin(Stdio::null())
@@ -225,8 +226,8 @@ impl Run<'_> {
             );
             for p in points {
                 // {:?} writes numbers so that reading them gives exactly the same values.
-                let view = p.view.map(|v| format!("{v:?}")).join(" ");
-                let _ = writeln!(plan, "point {} {view}", p.tick);
+                let numbers = p.position.iter().chain(&p.angles).chain([&p.fov]).map(|v| format!("{v:?}"));
+                let _ = writeln!(plan, "point {} {}", p.tick, numbers.collect::<Vec<_>>().join(" "));
             }
         }
         plan

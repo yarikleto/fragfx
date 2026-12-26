@@ -19,6 +19,10 @@ pub fn settings_dir() -> PathBuf {
     env::home_dir().unwrap_or_default().join("Library/Application Support/FragFX")
 }
 
+pub fn control_address() -> PathBuf {
+    settings_dir().join("game.socket")
+}
+
 /// Where people look for their videos.
 pub fn videos_dir() -> PathBuf {
     env::home_dir().unwrap_or_default().join("Movies")

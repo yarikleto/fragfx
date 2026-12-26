@@ -40,8 +40,12 @@ If a [camera path](/commands/afx_path) is playing, `afx_cam on` takes over from 
 | <kbd>Q</kbd> / <kbd>E</kbd> | Roll left / right |
 | <kbd>R</kbd> / <kbd>F</kbd> | Zoom in / out |
 | Mouse wheel | Change the speed |
+| <kbd>K</kbd> | Add a point to the [camera path](/commands/afx_path) |
+| <kbd>L</kbd> | Play the camera path from its first point, or stop it |
+| <kbd>Return</kbd> | Play or pause the demo |
+| <kbd>V</kbd> | Start or stop a recording. Only while the FragFX app is connected to the game |
 
-All other keys still reach the game, so key bindings are handy: `bind p "afx_path add"`. While the console or a menu is open, the camera stays where it is.
+All other keys still reach the game. While the console or a menu is open, the camera stays where it is and these keys do what they always do. Your own key bindings are not changed.
 
 ## Good to know
 

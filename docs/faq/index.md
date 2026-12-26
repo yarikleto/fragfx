@@ -18,7 +18,7 @@ Not yet. Linux is next, and Windows is planned after that. On Windows, use the o
 
 ## Do I need to know programming or the terminal?
 
-No. [The app](/desktop/) shows the kills of a demo and has buttons for choosing, rendering and starting the game. You copy one or two lines into Terminal once, to install ffmpeg. The camera is still controlled with short [commands in the game](/guides/first-recording); buttons for it come later.
+No. [The app](/desktop/) shows the kills of a demo and has buttons for choosing, rendering and starting the game. You copy one or two lines into Terminal once, to install ffmpeg. [Studio](/desktop/guide#studio) has buttons for the camera and for recording. The [commands in the game](/commands/) still work if you like them better.
 
 ## Does it work with Counter-Strike 2?
 

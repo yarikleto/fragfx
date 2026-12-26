@@ -19,6 +19,7 @@ pub struct Settings {
     pub clips: ClipSettings,
     /// The newest first.
     pub recent_demos: Vec<RecentDemo>,
+    pub studio: StudioWindow,
     /// Lists that the app has made and that still have clips to render.
     pub unfinished: Vec<PathBuf>,
 }
@@ -56,6 +57,15 @@ impl Default for ClipSettings {
     }
 }
 
+/// How the window of the app is while it shows Studio.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default)]
+pub struct StudioWindow {
+    /// Stays above other windows.
+    pub pin: bool,
+    pub size: Option<[f64; 2]>,
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct RecentDemo {
     pub file: PathBuf,
@@ -74,6 +84,7 @@ impl Default for Settings {
             look_for_updates: true,
             clips: ClipSettings::default(),
             recent_demos: Vec::new(),
+            studio: StudioWindow::default(),
             unfinished: Vec::new(),
         }
     }

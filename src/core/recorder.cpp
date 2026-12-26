@@ -1,4 +1,5 @@
 #include "recorder.h"
+#include "background.h"
 #include "console.h"
 #include "encoder.h"
 #include "engine.h"
@@ -24,6 +25,8 @@
 
 namespace {
 
+constexpr int kMostFps = 2000;
+
 enum class State { Idle, Arming, Ready, Starting, Recording, Failed, Finishing };
 std::atomic<State> g_state{State::Idle};
 
@@ -32,23 +35,14 @@ encoder::VideoPipe g_pipe;
 std::vector<char> g_pixels;
 int g_width = 0, g_height = 0;
 int g_fps = 60, g_gameFps = 60; // frames for each second of the video, and of the match
-unsigned long long g_frames = 0;
+std::atomic<unsigned long long> g_frames{0};
 int g_armingTicks = 0;
-bool g_hold = false;
+bool g_hold = false, g_playDemo = false;
 std::atomic<int> g_demoTick{0};
 recorder::Result g_last;
 std::vector<long> g_soundAtFrame; // samples in the game's WAV at each recorded frame
 encoder::Preset g_preset = encoder::Preset::H264;
 std::string g_error, g_ffmpeg, g_out, g_part, g_muxed, g_log, g_wav, g_sound, g_oldFramerate;
-
-// The game mutes itself in the background, which would make the recording silent.
-void KeepSoundInBackground(bool on) {
-    static int saved = 0;
-    std::string value;
-    if (on) saved = engine::GetCvar("snd_mute_losefocus", value) ? atoi(value.c_str()) : 0;
-    if (saved && !engine::OverrideCvar("snd_mute_losefocus", on ? 0 : saved) && on)
-        console::Print("afx_record: keep the game window in front, or the recording will have no sound.\n");
-}
 
 bool Exists(const std::string &p) {
     struct stat st;
@@ -97,7 +91,7 @@ void Finish() {
                               error);
     if (ok && Exists(g_out)) ok = false, error = g_out + " was created by something else meanwhile";
     if (ok && rename(g_muxed.c_str(), g_out.c_str())) ok = false, error = strerror(errno);
-    if (ok) console::Print("afx_record: saved %s (%llu frames, %.3f s, %dx%d, %d fps%s)\n", g_out.c_str(), g_frames, seconds,
+    if (ok) console::Print("afx_record: saved %s (%llu frames, %.3f s, %dx%d, %d fps%s)\n", g_out.c_str(), g_frames.load(), seconds,
                            g_width, g_height, g_fps, sound ? "" : ", no sound: the demo was paused");
     else {
         std::string ignored;
@@ -107,6 +101,8 @@ void Finish() {
     RemoveTemporaryFiles();
     g_last.ok = ok;
     g_last.error = ok ? "" : error;
+    g_last.file = g_out;
+    g_last.seconds = seconds;
     g_last.frames = g_frames;
     g_last.width = g_width;
     g_last.height = g_height;
@@ -119,16 +115,20 @@ void EndEngineRecording() {
     { std::lock_guard<std::mutex> wait(g_mutex); } // a frame in progress completes first
     engine::Exec("endmovie");
     engine::Exec("host_framerate " + g_oldFramerate);
-    KeepSoundInBackground(false);
+    background::Keep(background::kRecording, false);
     engine::Exec("afx_record _finish");
 }
 
-void Start(const sdk::CCommand &args) {
-    if (args.argc < 3) return console::Print("Usage: afx_record start <file> [fps] [h264|prores]\n");
+constexpr const char *kUsage = "Usage: afx_record start <file> [fps] [h264|prores] [slow]\n       afx_record stop";
+
+std::string Start(const sdk::CCommand &args) {
+    if (args.argc < 3 || args.argc > 6) return kUsage;
     std::string error;
-    if (!recorder::Begin(recorder::ResolvePath(args.Arg(2)), args.argc > 3 ? atoi(args.Arg(3)) : 60, 1,
-                         args.argc > 4 ? args.Arg(4) : "h264", false, error))
-        console::Print("afx_record: %s\n", error.c_str());
+    const int slow = args.argc > 5 ? atoi(args.Arg(5)) : 1;
+    if (slow < 1 || slow > 10) return "slow must be a whole number from 1 to 10.";
+    recorder::Begin(recorder::ResolvePath(args.Arg(2)), args.argc > 3 ? atoi(args.Arg(3)) : 60, slow,
+                    args.argc > 4 ? args.Arg(4) : "h264", false, error);
+    return error;
 }
 
 } // namespace
@@ -147,7 +147,8 @@ std::string ResolvePath(std::string p) {
 bool Begin(const std::string &file, int fps, int slow, const std::string &preset, bool hold, std::string &error) {
     auto fail = [&](const std::string &why) { return error = why, false; };
     if (g_state != State::Idle) return fail("already recording.");
-    if (fps < 1 || slow < 1 || fps * slow > 2000) return fail("fps must be between 1 and 2000.");
+    if (fps < 1 || fps > kMostFps) return fail("fps must be between 1 and 2000.");
+    if (slow < 1 || fps * slow > kMostFps) return fail("fps times slow must be at most 2000.");
     bool prores = preset == "prores";
     if (!prores && preset != "h264") return fail("unknown preset '" + preset + "'.");
     std::string out = file, ext = prores ? ".mov" : ".mp4";
@@ -181,12 +182,14 @@ bool Begin(const std::string &file, int fps, int slow, const std::string &preset
         g_soundAtFrame.clear();
         g_armingTicks = 0;
         g_hold = hold;
+        g_playDemo = false;
         g_last = Result();
         g_error.clear();
         RemoveTemporaryFiles();
     }
     engine::Exec("host_framerate " + std::to_string(fps * slow));
-    KeepSoundInBackground(true);
+    if (!background::Keep(background::kRecording, true))
+        console::Print("afx_record: keep the game window in front, or the recording will have no sound.\n");
     g_state = State::Arming;
     console::Print("afx_record: recording to %s\n", out.c_str());
     return true;
@@ -195,6 +198,9 @@ bool Begin(const std::string &file, int fps, int slow, const std::string &preset
 bool Ready() { return g_state == State::Ready; }
 bool IsIdle() { return g_state == State::Idle; }
 const Result &Last() { return g_last; }
+bool IsRecording() { return g_state == State::Recording; }
+double Seconds() { return double(g_frames) / g_fps; }
+void PlayDemoAtStart() { g_playDemo = true; }
 void SetDemoTick(int tick) { g_demoTick = tick; }
 double FrameSeconds() { return g_state == State::Idle ? 0 : 1.0 / g_gameFps; }
 
@@ -212,28 +218,31 @@ void Stop() {
 void Cancel() {
     if (g_state != State::Arming && g_state != State::Ready) return;
     engine::Exec("host_framerate " + g_oldFramerate);
-    KeepSoundInBackground(false);
+    background::Keep(background::kRecording, false);
     g_state = State::Idle;
 }
 
-void Command(const sdk::CCommand &args) {
+std::string Command(const sdk::CCommand &args) {
     std::string verb = args.Arg(1);
     if (verb == "start") return Start(args);
     if (verb == "_begin") { // internal: queued behind startmovie so picture and sound start together
-        if (g_state == State::Starting) g_state = State::Recording;
-        return;
+        if (g_state == State::Starting) {
+            g_state = State::Recording;
+            if (g_playDemo) engine::Exec("demo_resume");
+        }
+        return "";
     }
     if (verb == "_finish") { // internal: queued behind endmovie so the WAV is complete
         if (g_state == State::Finishing) Finish();
-        return;
+        return "";
     }
     if (verb == "stop") {
-        if (g_state == State::Arming || g_state == State::Starting)
-            return console::Print("afx_record: still starting, try again.\n");
-        if (g_state != State::Recording) return console::Print("afx_record: not recording.\n");
-        return Stop();
+        if (g_state == State::Arming || g_state == State::Starting) return "still starting, try again.";
+        if (g_state != State::Recording) return "not recording.";
+        Stop();
+        return "";
     }
-    console::Print("Usage: afx_record start <file> [fps] [h264|prores]\n       afx_record stop\n");
+    return kUsage;
 }
 
 void OnTick() {

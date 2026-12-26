@@ -29,13 +29,15 @@ Moves the camera smoothly through stored views. The camera passes exactly throug
 
 ## Add a point
 
-`add` stores the view on the screen with the current demo tick. Use [`afx_cam`](/commands/afx_cam) to fly to it first. A point at the same tick is replaced.
+`add` stores the view on the screen with the current demo tick. Use [`afx_cam`](/commands/afx_cam) to fly to it first. A point at the same tick is replaced. While the free camera is on, the key <kbd>K</kbd> does the same.
 
 ## Play and stop
 
 A path needs at least two points. Before the first point and after the last one, the camera stays at that point.
 
-`play` does not jump in the demo. Use the game's `demo_gototick` to go to the start of the path. Changes to the points take effect the next time you type `afx_path play`.
+`play` does not jump in the demo. Use the game's `demo_gototick` to go to the start of the path. The key <kbd>L</kbd> does both while the free camera is on: it goes to the first point and plays the path.
+
+You can change the points while the path plays: the camera follows the new path at once. If fewer than two points are left, the camera stays where it is, and you can fly on from there.
 
 The turn between two points takes the shortest way and can tilt the horizon a little. More points in between help.
 

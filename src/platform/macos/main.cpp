@@ -1,11 +1,15 @@
 // Entry point of libafx.dylib, loaded into csgo_osx64 with DYLD_INSERT_LIBRARIES.
+#include "../../core/background.h"
 #include "../../core/camera.h"
 #include "../../core/console.h"
+#include "../../core/control.h"
 #include "../../core/engine.h"
 #include "../../core/jobs.h"
+#include "../../core/playback.h"
 #include "../../core/recorder.h"
 #include "../../core/stats.h"
 #include "rebind.h"
+#include "window.h"
 #include <crt_externs.h>
 #include <cstdio>
 #include <cstdlib>
@@ -36,10 +40,15 @@ int HookPollEvent(void *event) {
         initialized = true;
         if (console::Init()) console::Print("FragFX %s loaded. Type afx_version in the console.\n", AFX_VERSION);
         if (!camera::Init()) console::Print("afx_cam: the camera is not available in this game version.\n");
+        KeepRunningWhenMoved();
+        atexit(control::OnExit);
         atexit(recorder::OnExit);
     }
     if (initialized) {
         jobs::OnTick();
+        control::OnTick();
+        playback::OnTick();
+        background::OnTick();
         camera::OnTick();
     }
     recorder::OnTick();

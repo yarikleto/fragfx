@@ -1,0 +1,186 @@
+#include "../src/core/background.h"
+#include "../src/core/camera.h"
+#include "../src/core/console.h"
+#include "../src/core/control.h"
+#include "../src/core/engine.h"
+#include "../src/core/hud.h"
+#include "../src/core/playback.h"
+#include "../src/core/recorder.h"
+#include <cerrno>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <string>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+#include <vector>
+
+static engine::Demo g_demo;
+static std::vector<campath::Point> g_path;
+static int g_version = 0;
+static std::string g_done;
+static bool g_idle = true;
+static recorder::Result g_result;
+
+namespace engine {
+Demo GetDemo() { return g_demo; }
+uint64_t GetWatchedPlayer() { return 76561198000000001; }
+bool Exec(const std::string &command) { return g_done += "exec " + command + ";", true; }
+} // namespace engine
+namespace hud {
+const std::string &Choice() { static std::string choice = "full"; return choice; }
+} // namespace hud
+namespace background {
+bool Keep(Reason, bool on) { return g_done += on ? "keep;" : "", true; }
+} // namespace background
+namespace console {
+void Print(const char *, ...) {}
+bool Run(const std::string &line, std::string &problem) {
+    if (line.compare(0, 4, "afx_")) return false;
+    if (line == "afx_bad") problem = "a \"bad\"\ncommand";
+    g_done += line + ";";
+    return true;
+}
+} // namespace console
+namespace playback {
+void Open(const std::string &file) { g_done += "open " + file + ";"; }
+void Jump(int tick, bool playOn) { g_done += "jump " + std::to_string(tick) + (playOn ? " on;" : " paused;"); }
+bool Busy() { return false; }
+} // namespace playback
+namespace recorder {
+bool Begin(const std::string &file, int fps, int slow, const std::string &preset, bool, std::string &) {
+    g_done += "record " + file + " " + std::to_string(fps * slow) + " " + preset + ";";
+    return g_idle = false, true;
+}
+void PlayDemoAtStart() {}
+bool IsIdle() { return g_idle; }
+bool IsRecording() { return !g_idle; }
+double Seconds() { return 1.5; }
+void Cancel() {}
+void Stop() {
+    g_result.ok = g_idle = true;
+    g_result.file = "/video.mov";
+}
+const Result &Last() { return g_result; }
+} // namespace recorder
+namespace camera {
+const std::vector<campath::Point> &Path() { return g_path; }
+int PathVersion() { return g_version; }
+void SetPath(std::vector<campath::Point> points) { g_path = points, g_version++; }
+std::string PlayPath() { return "a path needs at least two points."; }
+void ShowPoint(size_t index) { g_done += "show " + std::to_string(index) + ";"; }
+void StopPath() {}
+Status GetStatus() { return {"off", {}, 400}; }
+} // namespace camera
+
+static int g_failed = 0;
+static void Expect(const char *name, bool ok) {
+    printf("%s %s\n", ok ? "PASS" : "FAIL", name);
+    g_failed += !ok;
+}
+
+static std::string g_address;
+static int Connect() {
+    sockaddr_un name = {};
+    name.sun_family = AF_UNIX;
+    strcpy(name.sun_path, g_address.c_str());
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (connect(fd, reinterpret_cast<sockaddr *>(&name), sizeof name)) return close(fd), -1;
+    fcntl(fd, F_SETFL, O_NONBLOCK);
+    return fd;
+}
+static void Run(int milliseconds) {
+    for (int i = 0; i < milliseconds; i += 6) control::OnTick(), usleep(6000);
+}
+static std::string Say(int fd, const std::string &text, int milliseconds = 60) {
+    write(fd, text.data(), text.size());
+    Run(milliseconds);
+    std::string all;
+    char data[65536];
+    for (ssize_t n; (n = read(fd, data, sizeof data)) > 0;) all.append(data, size_t(n));
+    return all;
+}
+static bool Has(const std::string &text, const char *part) { return text.find(part) != std::string::npos; }
+static bool Closed(int fd) {
+    char data[65536];
+    ssize_t n;
+    while ((n = read(fd, data, sizeof data)) > 0) {}
+    return n == 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc > 1) return control::OnTick(), control::RecordKey() ? 1 : 0;
+    unsetenv("AFX_CONTROL");
+    Expect("without an address nothing is opened", !system((std::string(argv[0]) + " none").c_str()));
+
+    char folder[] = "/tmp/fragfx-test-XXXXXX";
+    mkdtemp(folder);
+    g_address = std::string(folder) + "/game.socket";
+    setenv("AFX_CONTROL", g_address.c_str(), 1);
+    {
+        sockaddr_un name = {};
+        name.sun_family = AF_UNIX;
+        strcpy(name.sun_path, g_address.c_str());
+        int crashed = socket(AF_UNIX, SOCK_STREAM, 0);
+        bind(crashed, reinterpret_cast<sockaddr *>(&name), sizeof name);
+        close(crashed);
+    }
+    control::OnTick();
+    struct stat st = {};
+    lstat(g_address.c_str(), &st);
+    Expect("takes the place of a socket that a crash left behind", S_ISSOCK(st.st_mode));
+    Expect("only the user can open it", (st.st_mode & 0777) == 0600);
+    Expect("the record key is not for us while nobody is connected", !control::RecordKey());
+
+    g_demo.playing = g_demo.inGame = true;
+    g_demo.tick = 77, g_demo.totalTicks = 1000;
+    int a = Connect(), b = Connect();
+    std::string first = Say(a, ""), second = Say(b, "");
+    Expect("says its version first", !first.compare(0, 9, "{\"hello\":") && Has(second, "hello"));
+    Expect("tells the state", Has(first, "\"tick\":77,\"total\":1000") && Has(first, "\"watched\":\"76561198000000001\""));
+    Expect("does not repeat a state that did not change", !Has(Say(a, "", 200), "state"));
+    Expect("shows that it is alive", Has(Say(a, "", 1100), "state"));
+
+    Expect("keeps the game running behind other windows", g_done == "keep;");
+    g_done.clear();
+    Say(a, "12 afx_h");
+    Expect("waits for the end of a line", g_done.empty());
+    std::string answer = Say(a, "ud none\n13 afx_bad\n14 demo_pause\n");
+    Expect("runs commands in order", g_done == "afx_hud none;afx_bad;exec demo_pause;");
+    Expect("answers our commands", Has(answer, "{\"answer\":12,\"problem\":null}") &&
+                                       Has(answer, "{\"answer\":13,\"problem\":\"a \\\"bad\\\"\\u000acommand\"}") && !Has(answer, "14"));
+    g_done.clear();
+    Say(a, "1 @open /a b/c.dem\n2 @jump 500 1\n3 @jump 600 0\n4 @show 2\nnonsense\n5 @what\n");
+    Expect("opens, jumps and shows points", g_done == "open /a b/c.dem;jump 500 on;jump 600 paused;show 1;");
+
+    Say(b, "");
+    std::string own = Say(a, "21 @path { \"points\": [ { \"tick\": 5, \"position\": [0.1, 2, 3], \"angles\": [0, 0, 0], \"fov\": 90 } ] }\n");
+    Expect("sets a path with one point", g_path.size() == 1 && Has(own, "\"position\": [0.1, 2, 3]") && Has(own, "\"from\":21}"));
+    Expect("tells everybody else too", Has(Say(b, ""), "\"from\":0}"));
+    Expect("refuses a damaged path", Has(Say(a, "22 @path {\n"), "\"answer\":22,\"problem\":\"not valid JSON\"") && g_path.size() == 1);
+    Expect("tells about the record key", control::RecordKey() && Has(Say(a, ""), "{\"key\":\"record\"}"));
+
+    g_done.clear();
+    Say(a, "30 @record 60 5 prores /my videos/x.mov\n");
+    Expect("records", g_done == "record /my videos/x.mov 300 prores;" && !g_idle);
+    close(a);
+    Run(60);
+    Expect("ends the recording of somebody who left", g_idle && Has(Say(b, ""), "{\"recorded\":{\"file\":\"/video.mov\""));
+
+    int silent = Connect();
+    int small = 1024;
+    setsockopt(silent, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
+    for (int i = 0; i < 40000; i++) g_path.push_back(g_path[0]);
+    g_version++;
+    Run(5600);
+    Expect("drops somebody who does not read", Closed(silent));
+
+    control::OnExit();
+    Expect("leaves nothing behind", lstat(g_address.c_str(), &st) && errno == ENOENT);
+    rmdir(folder);
+    return g_failed != 0;
+}

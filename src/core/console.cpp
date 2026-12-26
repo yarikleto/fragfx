@@ -3,8 +3,10 @@
 #include "hud.h"
 #include "recorder.h"
 #include "stats.h"
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <dlfcn.h>
 
 int sdk::ConCommandBase::dllId = 0;
@@ -13,9 +15,49 @@ namespace {
 using MsgFn = void (*)(const char *, ...);
 MsgFn g_msg = nullptr;
 
-void CmdVersion(const sdk::CCommand &) {
+std::string CmdVersion(const sdk::CCommand &) {
     console::Print("FragFX %s | frames presented: %llu | main-thread ticks: %llu\n", AFX_VERSION,
                    (unsigned long long)stats::frames.load(), (unsigned long long)stats::ticks.load());
+    return "";
+}
+
+using Function = std::string (*)(const sdk::CCommand &); // returns the problem
+
+const struct { const char *name, *help; Function run; } kCommands[] = {
+    {"afx_version", "Shows the FragFX version and hook status.", CmdVersion},
+    {"afx_record", "Records video: afx_record start <file> [fps] [h264|prores] [slow], afx_record stop.", recorder::Command},
+    {"afx_cam", "Free camera: afx_cam on|off, afx_cam speed|fov|roll <number>.", camera::Command},
+    {"afx_path", "Camera path: afx_path add|list|clear|play|stop, afx_path remove <number>, afx_path save|load <file>.",
+     camera::PathCommand},
+    {"afx_hud", "Chooses the visible HUD: afx_hud full|killfeed|none.", hud::Command},
+};
+
+class Command : public sdk::ConCommand {
+public:
+    Command(const char *name, const char *help, Function run) : ConCommand(name, help, nullptr), run_(run) {}
+    void Dispatch(const sdk::CCommand &args) override {
+        const std::string problem = run_(args);
+        if (!problem.compare(0, 6, "Usage:")) console::Print("%s\n", problem.c_str());
+        else if (!problem.empty()) console::Print("%s: %s\n", GetName(), problem.c_str());
+    }
+
+private:
+    Function run_;
+};
+
+bool Split(const std::string &line, sdk::CCommand &args) {
+    args = {};
+    size_t used = 0;
+    for (size_t at = 0; (at = line.find_first_not_of(" \t", at)) != std::string::npos;) {
+        const bool quoted = line[at] == '"';
+        size_t end = std::min(quoted ? line.find('"', at + 1) : line.find_first_of(" \t\"", at), line.size());
+        std::string word = line.substr(at + quoted, end - at - quoted);
+        if (used + word.size() + 1 > sizeof args.argvBuffer || args.argc == 64) return false;
+        args.argv[args.argc++] = strcpy(args.argvBuffer + used, word.c_str());
+        used += word.size() + 1;
+        at = end + quoted;
+    }
+    return true;
 }
 } // namespace
 
@@ -45,26 +87,27 @@ bool Init() {
     }
     sdk::ConCommandBase::dllId = sdk::VCall<int>(cvar, sdk::kAllocateDLLIdentifier);
 
-    // Intentionally leaked: the engine keeps pointers to it until process exit.
-    static auto *version = new sdk::ConCommand("afx_version", "Shows the FragFX version and hook status.", CmdVersion);
-    sdk::VCall<void>(cvar, sdk::kRegisterConCommand, static_cast<sdk::ConCommandBase *>(version), 0);
-
-    static const struct { const char *name, *help; sdk::CommandCallback run; } commands[] = {
-        {"afx_record", "Records video: afx_record start <file> [fps] [h264|prores], afx_record stop.", recorder::Command},
-        {"afx_cam", "Free camera: afx_cam on|off, afx_cam speed|fov|roll <number>.", camera::Command},
-        {"afx_path", "Camera path: afx_path add|list|clear|play|stop, afx_path remove <number>, afx_path save|load <file>.",
-         camera::PathCommand},
-        {"afx_hud", "Chooses the visible HUD: afx_hud full|killfeed|none.", hud::Command},
-    };
-    for (auto &c : commands)
-        sdk::VCall<void>(cvar, sdk::kRegisterConCommand,
-                         static_cast<sdk::ConCommandBase *>(new sdk::ConCommand(c.name, c.help, c.run)), 0);
-
-    if (sdk::VCall<void *>(cvar, sdk::kFindCommand, "afx_version") != version) {
-        fprintf(stderr, "[FragFX] command registration failed\n");
-        return false;
+    for (auto &c : kCommands) {
+        // Intentionally leaked: the engine keeps pointers to it until process exit.
+        auto *command = new Command(c.name, c.help, c.run);
+        sdk::VCall<void>(cvar, sdk::kRegisterConCommand, static_cast<sdk::ConCommandBase *>(command), 0);
+        if (sdk::VCall<void *>(cvar, sdk::kFindCommand, c.name) != command) {
+            fprintf(stderr, "[FragFX] command registration failed\n");
+            return false;
+        }
     }
     return true;
+}
+
+bool Run(const std::string &line, std::string &problem) {
+    sdk::CCommand args;
+    const std::string name = line.substr(0, line.find_first_of(" \t"));
+    for (auto &c : kCommands)
+        if (name == c.name) {
+            problem = Split(line, args) ? c.run(args) : "this is too long for a command";
+            return true;
+        }
+    return false;
 }
 
 } // namespace console

@@ -3,6 +3,7 @@
 #include "console.h"
 #include "engine.h"
 #include "hud.h"
+#include "playback.h"
 #include "recorder.h"
 #include <algorithm>
 #include <chrono>
@@ -17,6 +18,7 @@ namespace {
 // The loading screen fades out over the demo's first seconds, in real time.
 constexpr double kLoadingScreenSeconds = 5;
 constexpr double kSpareSeconds = 0.1; // between preparing the recorder and the clip, for a slow frame
+constexpr int kLateStarts = 3;        // a busy computer can have slower frames; then the clip starts again
 constexpr uint64_t kSteamIdBase = 76561197960265728ull; // SteamID64 of account 0
 
 struct Clip {
@@ -34,6 +36,7 @@ int g_lastTick = 0;
 bool g_viewShown = false, g_otherView = false; // the clip began before the chosen view was fully there
 std::chrono::steady_clock::time_point g_entered;
 size_t g_next = 0;     // index of the clip after the current one
+int g_lateStarts = 0;
 std::string g_failure; // why the current clip cannot be used even though it was recorded
 
 std::string g_demo, g_preset = "h264", g_statusPath;
@@ -121,13 +124,6 @@ std::string MissingPlayer() {
            " is not in the demo at this point. Players: " + (list.empty() ? "none" : list);
 }
 
-// After a jump the game plays the voice chat and sounds of the skipped part all at once, very loud, and that
-// can last into the clip. So voices are off during the jump, and other sounds are stopped after it.
-void PlayVoices(bool on) {
-    std::string users;
-    if (engine::GetCvar("voice_enable", users)) engine::OverrideCvar("voice_enable", on ? atoi(users.c_str()) : 0);
-}
-
 void StartClip() {
     std::string error;
     camera::Off();
@@ -142,7 +138,7 @@ void StartClip() {
     g_viewShown = false;
     // Two seconds of lead-in let the game settle on the player's view and the recorder get ready.
     int target = std::max(1, c.start - int(2 * g_tickRate));
-    PlayVoices(false);
+    playback::Leave();
     engine::Exec("spec_autodirector 0");
     if (!hud::Set(c.hud, error)) return Fail(error);
     if (!c.path.empty()) {
@@ -201,8 +197,7 @@ void OnTick() {
         }
         if (g_moved < 5) return;
         if (Current().path.empty() && !(error = MissingPlayer()).empty()) return Fail(error);
-        engine::Exec("stopsound");
-        PlayVoices(true);
+        playback::Arrive();
         return Enter(Step::Waiting);
 
     case Step::Waiting:
@@ -225,8 +220,14 @@ void OnTick() {
         if (demo.tick + std::ceil(recorder::kTriggerFrames * ticksPerFrame) < Current().start) return;
         if (!recorder::Ready()) {
             recorder::Cancel();
+            if (g_lateStarts++ < kLateStarts) {
+                g_next--;
+                return Enter(Step::Next);
+            }
+            g_lateStarts = 0;
             return Fail("the recorder was not ready at the start of the clip");
         }
+        g_lateStarts = 0;
         recorder::Trigger();
         return Enter(Step::Recording);
 

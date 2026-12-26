@@ -1,18 +1,19 @@
 //! What the app knows. The page gets a copy of it after each change and only draws it.
-use fragfx_core::clips::{self, Made, Planned};
+use fragfx_core::clips::{self, Made, Part, Planned};
 use fragfx_core::demo::Demo;
 use fragfx_core::game::{self, Game};
 use fragfx_core::job::{Clip, Job, View};
 use fragfx_core::matches::Match;
 use fragfx_core::render::{self, Event, Options};
-use fragfx_core::settings::{ClipSettings, RecentDemo, Settings};
+use fragfx_core::settings::{ClipSettings, RecentDemo, Settings, StudioWindow};
 use fragfx_core::setup::{self, Setup};
+use fragfx_core::studio::{self, Link, Studio};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -122,14 +123,46 @@ pub struct App {
     inner: Mutex<Inner>,
     cancelled: AtomicBool,
     on_change: Box<dyn Fn(&Shown) + Send + Sync>,
+    pub studio: Arc<Studio>,
+}
+
+#[derive(PartialEq, Debug)]
+pub enum OpenGame {
+    No,
+    CanClose,
+    /// It was not started with FragFX.
+    CannotClose,
 }
 
 impl App {
-    pub fn new(folder: PathBuf, on_change: impl Fn(&Shown) + Send + Sync + 'static) -> Arc<App> {
+    /// `address`: where the game can be reached.
+    pub fn new(
+        folder: PathBuf,
+        address: PathBuf,
+        on_change: impl Fn(&Shown) + Send + Sync + 'static,
+        on_studio: impl Fn(&studio::Shown) + Send + Sync + 'static,
+    ) -> Arc<App> {
         let settings = Settings::read(&folder);
         let shown = Shown { version: fragfx_core::VERSION, settings, ..Shown::default() };
         let inner = Mutex::new(Inner { shown, ..Inner::default() });
-        Arc::new(App { folder, inner, cancelled: AtomicBool::new(false), on_change: Box::new(on_change) })
+        Arc::new_cyclic(|weak: &Weak<App>| {
+            let (app, link) = (weak.clone(), Mutex::new(Link::None));
+            let changed = move |shown: &studio::Shown| {
+                on_studio(shown);
+                let old = std::mem::replace(&mut *link.lock().unwrap_or_else(|broken| broken.into_inner()), shown.link);
+                if old != shown.link {
+                    let app = app.clone();
+                    thread::spawn(move || app.upgrade().inspect(|app| app.check()));
+                }
+            };
+            let app = weak.clone();
+            let record = move || {
+                let app = app.clone();
+                thread::spawn(move || app.upgrade().inspect(|app| app.show_if_failed(app.toggle_recording())));
+            };
+            let studio = Studio::new(address, &folder, changed, record);
+            App { folder, inner, cancelled: AtomicBool::new(false), on_change: Box::new(on_change), studio }
+        })
     }
 
     /// Adds the lists that were not finished when the app was closed. macOS may ask the user whether FragFX may read
@@ -175,6 +208,19 @@ impl App {
 
     pub fn show_problem(&self, problem: Option<String>) {
         self.change(|a| a.shown.problem = problem);
+    }
+
+    pub fn show_result(&self, result: Result<(), String>) {
+        let problem = result.err();
+        if self.lock().shown.problem != problem {
+            self.show_problem(problem);
+        }
+    }
+
+    pub fn show_if_failed(&self, result: Result<(), String>) {
+        if let Err(problem) = result {
+            self.show_problem(Some(problem));
+        }
     }
 
     pub fn is_rendering(&self) -> bool {
@@ -278,18 +324,39 @@ impl App {
         });
     }
 
-    pub fn close_game(&self) {
-        let game = self.change(|a| {
-            let game = a.game.take();
-            if game.is_some() {
-                a.shown.game = GameState::Closing;
-            }
-            game
-        });
-        if let Some(mut game) = game {
-            game.close();
-            self.change(|a| a.shown.game = GameState::Off);
+    pub fn open_game(&self) -> OpenGame {
+        if self.lock().shown.rendering || !game::runs() && self.lock().game.is_none() {
+            OpenGame::No
+        } else if self.lock().game.is_some() || self.studio.shown().link == Link::On {
+            OpenGame::CanClose
+        } else {
+            OpenGame::CannotClose
         }
+    }
+
+    /// Asks the game to quit, because then it completes a recording. Only one that does not answer is stopped.
+    pub fn close_game(&self) -> Result<(), String> {
+        let studio = self.studio.shown();
+        let mut game = self.lock().game.take();
+        if game.is_none() && studio.link != Link::On {
+            return Ok(());
+        }
+        self.change(|a| a.shown.game = GameState::Closing);
+        let recording = !matches!(studio.game.recording.as_str(), "" | "off");
+        if self.studio.quit_game() {
+            let most = Duration::from_secs(if recording { 120 } else { 20 });
+            let began = Instant::now();
+            let mut runs = || game.as_mut().map_or_else(game::runs, Game::is_running);
+            while runs() && began.elapsed() < most {
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+        if let Some(game) = &mut game {
+            game.close();
+        }
+        let left = game::runs();
+        self.change(|a| a.shown.game = if left { GameState::Other } else { GameState::Off });
+        if left { Err("CS:GO does not close. Close it in the game first.".into()) } else { Ok(()) }
     }
 
     /// Files that were dropped: job files are added, and a demo is opened.
@@ -323,6 +390,7 @@ impl App {
                     a.shown.settings.opened(RecentDemo { file: file.into(), map: m.map.clone(), score });
                     a.next_id += 1;
                     a.shown.demo = Some(ShownDemo { id: a.next_id, name });
+                    self.studio.set_demo(Some(&demo));
                     a.demo = Some((demo, Arc::new(m)));
                 }
                 Err(mistake) => {
@@ -345,6 +413,7 @@ impl App {
 
     pub fn close_demo(&self) {
         self.change(|a| (a.demo, a.shown.demo) = (None, None));
+        self.studio.set_demo(None);
     }
 
     pub fn match_data(&self) -> Option<Arc<Match>> {
@@ -361,22 +430,61 @@ impl App {
     pub fn make_clips(&self, kills: &[usize]) -> Result<usize, String> {
         self.change(|a| {
             a.shown.problem = None;
-            let (demo, m) = a.demo.clone().ok_or("no demo is open")?;
             let settings = a.shown.settings.clips.clone();
+            let (_, m) = a.demo.clone().ok_or("no demo is open")?;
             let planned = clips::plan(&m, kills, &settings);
             if planned.is_empty() {
                 return Err("There is nothing to record for these kills.".to_string());
             }
-            let old = (0..a.jobs.len()).find(|at| made(a, *at).is_some_and(|m| m.fits(&demo, &settings)));
-            let mut list = match old {
-                Some(at) => made(a, at).expect("just found"),
-                None => Made::new(&demo, &settings)?,
-            };
-            list.add(&planned, &settings)?;
-            list.job.save(&list.file)?;
-            show_made(a, old, list);
+            add_to_made(a, |list| list.add(&planned, &settings))?;
             Ok(planned.len())
         })
+    }
+
+    /// Adds the range that is marked in Studio to Export.
+    pub fn use_as_clip(&self, camera_path: bool) -> Result<(), String> {
+        let studio = self.studio.shown();
+        let [start, end] = studio.range.ok_or("Mark the start and the end of the clip first.")?;
+        let view = match camera_path {
+            true if studio.points.len() < 2 => return Err("The camera path needs at least two points.".into()),
+            true => View::Path(studio.points),
+            false => clips::view_of(&studio.game.watched).ok_or("The game does not show a player's view now.")?,
+        };
+        self.change(|a| {
+            a.shown.problem = None;
+            let settings = a.shown.settings.clips.clone();
+            let (_, m) = a.demo.clone().ok_or("no demo is open")?;
+            let hud = Some(studio.game.hud).filter(|h| !h.is_empty()).unwrap_or(settings.hud.clone());
+            add_to_made(a, |list| list.add_part(&m, Part { start, end, view, hud }, &settings))
+        })
+    }
+
+    pub fn toggle_recording(&self) -> Result<(), String> {
+        let game = self.studio.shown().game;
+        if game.recording != "off" && !game.recording.is_empty() {
+            return self.studio.stop_recording();
+        }
+        setup::find_ffmpeg()?;
+        let (demo, m) = self.lock().demo.clone().ok_or("no demo is open")?;
+        let settings = self.lock().shown.settings.clips.clone();
+        let player = clips::view_of(&game.watched).filter(|_| game.camera == "off");
+        let view = player.unwrap_or(View::Path(Vec::new()));
+        let clips: Vec<_> = self.lock().jobs.iter().flat_map(|j| &j.clips).map(|c| c.output.clone()).collect();
+        let file = clips::recording(&m, &demo, game.tick, &view, &settings, &clips)?;
+        self.studio.record(&file, settings.fps, settings.slow, &settings.preset)
+    }
+
+    pub fn shown_studio_window(&self) -> StudioWindow {
+        self.lock().shown.settings.studio.clone()
+    }
+
+    pub fn remember_studio_window(&self, window: StudioWindow) {
+        self.change(|a| {
+            if a.shown.settings.studio != window {
+                a.shown.settings.studio = window;
+                self.save(a);
+            }
+        });
     }
 
     pub fn add_jobs(&self, files: &[PathBuf]) {
@@ -610,6 +718,21 @@ fn show_job(id: usize, file: &Path, made: bool, job: &Job, clips: Vec<ShownClip>
     }
 }
 
+/// Adds to the list that fits the open demo and the settings, or to a new one, and saves it.
+fn add_to_made(a: &mut Inner, add: impl FnOnce(&mut Made) -> Result<(), String>) -> Result<(), String> {
+    let (demo, _) = a.demo.clone().ok_or("no demo is open")?;
+    let settings = a.shown.settings.clips.clone();
+    let old = (0..a.jobs.len()).find(|at| made(a, *at).is_some_and(|m| m.fits(&demo, &settings)));
+    let mut list = match old {
+        Some(at) => made(a, at).expect("just found"),
+        None => Made::new(&demo, &settings)?,
+    };
+    add(&mut list)?;
+    list.job.save(&list.file)?;
+    show_made(a, old, list);
+    Ok(())
+}
+
 /// This list, if the app has made it.
 fn made(a: &Inner, at: usize) -> Option<Made> {
     let shown = &a.shown.jobs[at];
@@ -733,6 +856,7 @@ fn mark_next(a: &mut Inner, id: usize, job: &Job, done: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fragfx_core::campath::Point;
     use fragfx_core::demo::samples::{Sample, Value::*};
 
     fn new() -> (tempfile::TempDir, Arc<App>) {
@@ -747,9 +871,13 @@ mod tests {
     }
 
     fn start(folder: &Path) -> Arc<App> {
-        let app = App::new(folder.join("settings"), |_| {});
+        let app = closed(folder);
         app.reopen();
         app
+    }
+
+    fn closed(folder: &Path) -> Arc<App> {
+        App::new(folder.join("settings"), folder.join("game"), |_| {}, |_| {})
     }
 
     /// Two rounds; in the first one, kolt kills twice. Opens the demo.
@@ -895,7 +1023,7 @@ mod tests {
         assert_eq!(saved(&file), ["r01_kolt_2k.mov", "r02_brisk_1k.mov"]);
         assert_eq!(states(&app).len(), 1);
 
-        let closed_early = App::new(folder.path().join("settings"), |_| {});
+        let closed_early = closed(folder.path());
         change_clips(&closed_early, |c| c.slow = 2);
         let later = start(folder.path());
         assert_eq!(states(&later), states(&app));
@@ -967,5 +1095,33 @@ mod tests {
         assert_eq!((states(&app), app.shown().settings.clips.folder), (before, Some(folder.path().join("videos"))));
         app.choose_clip_folder(Path::new("/"));
         assert!(problem(&app).contains("cannot save files in /"));
+    }
+
+    #[test]
+    fn a_range_with_the_camera_path_becomes_a_clip() {
+        let (_folder, app) = with_match();
+        let point = |tick| Point { tick, position: [1.5, 0.1, -3.0], angles: [0.0; 3], fov: 90.0 };
+        let path = |app: &App| match &app.lock().jobs[0].clips[0].view {
+            View::Path(points) => points.clone(),
+            View::Player(_) => vec![],
+        };
+        assert!(app.use_as_clip(true).unwrap_err().contains("Mark the start"));
+        app.studio.set_range(Some([6000, 7000]));
+        app.studio.set_points(vec![point(6000)], 1).unwrap();
+        assert!(app.use_as_clip(true).unwrap_err().contains("two points"));
+        assert!(app.use_as_clip(false).unwrap_err().contains("player's view"));
+        assert!(app.shown().jobs.is_empty());
+
+        app.studio.set_points(vec![point(6000), point(7000)], 2).unwrap();
+        app.use_as_clip(true).unwrap();
+        app.studio.set_points(vec![point(6000), point(6500)], 3).unwrap();
+        assert_eq!(path(&app), [point(6000), point(7000)]);
+        app.use_as_clip(true).unwrap();
+        app.make_clips(&[0]).unwrap();
+        let file = app.shown().jobs[0].file.clone();
+        assert_eq!(saved(&file), ["r01_camera.mov", "r01_camera 2.mov", "r01_kolt_1k.mov"]);
+
+        change_clips(&app, |c| c.fps = 30);
+        assert_eq!(path(&app), [point(6000), point(7000)]);
     }
 }

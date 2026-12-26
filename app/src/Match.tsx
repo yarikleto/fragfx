@@ -6,7 +6,7 @@ import { Choice, Icon, Slider } from './parts'
 
 type Filter = 'multi' | 'headshots' | 'awp' | 'all'
 
-export function MatchView({ match, name, settings, clips, filesOver, inert, hidden, onExport }: {
+export function MatchView({ match, name, settings, clips, filesOver, inert, hidden, onExport, onStudio }: {
   match: Match
   name: string
   settings: ClipSettings
@@ -15,6 +15,7 @@ export function MatchView({ match, name, settings, clips, filesOver, inert, hidd
   inert: boolean
   hidden: boolean
   onExport: () => void
+  onStudio: (tick: number) => void
 }) {
   const [player, setPlayer] = useState<number>()
   const [filter, setFilter] = useState<Filter>('multi')
@@ -66,7 +67,7 @@ export function MatchView({ match, name, settings, clips, filesOver, inert, hidd
           <Choice<Filter> label="Show" value={filter} onChange={setFilter} options={[['multi', '3 and more kills'], ['headshots', 'Headshots'], ['awp', 'AWP'], ['all', 'Everything']]} />
           <span>{shown.length === 1 ? '1 moment' : `${shown.length} moments`}</span>
         </div>
-        {shown.length ? <Moments match={match} shown={shown} chosen={chosen} onToggle={toggle} />
+        {shown.length ? <Moments match={match} shown={shown} chosen={chosen} onToggle={toggle} onStudio={onStudio} />
           : <p className="empty">{match.kills.length ? 'No moments like this. Choose “Everything” or another player.' : 'Nobody was killed in this demo, so there is nothing to choose.'}</p>}
       </section>
       <GlassCard className="panel rounded-[22px]">
@@ -75,7 +76,7 @@ export function MatchView({ match, name, settings, clips, filesOver, inert, hidd
           <p>{planned.length ? 'Kills that follow each other closely share a clip.' : 'Click a kill, or the box in front of a moment.'}</p>
           <Slider label="Before the first kill" value={before} min={0.5} max={10} step={0.5} unit="s" onChange={(before) => change({ before })} />
           <Slider label="After the last kill" value={after} min={0.5} max={10} step={0.5} unit="s" onChange={(after) => change({ after })} />
-          <Choice label="Speed" value={slow} onChange={(slow) => change({ slow })} options={[[1, 'Normal'], [2, '2x slower'], [5, '5x slower']]} />
+          <div data-control="speed-of-clip"><Choice label="Speed" value={slow} onChange={(slow) => change({ slow })} options={[[1, 'Normal'], [2, '2x slower'], [5, '5x slower']]} /></div>
           <Choice label="HUD" value={settings.hud} onChange={(hud) => change({ hud })} options={[['full', 'Full'], ['killfeed', 'Kill feed'], ['none', 'None']]} />
           <Deaths planned={planned} />
           <GlassButton size="lg" material="tinted" className="wide main-action" disabled={!planned.length} onClick={make}>
@@ -147,7 +148,7 @@ const Strip = memo(function Strip({ match, player, chosen }: { match: Match; pla
   )
 })
 
-const Moments = memo(function Moments({ match, shown, chosen, onToggle }: { match: Match; shown: Moment[]; chosen: ReadonlySet<number>; onToggle: (kills: number[]) => void }) {
+const Moments = memo(function Moments({ match, shown, chosen, onToggle, onStudio }: { match: Match; shown: Moment[]; chosen: ReadonlySet<number>; onToggle: (kills: number[]) => void; onStudio: (tick: number) => void }) {
   return (
     <ol>
       {shown.map((m) => {
@@ -173,6 +174,7 @@ const Moments = memo(function Moments({ match, shown, chosen, onToggle }: { matc
                 </button>
               ))}
             </div>
+            <button type="button" className="link" onClick={() => onStudio(kills[0].tick)}>Open in Studio</button>
           </li>
         )
       })}

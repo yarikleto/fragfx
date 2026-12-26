@@ -16,6 +16,20 @@ bool Play(const std::vector<campath::Point> &points, std::string &error); // fol
 bool Playing();                                                           // the path is shown, with players' bodies
 void Off();
 
-void Command(const sdk::CCommand &args);     // afx_cam
-void PathCommand(const sdk::CCommand &args); // afx_path
+const std::vector<campath::Point> &Path();
+int PathVersion();
+void SetPath(std::vector<campath::Point> points);
+std::string PlayPath(); // returns the problem
+void ShowPoint(size_t index);
+void StopPath();
+
+struct Status {
+    const char *mode; // "off", "free" or "path"
+    campath::View view;
+    double speed;
+};
+Status GetStatus();
+
+std::string Command(const sdk::CCommand &args);     // afx_cam
+std::string PathCommand(const sdk::CCommand &args); // afx_path
 } // namespace camera

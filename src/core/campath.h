@@ -1,5 +1,6 @@
 // Camera paths: smooth movement through stored views, and their files. No game or platform dependencies.
 #pragma once
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -16,7 +17,7 @@ struct Point {
     View view;
 };
 
-constexpr int kMinPoints = 2;
+constexpr size_t kMinPoints = 2;
 constexpr double kMinFov = 1, kMaxFov = 170;
 
 // The view at a demo tick, which may lie between two ticks. Before the first and after the last point it is
@@ -24,10 +25,10 @@ constexpr double kMinFov = 1, kMaxFov = 170;
 View Evaluate(const std::vector<Point> &points, double tick);
 
 // Empty if the points can be played, otherwise the problem. fragfx-core uses the same code.
-std::string Check(const std::vector<Point> &points);
+std::string Check(const std::vector<Point> &points, size_t least = kMinPoints);
 
 // Numbers are written so that reading them gives exactly the same values.
 std::string ToJson(const std::vector<Point> &points);
-bool FromJson(const std::string &text, std::vector<Point> &points, std::string &error);
+bool FromJson(const std::string &text, std::vector<Point> &points, std::string &error, size_t least = kMinPoints);
 
 } // namespace campath

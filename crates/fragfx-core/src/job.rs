@@ -168,18 +168,20 @@ impl Job {
     pub fn save(&self, file: &Path) -> Result<(), String> {
         let folder = file.parent().unwrap_or(Path::new("/"));
         let clips = self.clips.iter().map(|c| {
-            let View::Player(account) = c.view else { return Err("camera paths cannot be saved in a job file yet") };
             let mut clip = json!({
                 "start": c.start,
                 "end": c.end,
-                "player": (STEAM_ID_BASE + u64::from(account)).to_string(),
                 "hud": c.hud,
                 "output": c.output.strip_prefix(folder).unwrap_or(&c.output),
             });
+            match &c.view {
+                View::Player(account) => clip["player"] = steam_id(*account).into(),
+                View::Path(points) => clip["camera"] = campath::to_json(points),
+            }
             if c.slow != 1 {
                 clip["slow"] = c.slow.into();
             }
-            Ok(clip)
+            clip
         });
         let job = json!({
             "demo": self.demo.path,
@@ -187,7 +189,7 @@ impl Job {
             "height": self.height,
             "fps": self.fps,
             "preset": self.preset,
-            "clips": clips.collect::<Result<Vec<_>, _>>()?,
+            "clips": clips.collect::<Vec<_>>(),
         });
         Job::check(&job, folder)?;
         let text = serde_json::to_string_pretty(&job).map_err(|e| e.to_string())? + "\n";
@@ -207,8 +209,12 @@ impl Job {
                 (Some(player), None) => View::Player(player.as_str().and_then(account).ok_or_else(|| {
                     format!("{place}player must be a SteamID64 in quotes, like \"76561198000000000\"")
                 })?),
-                (None, Some(_)) => {
-                    View::Path(campath::load(&settings.path("camera")?).map_err(|e| format!("{place}camera: {e}"))?)
+                (None, Some(camera)) => {
+                    let points = match camera {
+                        Value::Object(_) => campath::parse(camera.to_string().as_bytes(), campath::LEAST_TO_PLAY),
+                        _ => campath::load(&settings.path("camera")?),
+                    };
+                    View::Path(points.map_err(|e| format!("{place}camera: {e}"))?)
                 }
                 _ => return Err(format!("{place}needs either player or camera")),
             };
@@ -264,6 +270,10 @@ pub(crate) fn same_file(path: &Path) -> (PathBuf, String) {
     let folder = path.parent().unwrap_or(path);
     let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
     (folder.canonicalize().unwrap_or(folder.into()), name)
+}
+
+pub(crate) fn steam_id(account: u32) -> String {
+    (STEAM_ID_BASE + u64::from(account)).to_string()
 }
 
 /// The account number of a SteamID64.

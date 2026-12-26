@@ -1,94 +1,58 @@
 ---
-description: "Record your first CS:GO clip on a Mac, step by step: open a demo, find the moment, record it, and add a smooth camera flight."
+description: "Record your first CS:GO camera flight on a Mac, step by step, with buttons instead of console commands: open a moment, choose views, record."
 ---
 
 # Your First Recording
 
-This page is about recording by hand, with your own camera. For the view of a player who gets a kill, it is easier to [choose kills in the app](/desktop/guide#choose-kills).
+This page is about your own camera. For the view of a player who gets a kill, it is easier to [choose kills in the app](/desktop/guide#choose-kills).
 
 You need [the app](/desktop/) and a CS:GO demo, a file that ends with `.dem`.
 
-## 1. Put the demo where the game finds it
+## 1. Open the moment
 
-1. In Steam, right-click Counter-Strike: Global Offensive, then **Manage**, **Browse local files**.
-2. Open the folder `csgo` and copy your demo into it.
-3. Give it a short name without spaces, such as `match.dem`.
+1. Drop your demo into FragFX. You see the moments of the match.
+2. Click **Open in Studio** next to the one you like.
+3. Click **Start CS:GO**. The game opens in its own window. This takes up to a minute, and then it loads the demo and waits two seconds before the first kill.
 
-## 2. Start the game and open the console
+Put the two windows so that you see both. If there is not enough space, make the window of FragFX low and check **Keep this window above the game**.
 
-1. In FragFX, click **CS:GO**, then **Start CS:GO**.
-2. The first time, open the game's settings and set **Enable Developer Console** to **Yes**.
-3. Press the key <kbd>~</kbd> or <kbd>`</kbd>. A window for text opens. This is the console.
+## 2. Choose the first view
 
-Type a line into the console and press <kbd>Return</kbd>. Press the same key again to close it.
+1. Switch on **Free camera** in FragFX.
+2. Click the game's window. Look around with the mouse, and fly with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>. If you begin inside the player's head, fly out of it first.
+3. When you like the view, press <kbd>K</kbd>. The view is now a point on the timeline in FragFX.
 
-## 3. Find the moment
+## 3. Choose the next views
 
-1. Play the demo. Use your own name instead of `match`:
+1. Press <kbd>Return</kbd> in the game. The demo plays. Press it again after a second or two.
+2. Fly to the next view and press <kbd>K</kbd> again.
 
-   ```
-   playdemo match
-   ```
+Two points are enough. With three or four, the camera makes nicer curves.
 
-2. Open the game's player for demos:
+## 4. Look at the flight
 
-   ```
-   demoui
-   ```
+Press <kbd>L</kbd>. The game goes to the first point, and the camera flies through your views.
 
-   It has buttons for play, pause and speed, and it shows the **tick**. Ticks are how a demo counts its time. Write down the tick a little before your moment.
+To change something, press <kbd>⌘</kbd> <kbd>Tab</kbd> to come back to FragFX. Drag a point to make the camera arrive earlier or later, or click it and change its zoom. <kbd>⌘</kbd> <kbd>Z</kbd> takes a change back.
 
-3. Jump to that tick, for example 60000:
+## 5. Record
 
-   ```
-   demo_gototick 60000
-   ```
+1. Choose **None** or **Kill feed** under **HUD** for a cleaner picture.
+2. Click the first point on the timeline. The game goes there and waits.
+3. Press <kbd>V</kbd>. The demo starts together with the recording. The game looks slow while it records. That is normal: FragFX saves every single picture, and the finished video plays smoothly.
+4. When the flight is over, press <kbd>V</kbd> again.
+5. Click **Show in Finder** in FragFX to see the video, and drag it into your editor.
 
-## 4. Record
+## Better quality: let FragFX render it
 
-1. Type this just before the moment, and close the console:
+A recording begins where you press the key, and is as large as the game's window. FragFX can also render the flight exactly from start to end, in the size you want:
 
-   ```
-   afx_record start clip.mp4
-   ```
+1. Go to where the video should begin and press <kbd>I</kbd> in FragFX. Go to where it should end and press <kbd>O</kbd>.
+2. Click **Use as clip**.
+3. Click **Export** at the top, then **Render**. FragFX asks whether it may close the game, and starts it again by itself.
 
-2. When the moment is over:
+[Everything that Studio can do](/desktop/guide#studio)
 
-   ```
-   afx_record stop
-   ```
-
-Your clip is in the **Movies** folder of your Mac, with the name `clip.mp4`.
-
-The game looks slow while it records. That is normal: FragFX saves every single frame, and the finished video plays smoothly.
-
-::: tip Make it look better
-- `afx_hud none` hides the HUD, `afx_hud killfeed` keeps only the kill feed, and `afx_hud full` brings everything back.
-- `afx_record start clip.mov 60 prores` gives a larger file that is better for editing.
-- `afx_record start slow.mp4 300` records 300 frames per second, for smooth slow motion in your editor.
+::: details The same with console commands
+You can also type everything into the console of the game: [`afx_cam`](/commands/afx_cam), [`afx_path`](/commands/afx_path), [`afx_hud`](/commands/afx_hud) and [`afx_record`](/commands/afx_record). To open the console, set **Enable Developer Console** to **Yes** in the game's settings, then press <kbd>~</kbd> or <kbd>`</kbd>.
 :::
-
-## Add a camera flight
-
-You choose a few views, and the camera flies smoothly through them.
-
-1. Shortly before the moment, switch on the free camera with `afx_cam on` and close the console. Look around with the mouse, and fly with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>. [All keys](/commands/afx_cam#controls)
-2. At a good view, type `afx_path add`. FragFX remembers the view and the time.
-3. Let the demo play on, fly to the next view and type `afx_path add` again. You need at least two views.
-4. Jump back to before the first view with `demo_gototick`. Then start the flight and the recording:
-
-   ```
-   afx_path play
-   afx_hud none
-   afx_record start flight.mp4
-   ```
-
-5. When the camera has arrived:
-
-   ```
-   afx_record stop
-   afx_path stop
-   afx_hud full
-   ```
-
-`afx_path save myflight` keeps the flight for later. You can also use it when you [render many clips](/guides/render-jobs#camera-path-files).

@@ -8,7 +8,7 @@
 namespace {
 // VEngineClient014 slots, checked in the running game.
 enum EngineSlot { kGetPlayerInfo = 8, kGetLocalPlayer = 12, kIsInGame = 26, kIsPlayingDemo = 82, kGetDemoPlaybackTick = 86,
-                  kGetDemoPlaybackTotalTicks = 89, kClientCmdUnrestricted = 113 };
+                  kGetDemoPlaybackTotalTicks = 89, kIsDemoPaused = 90, kClientCmdUnrestricted = 113 };
 
 void *Client() {
     static void *client = nullptr;
@@ -151,6 +151,7 @@ Demo GetDemo() {
     if (d.playing) {
         d.tick = sdk::VCall<int>(Client(), kGetDemoPlaybackTick);
         d.totalTicks = sdk::VCall<int>(Client(), kGetDemoPlaybackTotalTicks);
+        d.paused = sdk::VCall<bool>(Client(), kIsDemoPaused);
     }
     return d;
 }

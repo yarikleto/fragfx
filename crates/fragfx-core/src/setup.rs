@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const STEAM_APP: &str = "4465480";
+/// Where the game listens for commands (src/core/control.cpp).
+pub(crate) const CONTROL: &str = "AFX_CONTROL";
 
 /// Where things are on this computer.
 pub struct Setup {
@@ -85,8 +87,10 @@ impl Setup {
             return Err("CS:GO is already running; close it first.".into());
         }
         let mut libraries = vec![self.library.clone().into_os_string()];
-        libraries.extend(env::var_os("AFX_EXTRA_LIBS").filter(|l| !l.is_empty())); // used by tests/game.sh
+        libraries.extend(env::var_os("AFX_EXTRA_LIBS").filter(|l| !l.is_empty()));
         let mut command = platform::game_command(&self.game_dir, &libraries);
+        let _ = std::fs::create_dir_all(platform::settings_dir());
+        command.env(CONTROL, platform::control_address());
         command.current_dir(&self.game_dir).env("SteamAppId", STEAM_APP).env("SteamGameId", STEAM_APP);
         if let Ok(ffmpeg) = find_ffmpeg() {
             command.env("AFX_FFMPEG", ffmpeg); // the library in the game does not search for it

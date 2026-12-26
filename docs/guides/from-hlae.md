@@ -10,9 +10,12 @@ FragFX commands start with `afx_` instead of `mirv_`. They cover similar needs, 
 | --- | --- | --- |
 | Start the game from a window | HLAE.exe, Launch CS:GO | [The desktop app](/desktop/) |
 | Record a video | `mirv_streams record` | [`afx_record`](/commands/afx_record) |
-| Make a camera path | `mirv_campath` | [`afx_path`](/commands/afx_path) |
-| Fly freely through a demo | `mirv_input camera` | [`afx_cam`](/commands/afx_cam) |
+| Make a camera path | `mirv_campath` | [Studio in the app](/desktop/guide#make-a-camera-flight), or [`afx_path`](/commands/afx_path) |
+| Fly freely through a demo | `mirv_input camera` | [Studio in the app](/desktop/guide#fly-the-camera), or [`afx_cam`](/commands/afx_cam) |
+| Go to a place in the demo | `mirv_skip` | [The timeline in Studio](/desktop/guide#go-through-the-demo) |
 | Render a list of clips | Not built in | [Choose kills in the app](/desktop/guide#choose-kills), or [write a list](/guides/render-jobs) |
+
+You do not have to remember our names: press <kbd>⌘</kbd> <kbd>K</kbd> in the app and type the HLAE name.
 
 ## Good to know
 

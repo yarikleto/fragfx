@@ -1,5 +1,5 @@
 ---
-description: "How to use the FragFX app on a Mac: drop a CS:GO demo, choose the kills, render them as clips and drag them into your video editor. An HLAE (advancedfx) alternative."
+description: "How to use the FragFX app on a Mac: choose kills in a CS:GO demo, fly the camera with buttons and a timeline, and render clips for your video editor. An HLAE (advancedfx) alternative."
 ---
 
 # Use the App <Badge type="warning" text="experimental" />
@@ -8,7 +8,11 @@ Drop a CS:GO demo into FragFX, choose the kills you like, and get a video of eac
 
 ![FragFX shows a match: players on the left, moments with their kills in the middle, and settings for the clips on the right](/app.webp)
 
-This is an early version. Next, you will be able to move the camera with buttons.
+The app has three places, at the top of the window:
+
+- **Match** finds the kills. [Choose kills](#choose-kills)
+- **Studio** moves the camera and records by hand, while the game shows the picture. [Work in Studio](#studio)
+- **Export** makes the videos. [Render clips](#render-clips)
 
 ## Choose kills
 
@@ -34,7 +38,79 @@ Good to know:
 - You cannot choose kills by bots, because the game cannot show their view in a clip.
 - FragFX has been checked with demos that a server recorded (GOTV). These are the ones you download after a match. A demo that you recorded yourself has only your own view.
 
+## Studio
+
+Studio controls the running game: you go through the demo, fly the camera and record, with buttons instead of console commands. The picture is in the game's own window. Put the two windows next to each other or one below the other.
+
+![Studio: play buttons and a timeline with kills, camera points and the marked clip on the left, the settings of the camera on the right](/studio.webp)
+
+### Open a moment
+
+1. In **Match**, click **Open in Studio** next to a moment.
+2. If CS:GO is not running, click **Start CS:GO**. The first start can take a minute.
+
+The game opens the demo and waits two seconds before the first kill. The first jump far into a new demo can take up to half a minute, because the game has to read everything before it. Later jumps are quick.
+
+::: tip Little space on your screen?
+Studio can be a low window below the game. Make it as low as you like, and check **Keep this window above the game** to always see it. A smaller **Picture size** under **CS:GO** makes the game's window smaller too.
+:::
+
+### Go through the demo
+
+| You want to | Do this |
+| --- | --- |
+| Play and pause | <kbd>Space</kbd>, or the button in the middle |
+| Go to the next or previous kill | <kbd>↓</kbd> and <kbd>↑</kbd>, or the buttons beside it |
+| Go to any place | Click the timeline, or drag the yellow line and let go |
+| Go a small step | <kbd>←</kbd> and <kbd>→</kbd> |
+| See more or less time | Pinch on the trackpad over the timeline, or press <kbd>-</kbd> and <kbd>+</kbd> |
+| Move the timeline | Scroll over it |
+
+The time is the time of the round, as the clock in the game would count it from zero.
+
+### Fly the camera
+
+1. Switch on **Free camera**.
+2. Click the game's window. Look around with the mouse, fly with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>, and go faster with <kbd>Shift</kbd>. [All keys](/commands/afx_cam#controls)
+3. Press <kbd>⌘</kbd> <kbd>Tab</kbd> to come back to FragFX.
+
+**Zoom**, **Tilt** and **Flying speed** change the camera at once. A small number for zoom shows things larger.
+
+### Make a camera flight
+
+You choose a few views, called points, and the camera flies smoothly through them.
+
+1. Fly to the first view and press <kbd>K</kbd>, in the game or in FragFX. A point appears on the timeline.
+2. Play the demo a little, pause it, fly to the next view and press <kbd>K</kbd> again. In the game, <kbd>Return</kbd> plays and pauses.
+3. Press <kbd>L</kbd> or click **Play path** to see the flight. It begins at the first point.
+
+| You want to | Do this |
+| --- | --- |
+| See a point | Click it. The game goes there |
+| Change its zoom or tilt | Click it and move the sliders. The game shows the change |
+| Give it another view | Click it, fly to the new view and press <kbd>K</kbd> |
+| Make the camera arrive earlier or later | Drag the point |
+| Delete it | Click it and press <kbd>⌫</kbd> |
+| Take back a change | <kbd>⌘</kbd> <kbd>Z</kbd>, as often as you like |
+
+FragFX remembers the flight of every demo, also when you quit the app or the game crashes. **Save path** and **Open path** are for flights that you want to use elsewhere, such as in a [job file](/guides/render-jobs#camera-path-files).
+
+### Record what you see
+
+Click **Record** or press <kbd>V</kbd>, and again to stop. The game looks slow meanwhile. That is normal: it saves every single picture, and the video plays smoothly. Then **Show in Finder** shows the file.
+
+The format, the frame rate and the folder are the ones from **Export**, and the speed is the one from **Match**. The video is as large as the game's window.
+
+### Use a part as a clip
+
+Instead of recording yourself, you can let FragFX render a part of the demo later, in the size from **Export**.
+
+1. Go to the start and press <kbd>I</kbd>. Go to the end and press <kbd>O</kbd>. You can drag both ends of the blue bar.
+2. Choose under **Clip shows** what to record: your **camera path**, or the view of the player that you watch in the game.
+3. Click **Use as clip**. It waits in **Export** and keeps the camera flight as it is now, also if you change it later.
+
 ## Render clips
+
 
 Click **Export** at the top. FragFX can record many clips while you do something else.
 
@@ -59,26 +135,34 @@ The name of a video says what is in it: `r07_kolt_3k.mov` is round 7, the player
 | Repeat clips that failed | Click **Try again**. The app shows why each one failed |
 | Tidy up the list | Click the cross next to a clip. Its video is not deleted |
 
+If CS:GO is open when you click **Render**, FragFX asks whether to close it. A recording that is running is completed first.
+
 If you quit FragFX while it renders, it asks first. Finished clips stay, and the others are there again when you open FragFX the next time.
 
 ## Start CS:GO
 
-Click **CS:GO** in the top right corner, then **Start CS:GO**. Now you can [record a clip by hand](/guides/first-recording).
+Studio has a button for this when it needs the game. You can also click **CS:GO** in the top right corner, then **Start CS:GO**.
 
 You can change these settings before. FragFX remembers them.
 
 | Setting | What it does |
 | --- | --- |
 | Game folder | Where CS:GO is installed. Usually you can leave it. If you have chosen another folder, **Use Steam’s usual folder** goes back |
-| Picture size | The size of the game, and so of the videos that you record by hand |
-| Show as | A window or the full screen |
+| Picture size | The size of the game, and so of the videos that you record in Studio |
+| Show as | A window or the full screen. For Studio, a window is better |
 | More game options | For people who use launch options. You can leave it empty |
 
 If something is missing, such as Steam, the same panel tells you what to do.
 
+## Find a command
+
+Press <kbd>⌘</kbd> <kbd>K</kbd> and type what you want to do, such as `kill feed` or `slow`. Names from the console and from HLAE work too: `mirv_campath` leads you to the camera path. FragFX opens the right place and marks the control.
+
+HLAE commands that FragFX does not have yet are listed as **In progress**.
+
 ## Job files
 
-A job file is a list of clips that you or another program has written. It can do things that the app cannot do yet, such as record a camera flight. [How to make one](/guides/render-jobs)
+A job file is a list of clips that you or another program has written. It is useful when a program makes your lists. [How to make one](/guides/render-jobs)
 
 Drop it into the window, then click **Render**. You can drop several. Size, frame rate and format are written in the file, so the settings in **Export** do not change them.
 
@@ -99,5 +183,6 @@ When FragFX starts, it asks GitHub whether there is a newer version, and tells y
 In the folder `~/Library/Application Support/FragFX`:
 
 - `settings.json` has your settings, your last demos and the lists that are not finished. The [CLI](/cli/) uses the game folder from it too.
+- `paths` has the camera flight and the marked part of each demo.
 - `game.log` has the game's messages from the last start, or from the last rendering that failed. It helps when you report a problem.
 :::

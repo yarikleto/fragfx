@@ -18,7 +18,7 @@ bool GetCvar(const char *name, std::string &value);  // reads a console variable
 bool OverrideCvar(const char *name, int value);
 
 struct Demo {
-    bool playing = false, inGame = false;
+    bool playing = false, inGame = false, paused = false;
     int tick = 0, totalTicks = 0;
 };
 Demo GetDemo();

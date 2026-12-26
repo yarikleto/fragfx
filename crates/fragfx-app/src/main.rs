@@ -3,11 +3,12 @@
 #[cfg(target_os = "macos")]
 mod menu;
 mod state;
+mod studio;
 
 use fragfx_core::clips::Planned;
 use fragfx_core::matches::Match;
 use serde_json::{Map, Value};
-use state::{App, Shown};
+use state::{App, OpenGame, Shown};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,14 +46,12 @@ fn choose_game_folder(app: State<Arc<App>>, window: WebviewWindow) {
 
 #[tauri::command(async)]
 fn start_game(app: State<Arc<App>>) {
-    if let Err(problem) = app.start_game() {
-        app.show_problem(Some(problem));
-    }
+    app.show_if_failed(app.start_game());
 }
 
 #[tauri::command(async)]
 fn close_game(app: State<Arc<App>>) {
-    app.close_game();
+    app.show_if_failed(app.close_game());
 }
 
 #[tauri::command(async)]
@@ -118,10 +117,26 @@ fn remove_clip(app: State<Arc<App>>, job: usize, clip: usize) {
 }
 
 #[tauri::command(async)]
-fn render(app: State<Arc<App>>) {
-    if let Err(problem) = app.render() {
-        app.show_problem(Some(problem));
-    }
+fn render(app: State<Arc<App>>, window: WebviewWindow) {
+    let result = match app.open_game() {
+        OpenGame::No => app.render(),
+        OpenGame::CannotClose => {
+            Err("CS:GO is open, but it was not started with FragFX. Close it in the game, then render.".into())
+        }
+        OpenGame::CanClose => {
+            let question = window
+                .dialog()
+                .message("The game that is open has to close first. A running recording is completed.")
+                .title("Close CS:GO and render?")
+                .parent(&window)
+                .buttons(MessageDialogButtons::OkCancelCustom("Close and Render".into(), "Keep Working".into()));
+            if !question.blocking_show() {
+                return;
+            }
+            app.close_game().and_then(|()| app.render())
+        }
+    };
+    app.show_if_failed(result);
 }
 
 #[tauri::command(async)]
@@ -144,10 +159,9 @@ fn video(app: State<Arc<App>>, handle: AppHandle, job: usize, clip: usize) -> An
 
 #[tauri::command(async)]
 fn show_in_folder(app: State<Arc<App>>, handle: AppHandle, job: usize, clip: usize) {
-    let shown = app.video(job, clip).and_then(|v| handle.opener().reveal_item_in_dir(v).map_err(|e| e.to_string()));
-    if let Err(problem) = shown {
-        app.show_problem(Some(problem));
-    }
+    app.show_if_failed(
+        app.video(job, clip).and_then(|v| handle.opener().reveal_item_in_dir(v).map_err(|e| e.to_string())),
+    );
 }
 
 /// Hands the video to the program where the user lets go of the mouse. Runs on the main thread.
@@ -158,9 +172,7 @@ fn drag(app: State<Arc<App>>, window: WebviewWindow, job: usize, clip: usize) {
         let item = drag::DragItem::Files(vec![video]);
         drag::start_drag(&window, item, image, |_, _| {}, drag::Options::default()).map_err(|e| e.to_string())
     });
-    if let Err(problem) = dragged {
-        app.show_problem(Some(problem));
-    }
+    app.show_if_failed(dragged);
 }
 
 /// Opens one of a few fixed places; the page cannot open others.
@@ -216,10 +228,15 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .setup(|tauri| {
             let handle = tauri.handle().clone();
-            let app = App::new(fragfx_core::settings::folder(), move |shown| {
-                let _ = handle.emit("state", shown);
-            });
+            let studio_handle = handle.clone();
+            let app = App::new(
+                fragfx_core::settings::folder(),
+                fragfx_core::studio::address(),
+                move |shown| drop(handle.emit("state", shown)),
+                move |shown| drop(studio_handle.emit("studio", shown)),
+            );
             tauri.manage(app.clone());
+            tauri.manage(studio::WindowBefore::default());
             std::thread::spawn(move || {
                 app.reopen();
                 // Files that the app was started with.
@@ -265,12 +282,19 @@ fn main() {
             video,
             show_in_folder,
             drag,
-            open
+            open,
+            studio::studio_state,
+            studio::studio,
+            studio::save_path,
+            studio::open_path,
+            studio::show_recording,
+            studio::studio_window
         ])
         .build(tauri::generate_context!())
         .expect("the app cannot start")
         .run(|handle, event| {
             if let RunEvent::Exit = event {
+                studio::remember_window(handle);
                 handle.state::<Arc<App>>().finish();
             }
         });

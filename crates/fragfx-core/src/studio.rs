@@ -1,0 +1,836 @@
+//! Controls the running game. The other side, and what the lines between them look like, is in src/core/control.h.
+use crate::campath::{self, Point};
+use crate::demo::Demo;
+use crate::platform::{self, Connection};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::io::{ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const TRY_AGAIN: Duration = Duration::from_millis(500);
+/// The game reports at least once a second, unless it is loading or jumping.
+const SILENCE: Duration = Duration::from_millis(2500);
+const ANSWER: Duration = Duration::from_secs(5);
+const MOST_UNDO: usize = 200;
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct GameState {
+    pub playing: bool,
+    pub tick: i64,
+    pub total: i64,
+    pub paused: bool,
+    /// A demo is being opened, or a jump is on its way.
+    pub moving: bool,
+    pub camera: String,
+    pub position: [f64; 3],
+    pub angles: [f64; 3],
+    pub fov: f64,
+    pub speed: f64,
+    /// SteamID64 of the player whose view is shown, or 0.
+    pub watched: String,
+    pub hud: String,
+    pub recording: String,
+    pub seconds: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Recorded {
+    pub file: PathBuf,
+    pub seconds: f64,
+    pub problem: Option<String>,
+}
+
+#[derive(Serialize, Clone, Copy, Default, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum Link {
+    #[default]
+    None,
+    /// The game has the library of another version of FragFX.
+    OtherVersion,
+    On,
+}
+
+#[derive(Serialize, Clone, Default, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Shown {
+    pub link: Link,
+    pub busy: bool,
+    /// The game shows the demo that is open here.
+    pub right_demo: bool,
+    pub cannot_open: bool,
+    pub game: GameState,
+    pub points: Vec<Point>,
+    pub range: Option<[i64; 2]>,
+    pub can_undo: bool,
+    pub recorded: Option<Recorded>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Kept {
+    points: Vec<Point>,
+    range: Option<[i64; 2]>,
+}
+
+struct Open {
+    demo: Demo,
+    /// Where to go when the game has loaded it.
+    target: Option<i64>,
+}
+
+#[derive(Default)]
+struct Inner {
+    shown: Shown,
+    connection: Option<Connection>,
+    heard: Option<Instant>,
+    next_line: u64,
+    path_line: u64,
+    /// The last line that makes the game move. States from before its answer are too old to tell about it.
+    move_line: u64,
+    last_answer: u64,
+    play_on: bool,
+    /// The path that the game has, once it is known.
+    game_points: Option<Vec<Point>>,
+    /// The path here and the one in the game have been brought together since the game or the demo changed.
+    settled: bool,
+    answers: HashMap<u64, Option<String>>,
+    past: Vec<Vec<Point>>,
+    /// Changes with the same number are one step for undo.
+    step: Option<u64>,
+    open: Option<Open>,
+    opening: bool,
+}
+
+type OnChange = Box<dyn Fn(&Shown) + Send + Sync>;
+type OnRecordKey = Box<dyn Fn() + Send + Sync>;
+
+pub struct Studio {
+    address: PathBuf,
+    /// For the paths of the demos.
+    folder: PathBuf,
+    inner: Mutex<Inner>,
+    answered: Condvar,
+    on_change: OnChange,
+    on_record_key: OnRecordKey,
+}
+
+/// Where the game can be reached.
+pub fn address() -> PathBuf {
+    platform::control_address()
+}
+
+impl Studio {
+    /// `on_record_key` must not wait for the game: it is called while its messages are read.
+    pub fn new(
+        address: PathBuf,
+        folder: &Path,
+        on_change: impl Fn(&Shown) + Send + Sync + 'static,
+        on_record_key: impl Fn() + Send + Sync + 'static,
+    ) -> Arc<Studio> {
+        let studio = Arc::new(Studio {
+            address,
+            folder: folder.join("paths"),
+            inner: Mutex::default(),
+            answered: Condvar::new(),
+            on_change: Box::new(on_change),
+            on_record_key: Box::new(on_record_key),
+        });
+        let weak = Arc::downgrade(&studio);
+        thread::spawn(move || Studio::stay_connected(&weak));
+        studio
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|broken| broken.into_inner())
+    }
+
+    fn change<T>(&self, change: impl FnOnce(&mut Inner) -> T) -> T {
+        let mut inner = self.lock();
+        let before = inner.shown.clone();
+        let result = change(&mut inner);
+        inner.shown.can_undo = !inner.past.is_empty();
+        inner.shown.right_demo =
+            inner.link_is_on() && inner.shown.game.playing && inner.shown.game.total == inner.ticks();
+        if inner.shown != before {
+            if (&inner.shown.points, inner.shown.range) != (&before.points, before.range) {
+                self.keep(&inner);
+            }
+            (self.on_change)(&inner.shown);
+        }
+        result
+    }
+
+    pub fn shown(&self) -> Shown {
+        self.lock().shown.clone()
+    }
+
+    fn stay_connected(weak: &Weak<Studio>) {
+        while let Some(studio) = weak.upgrade() {
+            if let Ok(connection) = platform::connect(&studio.address)
+                && let Ok(writer) = connection.try_clone()
+                && connection.set_read_timeout(Some(TRY_AGAIN)).is_ok()
+            {
+                studio.change(|s| (s.connection, s.heard) = (Some(writer), Some(Instant::now())));
+                drop(studio);
+                Studio::listen(weak, connection);
+                let Some(studio) = weak.upgrade() else { return };
+                studio.change(Inner::lost);
+                studio.answered.notify_all();
+            }
+            thread::sleep(TRY_AGAIN);
+        }
+    }
+
+    fn listen(weak: &Weak<Studio>, mut connection: Connection) {
+        let mut text = Vec::new();
+        let mut part = [0; 65536];
+        loop {
+            let read = connection.read(&mut part);
+            let Some(studio) = weak.upgrade() else { return };
+            match read {
+                Ok(0) => return,
+                Ok(size) => text.extend_from_slice(&part[..size]),
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    studio.change(|s| s.shown.busy = s.heard.is_some_and(|heard| heard.elapsed() > SILENCE));
+                    continue;
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(_) => return,
+            }
+            while let Some(end) = text.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = text.drain(..=end).collect();
+                if let Ok(Value::Object(message)) = serde_json::from_slice(&line) {
+                    for (kind, value) in &message {
+                        studio.hear(kind, value, &message);
+                    }
+                }
+            }
+        }
+    }
+
+    fn hear(&self, kind: &str, value: &Value, message: &serde_json::Map<String, Value>) {
+        if kind == "key" {
+            return (self.on_record_key)();
+        }
+        self.change(|s| {
+            (s.heard, s.shown.busy) = (Some(Instant::now()), false);
+            match kind {
+                "hello" if value == crate::VERSION => s.shown.link = Link::On,
+                "hello" => s.shown.link = Link::OtherVersion,
+                _ if !s.link_is_on() => {}
+                "state" => {
+                    if let Ok(mut state) = GameState::deserialize(value) {
+                        state.moving |= s.last_answer < s.move_line;
+                        s.shown.game = state;
+                        s.follow();
+                    }
+                }
+                "path" => {
+                    let points = Vec::<Point>::deserialize(&value["points"]);
+                    let line = message.get("from").and_then(Value::as_u64).unwrap_or(0);
+                    if let Ok(points) = points {
+                        s.path_from_game(points, line);
+                    }
+                }
+                "answer" => {
+                    let problem = message.get("problem").and_then(Value::as_str).map(Into::into);
+                    s.last_answer = value.as_u64().unwrap_or(0);
+                    if let Some(answer) = s.answers.get_mut(&s.last_answer) {
+                        *answer = Some(problem.unwrap_or_default());
+                    }
+                }
+                "recorded" => s.shown.recorded = Recorded::deserialize(value).ok(),
+                _ => {}
+            }
+        });
+        self.answered.notify_all();
+    }
+
+    /// Sends one of our own commands and returns its problem.
+    fn ask(&self, command: &str) -> Result<(), String> {
+        let line = self.change(|s| {
+            let line = s.send(command)?;
+            s.answers.insert(line, None);
+            Ok::<_, String>(line)
+        })?;
+        let mut inner = self.lock();
+        let began = Instant::now();
+        loop {
+            if let Some(Some(problem)) = inner.answers.get(&line).cloned() {
+                inner.answers.remove(&line);
+                return if problem.is_empty() { Ok(()) } else { Err(problem) };
+            }
+            if inner.connection.is_none() || began.elapsed() > ANSWER {
+                inner.answers.remove(&line);
+                return Err("CS:GO does not answer. It may still be loading.".into());
+            }
+            inner = self.answered.wait_timeout(inner, TRY_AGAIN).unwrap_or_else(|broken| broken.into_inner()).0;
+        }
+    }
+
+    /// The demo that is open in the app. Without a target nothing is loaded yet.
+    pub fn set_demo(&self, demo: Option<&Demo>) {
+        self.change(|s| {
+            if s.open.as_ref().map(|o| &o.demo.path) == demo.map(|d| &d.path) {
+                return;
+            }
+            s.open = demo.map(|d| Open { demo: d.clone(), target: None });
+            (s.opening, s.settled, s.shown.cannot_open) = (false, false, false);
+            let kept = demo.map_or_else(Kept::default, |d| self.kept(d));
+            (s.shown.points, s.shown.range) = (kept.points, kept.range);
+            (s.past, s.step) = (Vec::new(), None);
+            s.follow();
+        });
+    }
+
+    /// Goes to this tick, paused. Loads the demo first if the game shows something else.
+    pub fn open_at(&self, tick: i64) -> Result<(), String> {
+        self.change(|s| {
+            let tick = tick.max(1);
+            s.open.as_mut().ok_or("no demo is open")?.target = Some(tick);
+            s.shown.cannot_open = false;
+            if s.link_is_on() { s.go_or_load() } else { Ok(()) }
+        })
+    }
+
+    pub fn play(&self, on: bool) -> Result<(), String> {
+        self.change(|s| s.send(if on { "demo_resume" } else { "demo_pause" }).map(drop))
+    }
+
+    /// Plays on if the demo plays now.
+    pub fn jump(&self, tick: i64) -> Result<(), String> {
+        self.change(|s| {
+            // During a jump the demo is always paused.
+            if !s.shown.game.moving {
+                s.play_on = !s.shown.game.paused;
+            }
+            s.move_to(&format!("@jump {} {}", tick.clamp(1, s.ticks().max(1)), i32::from(s.play_on)))
+        })
+    }
+
+    pub fn camera(&self, on: bool) -> Result<(), String> {
+        self.ask(if on { "afx_cam on" } else { "afx_cam off" })
+    }
+
+    pub fn set_camera(&self, setting: CameraSetting, value: f64) -> Result<(), String> {
+        let name = match setting {
+            CameraSetting::Fov => "fov",
+            CameraSetting::Roll => "roll",
+            CameraSetting::Speed => "speed",
+        };
+        self.ask(&format!("afx_cam {name} {value}"))
+    }
+
+    pub fn hud(&self, choice: &str) -> Result<(), String> {
+        self.ask(&format!("afx_hud {}", crate::job::hud(choice)?))
+    }
+
+    pub fn add_point(&self) -> Result<(), String> {
+        self.ask("afx_path add")
+    }
+
+    /// `step`: changes with the same number are undone together.
+    pub fn set_points(&self, points: Vec<Point>, step: u64) -> Result<(), String> {
+        let points = checked(&points)?;
+        self.change(|s| {
+            if s.step != Some(step) {
+                s.remember();
+                s.step = Some(step);
+            }
+            s.set_points(points)
+        })
+    }
+
+    pub fn undo(&self) -> Result<(), String> {
+        self.change(|s| match s.past.pop() {
+            Some(points) => {
+                s.step = None;
+                s.set_points(points)
+            }
+            None => Ok(()),
+        })
+    }
+
+    /// Counts from 0.
+    pub fn show_point(&self, position: usize) -> Result<(), String> {
+        self.ask(&format!("@show {}", position + 1))
+    }
+
+    pub fn play_path(&self, on: bool) -> Result<(), String> {
+        self.ask(if on { "@play" } else { "@stop" })
+    }
+
+    pub fn save_path(&self, file: &Path) -> Result<(), String> {
+        let points = self.lock().shown.points.clone();
+        let text = campath::to_json(&points).to_string();
+        campath::parse(text.as_bytes(), campath::LEAST_TO_PLAY)?;
+        crate::replace_file(file, &(text + "\n")).map_err(|e| format!("cannot write {}: {e}", file.display()))
+    }
+
+    pub fn open_path(&self, file: &Path) -> Result<(), String> {
+        let points = campath::load(file)?;
+        self.change(|s| {
+            s.remember();
+            s.set_points(points)
+        })
+    }
+
+    pub fn set_range(&self, range: Option<[i64; 2]>) {
+        self.change(|s| s.shown.range = range.filter(|[start, end]| start < end));
+    }
+
+    pub fn record(&self, file: &Path, fps: i64, slow: i64, preset: &str) -> Result<(), String> {
+        self.change(|s| s.shown.recorded = None);
+        self.ask(&format!("@record {fps} {slow} {preset} {}", file.display()))
+    }
+
+    pub fn stop_recording(&self) -> Result<(), String> {
+        self.ask("afx_record stop")
+    }
+
+    /// Lets the game complete a recording and end by itself. False if it cannot be asked.
+    pub fn quit_game(&self) -> bool {
+        self.change(|s| s.send("quit").is_ok())
+    }
+
+    fn file(&self, demo: &Demo) -> PathBuf {
+        let name = demo.path.file_stem().unwrap_or_default().to_string_lossy();
+        self.folder.join(format!("{name} {}.json", demo.ticks))
+    }
+
+    fn kept(&self, demo: &Demo) -> Kept {
+        let text = std::fs::read(self.file(demo)).unwrap_or_default();
+        let kept: Kept = serde_json::from_slice(&text).unwrap_or_default();
+        Kept { points: checked(&kept.points).unwrap_or_default(), ..kept }
+    }
+
+    fn keep(&self, inner: &Inner) {
+        let Some(open) = &inner.open else { return };
+        let kept = json!(Kept { points: inner.shown.points.clone(), range: inner.shown.range });
+        let _ = std::fs::create_dir_all(&self.folder);
+        let _ = crate::replace_file(&self.file(&open.demo), &(kept.to_string() + "\n"));
+    }
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum CameraSetting {
+    Fov,
+    Roll,
+    Speed,
+}
+
+/// The points as the game would read them, or what is wrong with them.
+fn checked(points: &[Point]) -> Result<Vec<Point>, String> {
+    campath::parse(campath::to_json(points).to_string().as_bytes(), 0)
+}
+
+impl Inner {
+    fn link_is_on(&self) -> bool {
+        self.shown.link == Link::On
+    }
+
+    fn ticks(&self) -> i64 {
+        self.open.as_ref().map_or(0, |o| o.demo.ticks)
+    }
+
+    fn lost(&mut self) {
+        (self.connection, self.heard) = (None, None);
+        (self.shown.link, self.shown.busy, self.shown.game) = (Link::None, false, GameState::default());
+        (self.opening, self.settled, self.game_points) = (false, false, None);
+        (self.next_line, self.path_line, self.move_line, self.last_answer) = (0, 0, 0, 0);
+    }
+
+    fn move_to(&mut self, command: &str) -> Result<(), String> {
+        self.move_line = self.send(command)?;
+        self.shown.game.moving = true;
+        Ok(())
+    }
+
+    fn send(&mut self, command: &str) -> Result<u64, String> {
+        if !self.link_is_on() {
+            return Err("CS:GO is not connected.".into());
+        }
+        if command.contains(['\n', '\r']) {
+            return Err("Names with line breaks cannot be used.".into());
+        }
+        self.next_line += 1;
+        let text = format!("{} {command}\n", self.next_line);
+        let connection = self.connection.as_mut().ok_or("CS:GO is not connected.")?;
+        connection.write_all(text.as_bytes()).map_err(|e| format!("CS:GO cannot be reached: {e}"))?;
+        Ok(self.next_line)
+    }
+
+    fn go_or_load(&mut self) -> Result<(), String> {
+        let Some(open) = &self.open else { return Ok(()) };
+        let game = &self.shown.game;
+        if game.playing && game.total == open.demo.ticks {
+            let target = self.open.as_mut().and_then(|o| o.target.take());
+            self.play_on = false;
+            return target.map_or(Ok(()), |tick| self.move_to(&format!("@jump {tick} 0")));
+        }
+        if self.opening {
+            return Ok(());
+        }
+        let command = format!("@open {}", open.demo.path.display());
+        (self.opening, self.settled) = (true, false);
+        self.move_to(&command)
+    }
+
+    fn follow(&mut self) {
+        let Some(open) = &self.open else { return };
+        let game = &self.shown.game;
+        if !self.link_is_on() || game.moving {
+            return;
+        }
+        let wanted = open.target.is_some();
+        if game.playing && game.total == open.demo.ticks {
+            self.opening = false;
+            self.settle();
+            if wanted {
+                let _ = self.go_or_load();
+            }
+        } else if std::mem::take(&mut self.opening) {
+            self.shown.cannot_open = true;
+            self.open.iter_mut().for_each(|o| o.target = None);
+        } else if wanted {
+            let _ = self.go_or_load(); // the game has just been started
+        }
+    }
+
+    fn settle(&mut self) {
+        if self.settled {
+            return;
+        }
+        let Some(points) = self.game_points.clone() else { return };
+        self.settled = true;
+        if points.is_empty() {
+            let _ = self.send_points();
+        } else if points != self.shown.points {
+            self.remember();
+            self.shown.points = points;
+        }
+    }
+
+    fn remember(&mut self) {
+        self.past.push(self.shown.points.clone());
+        if self.past.len() > MOST_UNDO {
+            self.past.remove(0);
+        }
+        self.step = None;
+    }
+
+    fn set_points(&mut self, points: Vec<Point>) -> Result<(), String> {
+        self.shown.points = points;
+        // Without the game the path waits here until its demo is loaded.
+        if self.link_is_on() { self.send_points() } else { Ok(()) }
+    }
+
+    fn send_points(&mut self) -> Result<(), String> {
+        let command = format!("@path {}", campath::to_json(&self.shown.points));
+        self.path_line = self.send(&command)?;
+        Ok(())
+    }
+
+    fn path_from_game(&mut self, points: Vec<Point>, line: u64) {
+        self.game_points = Some(points.clone());
+        let old_news = line != 0 && line < self.path_line;
+        if self.settled && !old_news && points != self.shown.points {
+            self.remember();
+            self.shown.points = points;
+        }
+        self.follow();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const TICKS: i32 = 12800;
+
+    /// Plays the part of the game.
+    struct Stand {
+        listener: UnixListener,
+        lines: BufReader<UnixStream>,
+        state: Value,
+    }
+
+    impl Stand {
+        fn say(&mut self, message: &Value) {
+            self.lines.get_mut().write_all(format!("{message}\n").as_bytes()).unwrap();
+        }
+        fn state(&mut self, changes: Value) {
+            self.state.as_object_mut().unwrap().extend(changes.as_object().unwrap().clone());
+            let state = json!({"state": self.state.clone()});
+            self.say(&state);
+        }
+        /// The next line of the app, without its number, which is answered.
+        fn next(&mut self) -> String {
+            let mut line = String::new();
+            self.lines.read_line(&mut line).unwrap();
+            let (number, command) = line.trim_end().split_once(' ').expect("a number and a command");
+            self.say(&json!({"answer": number.parse::<u64>().unwrap(), "problem": null}));
+            command.to_string()
+        }
+        fn quiet(&mut self) -> bool {
+            self.lines.get_mut().set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+            let quiet = self.lines.fill_buf().is_err();
+            self.lines.get_mut().set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            quiet
+        }
+        fn meet(listener: UnixListener, version: &str) -> Stand {
+            let (stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let state = json!({
+                "playing": false, "tick": 0, "total": 0, "paused": false, "moving": false, "camera": "off",
+                "position": [0, 0, 0], "angles": [0, 0, 0], "fov": 90, "speed": 400, "watched": "0", "hud": "full",
+                "recording": "off", "seconds": 0
+            });
+            let mut stand = Stand { listener, lines: BufReader::new(stream), state };
+            stand.say(&json!({"hello": version}));
+            stand
+        }
+        fn again(self) -> Stand {
+            let Stand { listener, lines, .. } = self;
+            drop(lines);
+            Stand::meet(listener, crate::VERSION)
+        }
+        fn path(&mut self, points: &[Point], from: u64) {
+            let mut message = json!({"path": campath::to_json(points)});
+            message["from"] = from.into();
+            self.say(&message);
+        }
+    }
+
+    struct Place {
+        folder: tempfile::TempDir,
+        demo: Demo,
+        keys: Arc<AtomicUsize>,
+    }
+
+    fn place() -> Place {
+        let folder = tempfile::tempdir().unwrap();
+        let demo = crate::job::tests::demo(folder.path(), "my demo.dem", TICKS);
+        Place { folder, demo, keys: Arc::default() }
+    }
+
+    impl Place {
+        fn studio(&self) -> Arc<Studio> {
+            let keys = self.keys.clone();
+            let pressed = move || {
+                keys.fetch_add(1, Ordering::Relaxed);
+            };
+            Studio::new(self.folder.path().join("s"), self.folder.path(), |_| {}, pressed)
+        }
+        fn listener(&self) -> UnixListener {
+            let _ = std::fs::remove_file(self.folder.path().join("s"));
+            UnixListener::bind(self.folder.path().join("s")).unwrap()
+        }
+        fn game(&self) -> Stand {
+            Stand::meet(self.listener(), crate::VERSION)
+        }
+    }
+
+    fn until(studio: &Studio, wanted: impl Fn(&Shown) -> bool) -> Shown {
+        let began = Instant::now();
+        loop {
+            let shown = studio.shown();
+            if wanted(&shown) {
+                return shown;
+            }
+            assert!(began.elapsed() < Duration::from_secs(10), "{shown:?}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn point(tick: i32) -> Point {
+        Point { tick, position: [0.1, 2.0, 3.0], angles: [0.0, 90.0, 0.0], fov: 90.0 }
+    }
+    fn ticks(points: &[Point]) -> Vec<i32> {
+        points.iter().map(|p| p.tick).collect()
+    }
+
+    #[test]
+    fn a_moment_is_opened_once_the_game_is_there() {
+        let place = place();
+        let studio = place.studio();
+        assert!(studio.open_at(700).is_err());
+        studio.set_demo(Some(&place.demo));
+        studio.open_at(700).unwrap();
+        let mut game = place.game();
+        game.path(&[], 0);
+        game.state(json!({}));
+        assert_eq!(game.next(), format!("@open {}", place.demo.path.display()));
+        game.state(json!({"moving": true}));
+        assert!(!until(&studio, |s| s.game.moving).right_demo);
+        assert!(game.quiet());
+        game.state(json!({"playing": true, "total": TICKS, "tick": 5, "moving": false}));
+        assert_eq!(game.next(), "@path {\"points\":[]}");
+        assert_eq!(game.next(), "@jump 700 0");
+        game.state(json!({"tick": 700, "paused": true}));
+        assert!(until(&studio, |s| s.game.tick == 700 && !s.game.moving).right_demo);
+        studio.open_at(900).unwrap();
+        assert_eq!(game.next(), "@jump 900 0");
+    }
+
+    #[test]
+    fn a_demo_that_does_not_load_is_not_tried_for_ever() {
+        let place = place();
+        let studio = place.studio();
+        studio.set_demo(Some(&place.demo));
+        studio.open_at(700).unwrap();
+        let mut game = place.game();
+        game.state(json!({}));
+        assert!(game.next().starts_with("@open"));
+        game.state(json!({}));
+        until(&studio, |s| s.cannot_open);
+        game.state(json!({"tick": 1}));
+        assert!(game.quiet());
+    }
+
+    #[test]
+    fn jumps_keep_playing_or_paused() {
+        let place = place();
+        let studio = place.studio();
+        studio.set_demo(Some(&place.demo));
+        let mut game = place.game();
+        game.state(json!({"playing": true, "total": TICKS, "tick": 5}));
+        until(&studio, |s| s.right_demo);
+        studio.jump(500).unwrap();
+        assert_eq!(game.next(), "@jump 500 1");
+        game.state(json!({"moving": true, "paused": true}));
+        until(&studio, |s| s.game.paused);
+        studio.jump(99_999_999).unwrap();
+        assert_eq!(game.next(), format!("@jump {TICKS} 1"));
+        game.state(json!({"moving": false, "paused": true}));
+        until(&studio, |s| !s.game.moving);
+        studio.jump(-5).unwrap();
+        assert_eq!(game.next(), "@jump 1 0");
+    }
+
+    #[test]
+    fn undo_takes_back_steps_and_changes_from_the_game() {
+        let place = place();
+        let studio = place.studio();
+        studio.set_demo(Some(&place.demo));
+        let mut game = place.game();
+        game.path(&[], 0);
+        game.state(json!({"playing": true, "total": TICKS}));
+        assert!(game.next().starts_with("@path"));
+        until(&studio, |s| s.right_demo);
+        game.path(&[point(100)], 0);
+        until(&studio, |s| s.points.len() == 1);
+        for (line, tick) in [(2, 110), (3, 120), (4, 130)] {
+            studio.set_points(vec![point(tick)], 1).unwrap();
+            assert!(game.next().starts_with("@path"));
+            game.path(&[point(tick - 10)], line - 1); // old news
+        }
+        studio.set_points(vec![point(130), point(200)], 2).unwrap();
+        game.next();
+        assert!(studio.set_points(vec![point(5), point(5)], 3).unwrap_err().contains("ticks must increase"));
+        let mut seen = vec![ticks(&studio.shown().points)];
+        while studio.shown().can_undo {
+            studio.undo().unwrap();
+            game.next();
+            seen.push(ticks(&studio.shown().points));
+        }
+        assert_eq!(seen, [vec![130, 200], vec![130], vec![100], vec![]]);
+    }
+
+    #[test]
+    fn path_and_range_survive() {
+        let place = place();
+        let first = place.studio();
+        first.set_demo(Some(&place.demo));
+        first.set_points(vec![point(100), point(200)], 1).unwrap();
+        first.set_range(Some([90, 210]));
+        drop(first);
+
+        let studio = place.studio();
+        studio.set_demo(Some(&place.demo));
+        let shown = studio.shown();
+        assert_eq!((ticks(&shown.points), shown.range, shown.can_undo), (vec![100, 200], Some([90, 210]), false));
+        let mut game = place.game();
+        game.path(&[], 0);
+        game.state(json!({"playing": true, "total": TICKS}));
+        assert!(game.next().contains("\"tick\":200"));
+
+        // The app was closed and the game went on: its path is the newer one.
+        let mut game = game.again();
+        game.path(&[point(300)], 0);
+        game.state(json!({"playing": true, "total": TICKS}));
+        assert!(until(&studio, |s| ticks(&s.points) == [300]).can_undo);
+        assert!(game.quiet());
+
+        drop(game);
+        until(&studio, |s| s.link == Link::None);
+        studio.set_demo(None);
+        assert!(studio.shown().points.is_empty());
+        std::fs::write(studio.file(&place.demo), "{\"points\": [{").unwrap();
+        studio.set_demo(Some(&place.demo));
+        assert_eq!((studio.shown().points, studio.shown().range), (vec![], None));
+    }
+
+    #[test]
+    fn another_demo_does_not_get_this_path() {
+        let place = place();
+        let studio = place.studio();
+        studio.set_demo(Some(&place.demo));
+        studio.set_points(vec![point(100)], 1).unwrap();
+        let mut game = place.game();
+        game.path(&[point(7)], 0);
+        game.state(json!({"playing": true, "total": 77}));
+        let shown = until(&studio, |s| s.game.playing);
+        assert_eq!((shown.right_demo, ticks(&shown.points)), (false, vec![100]));
+        assert!(game.quiet());
+    }
+
+    #[test]
+    fn a_game_of_another_version_gets_nothing() {
+        let place = place();
+        let studio = place.studio();
+        let mut game = Stand::meet(place.listener(), "0.0.1");
+        game.state(json!({"playing": true}));
+        until(&studio, |s| s.link == Link::OtherVersion);
+        assert!(studio.hud("none").is_err() && !studio.quit_game() && !studio.shown().game.playing);
+        assert!(game.quiet());
+    }
+
+    #[test]
+    fn silence_and_the_end_of_the_game_are_noticed() {
+        let place = place();
+        let studio = place.studio();
+        let mut game = place.game();
+        game.state(json!({"playing": true, "tick": 9}));
+        until(&studio, |s| s.game.tick == 9 && !s.busy);
+        until(&studio, |s| s.busy);
+        game.say(&json!({"key": "record"}));
+        game.say(&json!({"recorded": {"file": "/a.mov", "seconds": 2.5, "problem": null}}));
+        until(&studio, |s| !s.busy && s.recorded.as_ref().is_some_and(|r| r.seconds == 2.5));
+        assert_eq!(place.keys.load(Ordering::Relaxed), 1);
+        drop(game);
+        assert_eq!(until(&studio, |s| s.link == Link::None).game, GameState::default());
+    }
+
+    #[test]
+    fn problems_of_the_game_are_passed_on() {
+        let place = place();
+        let studio = place.studio();
+        let mut game = place.game();
+        game.state(json!({"playing": true}));
+        until(&studio, |s| s.game.playing);
+        let asked = thread::spawn(move || studio.record(Path::new("/a b.mov"), 60, 5, "prores"));
+        let mut line = String::new();
+        game.lines.read_line(&mut line).unwrap();
+        assert_eq!(line, "1 @record 60 5 prores /a b.mov\n");
+        game.say(&json!({"answer": 1, "problem": "ffmpeg not found."}));
+        assert_eq!(asked.join().unwrap(), Err("ffmpeg not found.".into()));
+    }
+}

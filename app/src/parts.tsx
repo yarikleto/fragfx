@@ -22,7 +22,7 @@ export function Choice<T extends string | number>({ label, value, options, onCha
         {options.map(([v, text]) => (
           <label key={v}>
             <input type="radio" name={label} checked={v === value} onChange={() => onChange(v)} />
-            <span>{text}</span>
+            <span className={v === value ? 'on' : undefined}>{text}</span>
           </label>
         ))}
       </div>
@@ -30,19 +30,29 @@ export function Choice<T extends string | number>({ label, value, options, onCha
   )
 }
 
-/** Follows the mouse at once, but tells the value only when it rests, because each change is saved. */
-export function Slider({ label, value, min, max, step, unit, onChange }: {
+/** Follows the mouse at once, but tells the value only when it rests, because each change is saved. live: tells it at once. */
+export function Slider({ label, value, min, max, step, unit, live, control, onChange }: {
   label: string
   value: number
   min: number
   max: number
   step: number
   unit: string
+  live?: boolean
+  /** Its name for the command search. */
+  control?: string
   onChange: (value: number) => void
 }) {
   const [at, setAt] = useState(value)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => setAt(value), [value])
+  const changing = useRef(0)
+  useEffect(() => {
+    // Values that come back while the user still moves the slider are old.
+    const wait = live ? changing.current + 400 - performance.now() : 0
+    if (wait <= 0) return setAt(value)
+    const later = setTimeout(() => setAt(value), wait)
+    return () => clearTimeout(later)
+  }, [value, live])
   const tell = (now: number) => {
     clearTimeout(timer.current)
     if (now !== value) onChange(now)
@@ -50,18 +60,20 @@ export function Slider({ label, value, min, max, step, unit, onChange }: {
   return (
     <label className="slider">
       <span>{label}</span>
-      <output>{at.toFixed(1)} {unit}</output>
+      <output>{at.toFixed(step < 1 ? 1 : 0)}{unit === '°' ? unit : ` ${unit}`}</output>
       <input
-        type="range" min={min} max={max} step={step} value={at}
+        type="range" data-control={control} min={min} max={max} step={step} value={at}
         style={{ '--at': `${((at - min) / (max - min)) * 100}%` } as CSSProperties}
         onChange={(e) => {
           const now = +e.target.value
           setAt(now)
+          changing.current = performance.now()
+          if (live) return onChange(now)
           clearTimeout(timer.current)
           timer.current = setTimeout(() => tell(now), 150)
         }}
-        onPointerUp={(e) => tell(+e.currentTarget.value)}
-        onBlur={(e) => tell(+e.currentTarget.value)}
+        onPointerUp={(e) => { if (!live) tell(+e.currentTarget.value) }}
+        onBlur={(e) => { if (!live) tell(+e.currentTarget.value) }}
       />
     </label>
   )
@@ -95,6 +107,11 @@ export function PathField({ label, path, onChoose, children }: { label: string; 
 
 const icons = {
   play: <path d="M5 3.2v9.6l8-4.8z" fill="currentColor" stroke="none" />,
+  pause: <path d="M4.5 3.5v9M11.5 3.5v9" strokeWidth="2.6" />,
+  previous: <path d="M12.5 3.5L6 8l6.5 4.5zM3.8 3.5v9" />,
+  next: <path d="M3.5 3.5L10 8l-6.5 4.5zM12.2 3.5v9" />,
+  undo: <path d="M5.5 3L2.5 6l3 3M2.5 6h7a3.7 3.7 0 010 7.4H6" />,
+  search: <path d="M7 12A5 5 0 107 2a5 5 0 000 10zM10.6 10.6L14 14" />,
   close: <path d="M4 4l8 8M12 4l-8 8" />,
   folder: <path d="M1.8 12.5v-9h4l1.5 1.8h6.9v7.2z" />,
   grip: <path d="M6 3.5v.01M10 3.5v.01M6 8v.01M10 8v.01M6 12.5v.01M10 12.5v.01" strokeWidth="2" />,

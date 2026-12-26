@@ -1,0 +1,258 @@
+#include "control.h"
+#include "../platform/connection.h"
+#include "background.h"
+#include "camera.h"
+#include "console.h"
+#include "engine.h"
+#include "hud.h"
+#include "playback.h"
+#include "recorder.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+constexpr auto kPause = std::chrono::milliseconds(5);
+constexpr auto kStatePause = std::chrono::milliseconds(33);
+constexpr auto kStatePauseInRecording = std::chrono::milliseconds(200); // drawing the app slows down the game
+constexpr auto kHeartbeat = std::chrono::milliseconds(1000);
+constexpr auto kPatience = std::chrono::seconds(5);
+constexpr size_t kLongestLine = 4 << 20;
+
+struct Client {
+    int connection;
+    std::string in, out;
+    Clock::time_point moved = Clock::now();
+    std::string state;
+    Clock::time_point stateSent;
+    int pathVersion = -1;
+    long pathFrom = 0;
+    bool over = false;
+};
+
+std::string g_address;
+int g_listener = platform::kNone;
+std::vector<Client> g_clients;
+// A recording that was started through this connection ends with it. Nobody else would stop it.
+int g_recordingFor = platform::kNone;
+bool g_wasRecording = false;
+
+std::string Quote(const std::string &text) {
+    std::string out = "\"";
+    for (unsigned char c : text) {
+        char code[8];
+        if (c == '"' || c == '\\') out += '\\', out += char(c);
+        else if (c < 0x20) snprintf(code, sizeof code, "\\u%04x", c), out += code;
+        else out += char(c);
+    }
+    return out + '"';
+}
+
+const char *YesNo(bool yes) { return yes ? "true" : "false"; }
+
+std::string Number(double value) {
+    char text[32];
+    snprintf(text, sizeof text, "%.4f", std::isfinite(value) ? value : 0);
+    std::replace(text, text + strlen(text), ',', '.'); // the game may have set another decimal separator
+    return text;
+}
+std::string Numbers(const double *v) { return "[" + Number(v[0]) + "," + Number(v[1]) + "," + Number(v[2]) + "]"; }
+
+std::string State() {
+    const engine::Demo demo = engine::GetDemo();
+    const camera::Status cam = camera::GetStatus();
+    const char *recording = recorder::IsRecording() ? "on" : recorder::IsIdle() ? "off" : "busy";
+    return std::string("{\"state\":{\"playing\":") + YesNo(demo.playing && demo.inGame) + ",\"tick\":" + std::to_string(demo.tick) +
+           ",\"total\":" + std::to_string(demo.totalTicks) + ",\"paused\":" + YesNo(demo.paused) +
+           ",\"moving\":" + YesNo(playback::Busy()) + ",\"camera\":\"" + cam.mode + "\",\"position\":" + Numbers(cam.view.position) +
+           ",\"angles\":" + Numbers(cam.view.angles) + ",\"fov\":" + Number(cam.view.fov) + ",\"speed\":" + Number(cam.speed) +
+           ",\"watched\":\"" + std::to_string(engine::GetWatchedPlayer()) + "\",\"hud\":\"" + hud::Choice() +
+           "\",\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) + "}}";
+}
+
+std::string PathMessage(const Client &c) {
+    std::string points = campath::ToJson(camera::Path());
+    std::replace(points.begin(), points.end(), '\n', ' ');
+    return "{\"path\":" + points + ",\"from\":" + std::to_string(c.pathFrom) + "}";
+}
+
+void Tell(Client &c, const std::string &message) { c.out += message + "\n"; }
+void TellAll(const std::string &message) {
+    for (Client &c : g_clients) Tell(c, message);
+}
+
+std::string Special(Client &c, long number, const std::string &line) {
+    std::istringstream words(line);
+    std::string verb, error;
+    words >> verb;
+    auto rest = [&] {
+        std::string text;
+        std::getline(words >> std::ws, text);
+        return text;
+    };
+    if (verb == "@open") {
+        std::string file = rest();
+        if (file.empty() || file.find('"') != std::string::npos) return "this file name cannot be opened.";
+        camera::SetPath({});
+        playback::Open(file);
+    } else if (verb == "@jump") {
+        int tick = 0, playOn = 0;
+        if (!(words >> tick >> playOn) || tick < 0) return "not a place in the demo.";
+        playback::Jump(tick, playOn);
+    } else if (verb == "@path") {
+        std::vector<campath::Point> points;
+        if (!campath::FromJson(rest(), points, error, 0)) return error;
+        camera::SetPath(std::move(points));
+        c.pathVersion = -1;
+        c.pathFrom = number;
+    } else if (verb == "@show") {
+        size_t point = 0;
+        words >> point;
+        camera::ShowPoint(point - 1);
+    } else if (verb == "@play") {
+        return camera::PlayPath();
+    } else if (verb == "@stop") {
+        camera::StopPath();
+    } else if (verb == "@record") {
+        int fps = 0, slow = 0;
+        std::string preset;
+        words >> fps >> slow >> preset;
+        const engine::Demo demo = engine::GetDemo();
+        if (!demo.playing || !demo.inGame) return "play a demo first.";
+        if (!recorder::Begin(rest(), fps, slow, preset, false, error)) return error;
+        recorder::PlayDemoAtStart();
+        g_recordingFor = c.connection;
+    } else {
+        return "unknown command " + verb + ".";
+    }
+    return "";
+}
+
+void Do(Client &c, const std::string &line) {
+    char *end = nullptr;
+    const long number = strtol(line.c_str(), &end, 10);
+    if (end == line.c_str() || *end != ' ') return;
+    const std::string command = end + 1;
+    std::string problem;
+    if (command[0] == '@') problem = Special(c, number, command);
+    else if (!console::Run(command, problem)) return void(engine::Exec(command));
+    Tell(c, "{\"answer\":" + std::to_string(number) + ",\"problem\":" + (problem.empty() ? "null" : Quote(problem)) + "}");
+}
+
+void Read(Client &c) {
+    char data[16384];
+    long size;
+    while ((size = platform::Receive(c.connection, data, sizeof data)) > 0) c.in.append(data, size_t(size));
+    size_t from = 0;
+    for (size_t end; (end = c.in.find('\n', from)) != std::string::npos; from = end + 1) Do(c, c.in.substr(from, end - from));
+    c.in.erase(0, from);
+    if (size < 0 || c.in.size() > kLongestLine) c.over = true;
+}
+
+void Report(Client &c, Clock::time_point now, const std::string &state) {
+    if (c.pathVersion != camera::PathVersion()) {
+        const bool own = c.pathVersion == -1 && c.pathFrom;
+        if (!own) c.pathFrom = 0;
+        Tell(c, PathMessage(c));
+        c.pathVersion = camera::PathVersion();
+        c.pathFrom = 0;
+    }
+    if (!c.out.empty() || (state == c.state && now - c.stateSent < kHeartbeat)) return;
+    Tell(c, state);
+    c.state = state;
+    c.stateSent = now;
+}
+
+void Write(Client &c, Clock::time_point now) {
+    while (!c.out.empty()) {
+        long size = platform::Send(c.connection, c.out.data(), c.out.size());
+        if (size < 0) c.over = true;
+        if (size <= 0) break;
+        c.out.erase(0, size_t(size));
+        c.moved = now;
+    }
+    if (c.out.empty()) c.moved = now;
+    else if (now - c.moved > kPatience) c.over = true;
+}
+
+void WatchRecording() {
+    const bool idle = recorder::IsIdle();
+    if (!idle) g_wasRecording = true;
+    else if (g_wasRecording) {
+        g_wasRecording = false;
+        g_recordingFor = platform::kNone;
+        const recorder::Result &r = recorder::Last();
+        if (r.ok || !r.error.empty())
+            TellAll("{\"recorded\":{\"file\":" + Quote(r.file) + ",\"seconds\":" + Number(r.seconds) +
+                    ",\"problem\":" + (r.ok ? "null" : Quote(r.error)) + "}}");
+    }
+    if (g_recordingFor == platform::kNone) return;
+    const bool here = std::any_of(g_clients.begin(), g_clients.end(), [](const Client &c) { return c.connection == g_recordingFor; });
+    if (here && engine::GetDemo().playing) return;
+    recorder::Cancel(); // Stop() has no effect on a recording that has not begun
+    recorder::Stop();
+}
+
+} // namespace
+
+namespace control {
+
+void OnTick() {
+    static bool active = [] {
+        const char *address = getenv("AFX_CONTROL");
+        if (!address || !*address) return false;
+        std::string error;
+        g_address = address;
+        g_listener = platform::Listen(g_address, error);
+        if (g_listener == platform::kNone) console::Print("FragFX cannot be controlled from outside: %s\n", error.c_str());
+        return g_listener != platform::kNone;
+    }();
+    static Clock::time_point last;
+    const auto now = Clock::now();
+    if (!active || now - last < kPause) return;
+    last = now;
+
+    for (int fd; (fd = platform::Accept(g_listener)) != platform::kNone;) {
+        Client c;
+        c.connection = fd;
+        Tell(c, std::string("{\"hello\":\"") + AFX_VERSION + "\"}");
+        g_clients.push_back(std::move(c));
+    }
+    WatchRecording();
+    static bool connected = false;
+    if (connected == g_clients.empty()) background::Keep(background::kStudio, connected = !g_clients.empty());
+    if (!connected) return;
+
+    static Clock::time_point stateMade;
+    static std::string state;
+    const bool newState = now - stateMade >= (recorder::IsRecording() ? kStatePauseInRecording : kStatePause);
+    for (Client &c : g_clients) Read(c);
+    // After the commands, so that a state that follows an answer shows what the command did.
+    if (newState) state = State(), stateMade = now;
+    for (Client &c : g_clients) {
+        if (newState) Report(c, now, state);
+        Write(c, now);
+        if (c.over) platform::Close(c.connection);
+    }
+    g_clients.erase(std::remove_if(g_clients.begin(), g_clients.end(), [](const Client &c) { return c.over; }), g_clients.end());
+}
+
+bool RecordKey() {
+    if (g_clients.empty()) return false;
+    TellAll("{\"key\":\"record\"}");
+    return true;
+}
+
+void OnExit() {
+    if (g_listener != platform::kNone) platform::StopListening(g_listener, g_address);
+}
+
+} // namespace control

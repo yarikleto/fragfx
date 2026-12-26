@@ -162,6 +162,24 @@ class RenderTest(unittest.TestCase):
                       "point 59640 -1000.0 2300.0 100.123456789012 0.0 350.0 -12.25 45.0\n"
                       f"clip 2 1000 2280 39734272 killfeed 1 {self.path('clip2.mp4')}\n", self.read("plan1"))
 
+    def test_camera_path_inside_the_job(self):
+        with open(GOOD_PATH, encoding="utf-8") as f:
+            path = json.load(f)
+        clips = [self.clip(1, player=None, camera=GOOD_PATH), self.clip(2, player=None, camera=path)]
+        self.assertEqual(self.render({"demo": "ok.dem", "clips": clips}).returncode, 0)
+        lines = self.read("plan1").splitlines()
+        first, second = (i for i, line in enumerate(lines) if line.startswith("clip"))
+        self.assertGreater(second - first, 2)
+        self.assertEqual(lines[first + 1:second], lines[second + 1:])
+
+    def test_mistake_in_a_path_inside_the_job(self):
+        point = {"tick": 1, "position": [0, 0, 0], "angles": [0, 0, 0], "fov": 90}
+        for points, problem in [([point], "at least two points"), ([point, {**point, "tick": 2, "fov": 300}], "point 2: fov must be")]:
+            r = self.render({"demo": "ok.dem", "clips": [self.clip(player=None, camera={"points": points})]})
+            self.assertEqual((r.returncode, self.starts()), (2, 0))
+            self.assertIn("clip 1: camera: " + ("a path needs " if len(points) == 1 else ""), r.stderr)
+            self.assertIn(problem, r.stderr)
+
     def test_slow_motion(self):
         r = self.render({"demo": "ok.dem", "clips": [self.clip(1, slow=5), self.clip(2)]})
         self.assertEqual((r.returncode, self.starts()), (0, 1), r.stdout + r.stderr)

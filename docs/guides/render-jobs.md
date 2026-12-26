@@ -33,7 +33,7 @@ Then you do not need a job file. [Drop the demo into the app](/desktop/guide#cho
    | Part | What to write |
    | --- | --- |
    | `demo` | The name of your demo |
-   | `start`, `end` | The first and the last tick of the clip. [How to find a tick](/guides/first-recording#_3-find-the-moment) |
+   | `start`, `end` | The first and the last tick of the clip. Ticks are how a demo counts its time. To find one, go to the place in [Studio](/desktop/guide#go-through-the-demo) and hold the mouse over the time |
    | `player` | Whose view you want to see, as a SteamID64: a long number that starts with 7656 |
    | `output` | A name for the video. Every clip needs its own |
 
@@ -65,7 +65,7 @@ If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the sam
 | --- | --- |
 | `start`, `end` | Demo ticks. `start` must be more than two seconds after the start of the demo. |
 | `player` | SteamID64 in quotes. The clip shows this player's own view. |
-| `camera` | A [camera path file](#camera-path-files), instead of `player`. |
+| `camera` | A [camera path](#camera-path-files), instead of `player`: the name of its file, or the points themselves. |
 | `hud` | `full` (default), `killfeed` or `none`, as in [`afx_hud`](/commands/afx_hud). |
 | `slow` | How many times slower than the match the video plays: a whole number from 1 (default) to 10. `fps` times `slow` can be at most 2000. |
 | `output` | The video file: `.mp4` for `h264`, `.mov` for `prores`. Names must not contain quotes. The CLI refuses a file that exists already; the app keeps it and shows the clip as finished. |
@@ -94,6 +94,15 @@ The sound is slowed with the picture, so it also gets deeper. If you do not want
 - At least two points, with ticks that increase from point to point.
 - `angles` are pitch (down is positive), yaw and roll, from -360 to 360 degrees.
 - `fov` is from 1 to 170.
+
+A clip can also hold the points itself. Write them where the file name would be:
+
+```json
+{ "start": 59000, "end": 59640, "output": "flight.mp4", "camera": { "points": [
+  { "tick": 59000, "position": [-1553.5, 2324.6, 61.4], "angles": [9.5, -14.5, 0], "fov": 90 },
+  { "tick": 59640, "position": [-1000, 2300, 100], "angles": [0, 350, -12], "fov": 45 }
+] } }
+```
 
 ## If a clip fails
 

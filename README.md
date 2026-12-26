@@ -36,7 +36,7 @@ You need a Mac (Apple Silicon with Rosetta, or Intel) and Steam with CS:GO (app 
 1. Download **[FragFX-0.7.0-macos.dmg](https://github.com/yarikleto/fragfx/releases/download/v0.7.0/FragFX-0.7.0-macos.dmg)** and drag FragFX to Applications.
 2. Open FragFX. macOS stops it. Click **Done**, then go to **System Settings**, **Privacy & Security**, scroll to the bottom and click **Open Anyway**.
 3. Install ffmpeg, which saves the video. [This page shows every click](https://yarikleto.github.io/fragfx/desktop/).
-4. Drop in a demo, [choose your kills](https://yarikleto.github.io/fragfx/desktop/guide) and click **Render**. Or [record by hand](https://yarikleto.github.io/fragfx/guides/first-recording) with your own camera.
+4. Drop in a demo, [choose your kills](https://yarikleto.github.io/fragfx/desktop/guide) and click **Render**. Or open a moment in Studio and [record your own camera flight](https://yarikleto.github.io/fragfx/guides/first-recording).
 
 The app is new and still experimental. No game files are changed.
 
@@ -78,7 +78,7 @@ Do not use the game's own `-netconport` on macOS: it freezes the game when a cli
 
 To publish a version, change `VERSION` in `Makefile`, push it to `main`, then push the tag: `git tag v1.2.3 && git push origin v1.2.3`. GitHub publishes the files that CI built and tested for this commit, updates the Homebrew formula in `Formula` and the download link in this file, and removes the release before it. Run `git pull` afterwards. If a release stops halfway, run its workflow again.
 
-Write comments only where the code is tricky or complicated.
+Do not add comments to the code, unless it is tricky and a reader would get it wrong without one.
 
 The website is in [`docs`](docs). To see it on your computer: `cd docs && npm ci && npm run dev`
 

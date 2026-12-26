@@ -6,12 +6,12 @@ description: "Start here: what FragFX is, what you need, and the three steps to 
 
 FragFX turns CS:GO demos into smooth video clips with sound, ready for your video editor. You do not need to know anything about programming.
 
-## Three steps
+## Where to begin
 
 1. **[Install the app](/desktop/).** Download it and allow it once. The page shows every click.
 2. **[Choose your kills](/desktop/guide#choose-kills).** Drop a demo into the app, click the kills you like and take a break. FragFX records them all.
-3. **[Record by hand](/guides/first-recording).** Start the game, fly the camera and record what you want.
-4. **[Write a list of clips](/guides/render-jobs).** For camera flights and for your own programs.
+3. **[Fly the camera](/guides/first-recording).** Open a moment in the game, choose a few views and record the flight.
+4. **[Write a list of clips](/guides/render-jobs).** Only if you make lists with your own programs.
 
 ## What you need
 
@@ -27,9 +27,7 @@ With FragFX, CS:GO starts in a mode that cannot join VAC-secured servers. That k
 
 ## What are console commands?
 
-CS:GO has a small text window, the console. You type a short line there, and the game does it: `afx_hud none` hides the HUD, for example. For now, recording by hand and the free camera are controlled this way. You can copy every line from this site.
-
-The app will get buttons for this later. The [list of commands](/commands/) shows what there is.
+CS:GO has a small text window, the console. You type a short line there, and the game does it: `afx_hud none` hides the HUD, for example. You do not need them: the app has a button for everything that they do. If you like typing, the [list of commands](/commands/) shows what there is.
 
 ## Good to know
 

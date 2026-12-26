@@ -102,6 +102,11 @@ int main() {
     }
     Expect("a saved and loaded path is identical", same);
 
+    const std::vector<Point> one(path.begin(), path.begin() + 1);
+    Expect("a path that is being edited can have fewer points", FromJson(ToJson(one), back, error, 0) && back.size() == 1 &&
+                                                                    FromJson(ToJson({}), back, error, 0) && back.empty() &&
+                                                                    !FromJson(ToJson(one), back, error));
+
     int good = 0, bad = 0;
     DIR *dir = opendir("tests/paths");
     while (dirent *entry = dir ? readdir(dir) : nullptr) {

@@ -97,6 +97,51 @@ impl ClipSettings {
     }
 }
 
+pub struct Part {
+    pub start: i64,
+    pub end: i64,
+    pub view: View,
+    pub hud: String,
+}
+
+/// The view of the player that the game shows now, if it shows one.
+pub fn view_of(player: &str) -> Option<View> {
+    job::account(player).map(View::Player)
+}
+
+fn name_of_part(m: &Match, tick: i64, view: &View) -> String {
+    let round = m.rounds.iter().rfind(|r| r.start <= tick).or(m.rounds.first()).map_or(0, |r| r.number);
+    let what = match view {
+        View::Path(_) => "camera".to_string(),
+        View::Player(account) => {
+            let id = job::steam_id(*account);
+            let player = m.players.iter().find(|p| p.steam_id.as_ref() == Some(&id));
+            in_file_name(player.map_or("", |p| &p.name), &id)
+        }
+    };
+    format!("r{round:02}_{what}")
+}
+
+/// A free name for a video that is recorded by hand, with its folder. `clips` have their names already.
+pub fn recording(
+    m: &Match,
+    demo: &Demo,
+    tick: i64,
+    view: &View,
+    settings: &ClipSettings,
+    clips: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let folder = made_folder(demo, settings)?;
+    let ending = job::ending(job::preset(&settings.preset)?);
+    Ok(free(&folder, &name_of_part(m, tick, view), ending, |p| p.exists() || clips.iter().any(|c| c == p)))
+}
+
+fn made_folder(demo: &Demo, settings: &ClipSettings) -> Result<PathBuf, String> {
+    let folder = folder(demo, settings);
+    std::fs::create_dir_all(&folder).map_err(|e| format!("cannot use the folder {}: {e}", folder.display()))?;
+    Ok(folder)
+}
+
 /// A list of clips that FragFX has made, and its file.
 #[derive(Clone)]
 pub struct Made {
@@ -107,8 +152,7 @@ pub struct Made {
 impl Made {
     /// An empty list with these settings, and a name for its file that is not taken.
     pub fn new(demo: &Demo, settings: &ClipSettings) -> Result<Made, String> {
-        let folder = folder(demo, settings);
-        std::fs::create_dir_all(&folder).map_err(|e| format!("cannot use the folder {}: {e}", folder.display()))?;
+        let folder = made_folder(demo, settings)?;
         let name = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let job = Job {
             demo: demo.clone(),
@@ -147,6 +191,25 @@ impl Made {
         Ok(())
     }
 
+    /// Adds a part of the demo that is chosen by hand.
+    pub fn add_part(&mut self, m: &Match, part: Part, settings: &ClipSettings) -> Result<(), String> {
+        let start = part.start.max(job::earliest_start(m.tickrate));
+        let end = part.end.min(m.ticks);
+        if start >= end {
+            return Err("The start of the clip must be before its end.".into());
+        }
+        self.take(Clip {
+            number: 0,
+            start,
+            end,
+            output: name_of_part(m, start, &part.view).into(),
+            view: part.view,
+            hud: job::hud(&part.hud)?,
+            slow: settings.slow,
+        });
+        Ok(())
+    }
+
     /// Adds a clip that may come from another list. It gets a place in the folder of this one.
     pub fn take(&mut self, mut clip: Clip) {
         let folder = self.file.parent().unwrap_or(Path::new("/"));
@@ -164,6 +227,7 @@ impl Made {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::campath::Point;
     use crate::matches::{Player, Round, Side};
 
     const RATE: i64 = 128;
@@ -305,5 +369,40 @@ mod tests {
         assert!(other.job.save(&other.file).unwrap_err().contains("fps must be"));
         assert_eq!(Job::load(&other.file).unwrap().fps, 60);
         assert_eq!(std::fs::read_dir(other.file.parent().unwrap()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn a_part_keeps_its_camera_path_exactly() {
+        let folder = tempfile::tempdir().unwrap();
+        let demo = crate::job::tests::demo(folder.path(), "my demo.dem", 205 * RATE as i32);
+        let m = sample(&[]);
+        let chosen = ClipSettings { folder: Some(folder.path().into()), slow: 2, ..ClipSettings::default() };
+        let point = |tick, x| Point {
+            tick,
+            position: [x, 1.0 / 3.0, -1e-7],
+            angles: [0.1, 359.99999999999994, -12.0],
+            fov: 45.3,
+        };
+        let points = vec![point(6000, 0.1 + 0.2), point(7000, 1234.5678901234567)];
+        let part = |view| Part { start: 0, end: 7000, view, hud: "none".into() };
+
+        let mut made = Made::new(&demo, &chosen).unwrap();
+        made.add_part(&m, part(View::Path(points.clone())), &chosen).unwrap();
+        made.add_part(&m, part(View::Player(39734273)), &chosen).unwrap();
+        assert!(made.add_part(&m, Part { start: 7000, ..part(View::Player(1)) }, &chosen).is_err());
+        made.job.save(&made.file).unwrap();
+        let job = Job::load(&made.file).unwrap();
+        assert!(matches!(&job.clips[0].view, View::Path(read) if *read == points));
+        assert_eq!((job.clips[0].start, job.clips[0].hud, job.clips[0].slow), (job::earliest_start(128.0), "none", 2));
+        let names: Vec<_> = job.clips.iter().map(|c| c.output.file_name().unwrap().to_str().unwrap()).collect();
+        assert_eq!(names, ["r01_camera.mov", "r01_kolt.mov"]);
+
+        let path = View::Path(points);
+        let video = recording(&m, &demo, 115 * RATE, &path, &chosen, &[]).unwrap();
+        assert_eq!(video, folder.path().join("my demo/r02_camera.mov"));
+        std::fs::write(&video, "").unwrap();
+        let waiting = [folder.path().join("my demo/r02_camera 2.mov")];
+        let next = |clips| recording(&m, &demo, 115 * RATE, &path, &chosen, clips).unwrap();
+        assert!(next(&[]).ends_with("r02_camera 2.mov") && next(&waiting).ends_with("r02_camera 3.mov"));
     }
 }

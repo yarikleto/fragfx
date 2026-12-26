@@ -55,3 +55,11 @@ export function readHlaeCommands() {
     }),
   )
 }
+
+// Every way to type each of our commands, from the top of its page.
+export function readUsage() {
+  return readCommands().flatMap(({ name }) => {
+    const top = readFileSync(`${pages}${name}.md`, 'utf8').split('---')[1]
+    return [...top.matchAll(/- args: "(.*)"\s+text: "(.*)"/g)].map(([, args, text]) => ({ command: `${name} ${args}`.trim(), text }))
+  })
+}

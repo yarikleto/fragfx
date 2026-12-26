@@ -18,10 +18,14 @@ bool Set(const std::string &choice, std::string &error) {
     return true;
 }
 
-void Command(const sdk::CCommand &args) {
+const std::string &Choice() { return g_choice; }
+
+std::string Command(const sdk::CCommand &args) {
     std::string error;
-    if (args.argc != 2) console::Print("Usage: afx_hud full|killfeed|none (now: %s)\n", g_choice.c_str());
-    else if (!Set(args.Arg(1), error)) console::Print("afx_hud: %s\n", error.c_str());
+    if (args.argc == 1) console::Print("afx_hud: %s\n", g_choice.c_str());
+    else if (args.argc != 2) error = "Usage: afx_hud full|killfeed|none";
+    else Set(args.Arg(1), error);
+    return error;
 }
 
 } // namespace hud

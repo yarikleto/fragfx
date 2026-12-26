@@ -1,6 +1,7 @@
 //! What macOS and Linux have in common.
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -43,6 +44,12 @@ pub fn interruption() -> &'static AtomicBool {
         unsafe { libc::signal(signal, interrupt as extern "C" fn(libc::c_int) as libc::sighandler_t) };
     }
     &INTERRUPTED
+}
+
+pub type Connection = UnixStream;
+
+pub fn connect(address: &Path) -> std::io::Result<Connection> {
+    UnixStream::connect(address)
 }
 
 /// Asks the process to end. It may ignore that.

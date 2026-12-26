@@ -11,6 +11,7 @@ export type Settings = {
   game_options: string
   look_for_updates: boolean
   clips: ClipSettings
+  studio: { pin: boolean }
   recent_demos: { file: string; map: string; score: [number, number] }[]
 }
 export type ClipSettings = {
@@ -65,6 +66,7 @@ export type Moment = { round: number; player: number; kills: number[] }
 /** Numbers instead of rounds, players and kills are positions in these lists. */
 export type Match = {
   map: string
+  ticks: number
   tickrate: number
   complete: boolean
   players: Player[]

@@ -1,5 +1,5 @@
 //! Everything FragFX does outside the game. The command and the desktop app only show it.
-mod campath;
+pub mod campath;
 pub mod clips;
 pub mod demo;
 pub mod game;
@@ -9,6 +9,7 @@ mod platform;
 pub mod render;
 pub mod settings;
 pub mod setup;
+pub mod studio;
 
 pub use platform::{can_write, interruption};
 

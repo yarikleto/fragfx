@@ -3,7 +3,7 @@ title: afx_record
 description: "Record CS:GO demos on macOS to H.264 or ProRes video with sound, at any frame rate."
 summary: "Record video with sound"
 usage:
-  - args: "start <file> [fps] [h264|prores]"
+  - args: "start <file> [fps] [h264|prores] [slow]"
     text: "Start recording to a file"
   - args: "stop"
     text: "Stop and finish the video"
@@ -22,13 +22,14 @@ Records the game to a video file with sound.
 | `file` | Name or path of the video. Relative names are saved in `~/Movies`, or in [`AFX_OUTPUT_DIR`](/cli/reference#environment-variables). | Required |
 | `fps` | Frames per second, from 1 to 2000 | 60 |
 | `h264` or `prores` | Video format | `h264` |
+| `slow` | How many times slower than the game, from 1 to 10 | 1 |
 
 Examples:
 
 ```
 afx_record start clip.mp4
-afx_record start slowmotion.mp4 300
 afx_record start edit.mov 60 prores
+afx_record start slowmotion.mp4 60 h264 5
 ```
 
 | Format | File | Video | Sound |
@@ -37,6 +38,10 @@ afx_record start edit.mov 60 prores
 | `prores` | `.mov` | ProRes 422 HQ | Uncompressed |
 
 If you leave out the extension, the right one is added.
+
+## Slow motion
+
+With `slow` at 5, two seconds of the game become ten seconds of video. It works as in [job files](/guides/render-jobs#slow-motion): the motion stays smooth, and the sound gets slower and deeper. Frames per second times `slow` can be at most 2000.
 
 ## Stop recording
 
