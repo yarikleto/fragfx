@@ -19,7 +19,9 @@ const places: Place[] = ['match', 'studio', 'export']
 function markControl(name: string, tries = 20) {
   const found = document.querySelector<HTMLElement>(`main:not([hidden], [inert]) [data-control="${name}"], [role=dialog] [data-control="${name}"]`)
   if (!found) return void (tries && setTimeout(markControl, 50, name, tries - 1))
-  const control = found.matches('input, button') ? found : (found.querySelector<HTMLElement>('input:checked, input, button') ?? found)
+  const folded = found.closest('details')
+  if (folded) folded.open = true
+  const control = found.matches('input, button, select') ? found : (found.querySelector<HTMLElement>('input:checked, input, button, select') ?? found)
   found.scrollIntoView({ block: 'nearest' })
   control.focus()
   const marked = found.matches('input') ? (found.closest<HTMLElement>('.slider, .switch') ?? found) : found

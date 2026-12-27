@@ -32,9 +32,11 @@ const struct { const char *name, *help; Function run; } kCommands[] = {
     {"afx_path", "Camera path: afx_path add|list|clear|play|stop, afx_path remove <number>, afx_path save|load <file>.",
      camera::PathCommand},
     {"afx_hud", "Chooses the visible HUD: afx_hud full|crosshair|killfeed|none.", hud::Command},
-    {"afx_killfeed", "Chooses the kills in the kill feed: afx_killfeed player <steamid64>, afx_killfeed all, afx_killfeed keep on|off.",
+    {"afx_killfeed",
+     "Chooses, changes and makes up kills in the kill feed: afx_killfeed player <player>, afx_killfeed all, afx_killfeed keep on|off, afx_killfeed mark <player>|none, afx_killfeed seconds|own-seconds <number>|default, afx_killfeed rule add <option>=<value> ..., afx_killfeed rule edit <number> <option>=<value> ..., afx_killfeed rule move <number> <number>, afx_killfeed rule remove <number>, afx_killfeed rule list|clear, afx_killfeed fake <option>=<value> ..., afx_killfeed players, afx_killfeed numbers on|only|off, afx_killfeed debug on|off.",
      killfeed::Command},
-    {"afx_mute", "Mutes kinds of sounds: afx_mute <kind> [kind] [kind] [kind], afx_mute none. The kinds are radio, announcer, music and voice.",
+    {"afx_mute",
+     "Mutes sounds: afx_mute <kind> [kind] [kind] [kind], afx_mute none, afx_mute add <name>, afx_mute remove <name>|<number>, afx_mute list, afx_mute show on|off. The kinds are radio, announcer, music and voice.",
      mute::Command},
 };
 
@@ -53,6 +55,9 @@ private:
 
 bool Split(const std::string &line, sdk::CCommand &args) {
     args = {};
+    if (line.size() >= sizeof args.argSBuffer) return false;
+    strcpy(args.argSBuffer, line.c_str());
+    args.argv0Size = int(std::min(line.find_first_of(" \t"), line.size()));
     size_t used = 0;
     for (size_t at = 0; (at = line.find_first_not_of(" \t", at)) != std::string::npos;) {
         const bool quoted = line[at] == '"';

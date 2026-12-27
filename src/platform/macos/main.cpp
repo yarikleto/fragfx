@@ -5,6 +5,7 @@
 #include "../../core/control.h"
 #include "../../core/engine.h"
 #include "../../core/jobs.h"
+#include "../../core/mute.h"
 #include "../../core/playback.h"
 #include "../../core/recorder.h"
 #include "../../core/stats.h"
@@ -46,6 +47,7 @@ int HookPollEvent(void *event) {
     }
     if (initialized) {
         jobs::OnTick();
+        mute::OnTick();
         control::OnTick();
         playback::OnTick();
         background::OnTick();

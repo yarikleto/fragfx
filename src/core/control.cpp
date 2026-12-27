@@ -37,6 +37,8 @@ struct Client {
     Clock::time_point stateSent;
     int pathVersion = -1;
     long pathFrom = 0;
+    bool wantsKills = false, wantsSounds = false;
+    std::string kills, sounds; // as they were sent last
     bool over = false;
 };
 
@@ -68,19 +70,55 @@ std::string Number(double value) {
 }
 std::string Numbers(const double *v) { return "[" + Number(v[0]) + "," + Number(v[1]) + "," + Number(v[2]) + "]"; }
 
+std::string WriteOptions(const killrules::Options &options) {
+    std::string all;
+    for (const auto &[name, value] : options) all += (all.empty() ? "[" : ",[") + Quote(name) + "," + Quote(value) + "]";
+    return "[" + all + "]";
+}
+
+template <typename List, typename F> std::string Join(const List &list, F write) {
+    std::string all;
+    for (const auto &entry : list) all += (all.empty() ? "" : ",") + write(entry);
+    return "[" + all + "]";
+}
+
 std::string State() {
     const engine::Demo demo = engine::GetDemo();
     const camera::Status cam = camera::GetStatus();
-    std::string muted;
-    for (const std::string &kind : mute::Now()) muted += (muted.empty() ? "" : ",") + Quote(kind);
+    const killfeed::Choice &kills = killfeed::Now();
     const char *recording = recorder::IsRecording() ? "on" : recorder::IsIdle() ? "off" : "busy";
     return std::string("{\"state\":{\"playing\":") + YesNo(demo.playing && demo.inGame) + ",\"tick\":" + std::to_string(demo.tick) +
            ",\"total\":" + std::to_string(demo.totalTicks) + ",\"paused\":" + YesNo(demo.paused) +
            ",\"moving\":" + YesNo(playback::Busy()) + ",\"camera\":\"" + cam.mode + "\",\"position\":" + Numbers(cam.view.position) +
            ",\"angles\":" + Numbers(cam.view.angles) + ",\"fov\":" + Number(cam.view.fov) + ",\"speed\":" + Number(cam.speed) +
            ",\"watched\":\"" + std::to_string(engine::GetWatchedPlayer()) + "\",\"hud\":\"" + hud::Choice() +
-           "\",\"kills\":\"" + std::to_string(killfeed::Now().player) + "\",\"keep\":" + YesNo(killfeed::Now().keep) +
-           ",\"muted\":[" + muted + "],\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) + "}}";
+           "\",\"kills\":\"" + std::to_string(kills.player) + "\",\"keep\":" + YesNo(kills.keep) +
+           ",\"muted\":" + Join(mute::Now().kinds, Quote) + ",\"mutedNames\":" + Join(mute::Now().names, Quote) +
+           ",\"mark\":\"" + std::to_string(kills.mark) + "\",\"killSeconds\":" + Number(kills.seconds) + ",\"ownKillSeconds\":" +
+           Number(kills.ownSeconds) + ",\"rules\":" + Join(kills.rules, WriteOptions) + ",\"numbers\":\"" + killfeed::Numbers() +
+           "\",\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) + "}}";
+}
+
+std::string KillsMessage() {
+    return "{\"kills\":" + Join(killfeed::Last(), [](const killfeed::Seen &seen) {
+        std::string kill = "{\"id\":" + std::to_string(seen.id) + ",\"tick\":" + std::to_string(seen.tick);
+        for (int r = 0; r < killrules::kRoles; r++) {
+            const auto &p = seen.players[r];
+            kill += std::string(",\"") + killrules::kRoleNames[r] + "\":" +
+                    (p.number ? "{\"number\":" + std::to_string(p.number) + ",\"player\":\"" + std::to_string(p.steamId) + "\",\"name\":" + Quote(p.name) + "}" : "null");
+        }
+        std::vector<std::string> flags;
+        for (int f = 0; f < killrules::kFlags; f++)
+            if (seen.kill.flags[f]) flags.push_back(killrules::kFlagNames[f]);
+        return kill + ",\"weapon\":" + Quote(seen.kill.weapon) + ",\"icons\":" + Join(flags, Quote) + ",\"shown\":" + YesNo(seen.shown) +
+               ",\"rule\":" + std::to_string(seen.rule) + "}";
+    }) + "}";
+}
+
+std::string SoundsMessage() {
+    return "{\"sounds\":" + Join(mute::Heard(), [](const mute::Sound &sound) {
+        return "{\"name\":" + Quote(sound.name) + ",\"muted\":" + YesNo(sound.muted) + "}";
+    }) + "}";
 }
 
 std::string PathMessage(const Client &c) {
@@ -126,6 +164,12 @@ std::string Special(Client &c, long number, const std::string &line) {
         return camera::PlayPath();
     } else if (verb == "@stop") {
         camera::StopPath();
+    } else if (verb == "@watch") {
+        int kills = 0, sounds = 0;
+        words >> kills >> sounds;
+        if (kills && !killfeed::Watch()) return "the kill feed cannot be changed in this game version.";
+        c.wantsKills = kills, c.wantsSounds = sounds;
+        c.kills.clear(), c.sounds.clear();
     } else if (verb == "@record") {
         recorder::Settings settings;
         words >> settings.fps >> settings.slow >> settings.preset >> settings.crf;
@@ -169,6 +213,10 @@ void Report(Client &c, Clock::time_point now, const std::string &state) {
         c.pathVersion = camera::PathVersion();
         c.pathFrom = 0;
     }
+    if (c.out.empty() && c.wantsKills)
+        if (std::string kills = KillsMessage(); kills != c.kills) Tell(c, c.kills = kills);
+    if (c.out.empty() && c.wantsSounds)
+        if (std::string sounds = SoundsMessage(); sounds != c.sounds) Tell(c, c.sounds = sounds);
     if (!c.out.empty() || (state == c.state && now - c.stateSent < kHeartbeat)) return;
     Tell(c, state);
     c.state = state;
@@ -247,6 +295,7 @@ void OnTick() {
         if (c.over) platform::Close(c.connection);
     }
     g_clients.erase(std::remove_if(g_clients.begin(), g_clients.end(), [](const Client &c) { return c.over; }), g_clients.end());
+    mute::Listen(std::any_of(g_clients.begin(), g_clients.end(), [](const Client &c) { return c.wantsSounds; }));
 }
 
 bool RecordKey() {

@@ -71,7 +71,9 @@ If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the sam
 | `hud` | `full` (default), `killfeed`, `crosshair` or `none`, as in [`afx_hud`](/commands/afx_hud). |
 | `killfeed_player` | SteamID64 in quotes. The kill feed shows only the kills of this player, with a red frame. Without it, everybody's. |
 | `killfeed_keep` | `true`: kills stay until the end of the clip. Kills from before the clip do not appear. |
-| `mute` | A list of sounds to leave out: `radio`, `announcer`, `music`, `voice`, as in [`afx_mute`](/commands/afx_mute). |
+| `killfeed_mark`, `killfeed_seconds`, `killfeed_own_seconds`, `killfeed_rules`, `killfeed_fakes` | See [Change the kill feed](#change-the-kill-feed). |
+| `mute` | A list of kinds of sounds to leave out: `radio`, `announcer`, `music`, `voice`, as in [`afx_mute`](/commands/afx_mute). |
+| `mute_sounds` | A list of single sounds to leave out, by a part of their names: `["weapons/awp/"]`. See [how to find a name](/commands/afx_mute#single-sounds). |
 | `game_settings` | [Settings of the game](#game-settings) for this clip. |
 | `slow` | How many times slower than the match the video plays: a whole number from 1 (default) to 10. `fps` times `slow` can be at most 2000. |
 | `output` | The video file: `.mp4` for `h264`, `.mov` for `prores`. Names must not contain quotes. The CLI refuses a file that exists already; the app keeps it and shows the clip as finished. |
@@ -96,6 +98,35 @@ This clip shows only the kills of its player, keeps them until the end, and has 
 ::: tip The crosshair is missing or looks different?
 The game shows the crosshair that the player in the demo has chosen, and some players have one that you hardly see. For your own crosshair, add `"cl_show_observer_crosshair": 0` to `game_settings`. Then settings such as `cl_crosshairsize` work too.
 :::
+
+### Change the kill feed
+
+A clip can hide and change kills, and show some that did not happen:
+
+```json
+{ "start": 59000, "end": 60280, "output": "story.mp4",
+  "player": "76561198000000000",
+  "killfeed_mark": "76561198000000000",
+  "killfeed_seconds": 3, "killfeed_own_seconds": 10,
+  "killfeed_rules": [
+    { "weapon": "knife*", "show": false },
+    { "killer": "76561198000000000", "killer-name": "The One" }
+  ],
+  "killfeed_fakes": [
+    { "tick": 59500, "killer": "76561198000000000", "victim": "76561198000000001", "weapon": "awp", "headshot": true }
+  ],
+  "mute_sounds": ["weapons/awp/"] }
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `killfeed_mark` | SteamID64 in quotes. The kills of this player have a red frame, and those of others appear too. |
+| `killfeed_seconds` | How many seconds of the match kills stay, from 0.1 to 3600. |
+| `killfeed_own_seconds` | The same for kills with a red frame. |
+| `killfeed_rules` | A list of rules. Each has the options that you know from [`afx_killfeed rule add`](/commands/afx_killfeed#rules), in quotes. For yes and no you can also write `true` and `false`. |
+| `killfeed_fakes` | A list of [made-up kills](/commands/afx_killfeed#make-up-a-kill). Each needs a `tick` between `start` and `end`, a `victim` and a `weapon`. |
+
+FragFX checks all of this before the game starts and tells you which clip and which rule has a mistake. The next clip begins with the usual kill feed and all sounds.
 
 ### Game settings
 

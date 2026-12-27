@@ -1,11 +1,13 @@
 #include "engine.h"
 #include "../platform/class_table.h"
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <utility>
 
 namespace {
 // VEngineClient014 slots, checked in the running game.
@@ -92,6 +94,10 @@ struct PlayerInfo {
     uint64_t version, steamId;
     char name[128];
     int userId;
+    char guid[33];
+    uint32_t friendsId;
+    char friendsName[128];
+    bool isBot, isGotv;
     char rest[1024];
 };
 // Puts another function into a table of virtual functions. False if the table is not what it should be.
@@ -123,48 +129,249 @@ void OnSetQuitting(void *self, int how) { // 0: not at all
     g_setQuitting(self, how);
 }
 
+// The list of players that the game shows names from. It is found by its class among the things in the match.
+enum ResourceSlot { kGetPlayerName = 253, kGetTeam = 260 };
+void **ResourceTable() {
+    static void **table = platform::FindClassTable("client", "19C_CS_PlayerResource", 0);
+    return table;
+}
+void *Resource() {
+    static int last = 0;
+    auto is = [](int index) {
+        void *entity = Entity(index);
+        return entity && *reinterpret_cast<void ***>(entity) == ResourceTable() ? entity : nullptr;
+    };
+    if (!ResourceTable()) return nullptr;
+    if (void *resource = last ? is(last) : nullptr) return resource;
+    for (last = 65; last < 2048; last++)
+        if (void *resource = is(last)) return resource;
+    last = 0;
+    return nullptr;
+}
+
+// The spectator panel keeps whether the teams are on the other sides of the screen. The function that tells it is
+// called right before the panel stores the answer, a little in front of one of the panel's own functions.
+bool SidesAreSwapped() {
+    using SwappedFn = bool (*)();
+    static SwappedFn swapped = []() -> SwappedFn {
+        constexpr int kUpdatePanel = 81, kFurthest = 0x8000;
+        const unsigned char store[] = {0x41, 0x88, 0x87, 0xc3, 0x0d, 0, 0}; // mov [r15 + 0xdc3], al
+        void **table = platform::FindClassTable("client", "18CCSGO_HudSpectator", 0);
+        auto *code = table ? static_cast<const unsigned char *>(table[kUpdatePanel]) : nullptr;
+        if (!code || !platform::InSameFile(table, code) || !platform::InSameFile(table, code - kFurthest)) return nullptr;
+        for (int back = 0; back < kFurthest; back++) {
+            const unsigned char *at = code - back;
+            if (memcmp(at, store, sizeof store) || at[-5] != 0xe8) continue; // call
+            int32_t offset;
+            memcpy(&offset, at - 4, sizeof offset);
+            auto *function = const_cast<unsigned char *>(at + offset);
+            return platform::InSameFile(table, function) ? reinterpret_cast<SwappedFn>(function) : nullptr;
+        }
+        return nullptr;
+    }();
+    return swapped && swapped();
+}
+
+constexpr int kMostPlayers = 64;
+
+// The keys 1 to 5 show the players on the left of the screen, and 6 to 0 those on the right.
+std::vector<int> SpectatorKeys() {
+    enum Team { kTerrorists = 2, kCounterTerrorists = 3 };
+    std::vector<int> keys(kMostPlayers + 1, -1);
+    void *resource = Resource();
+    if (!resource) return keys;
+    const bool swapped = SidesAreSwapped();
+    int left = 0, right = 0;
+    for (int slot = 1; slot <= kMostPlayers; slot++) {
+        if (!Entity(slot)) continue;
+        const int team = sdk::VCall<int, int>(resource, kGetTeam, slot);
+        if (team != kTerrorists && team != kCounterTerrorists) continue;
+        const bool isLeft = (team == kCounterTerrorists) != swapped;
+        int &before = isLeft ? left : right;
+        if (before < 5) keys[slot] = (++before + (isLeft ? 0 : 5)) % 10;
+    }
+    return keys;
+}
+
 // The part of the kill feed that gets events begins 32 bytes into the object.
 constexpr long kKillFeedEvents = 32;
 enum KillFeedSlot { kFireGameEvent = 2, kRemoveOldKills = 10 };
-enum EventSlot { kGetEventName = 2, kGetEventInt = 7 };
+enum EventSlot { kGetEventName = 2, kIsReliable, kIsLocal, kIsEmpty, kGetBool, kGetEventInt, kGetUint64, kGetFloat,
+                 kGetEventString, kGetWideString, kGetPointer, kForEach = 20 };
 using FireGameEventFn = void (*)(void *, void *);
 using RemoveOldKillsFn = void (*)(void *);
 FireGameEventFn g_fireGameEvent = nullptr;
 RemoveOldKillsFn g_removeOldKills = nullptr;
-engine::Kill (*g_showsKill)(int) = nullptr;
-bool (*g_killsExpire)() = nullptr;
+engine::KillFeed g_killFeed;
+std::vector<killrules::Change> g_madeUp; // shown in the next frame
 
-// The kill feed marks the kills of the local player, which is the camera while a demo plays. For one kill, the camera
-// says that it is the killer.
+constexpr const char *kDeath = "player_death";
+const char *const kEventPlayers[killrules::kRoles] = {"attacker", "userid", "assister"};
+const char *const kEventFlags[killrules::kFlags] = {"headshot",      "penetrated",    "noscope",   "thrusmoke", "attackerblind",
+                                                    "assistedflash", "dominated", "revenge",   "wipe"};
+
+// Stands in front of the event of a kill and answers what a rule changes. Other parts of the game read the same event,
+// so it stays as it is. A made-up kill has none. The order of the functions is that of the game's events.
+class KillEvent {
+public:
+    KillEvent(void *real, const killrules::Change &change) : real_(real), change_(change) {}
+    virtual ~KillEvent() {}
+    virtual const char *GetName() const { return kDeath; }
+    virtual bool IsReliable() const { return Ask<bool>(kIsReliable); }
+    virtual bool IsLocal() const { return Ask<bool>(kIsLocal); }
+    virtual bool IsEmpty(const char *key) const { return Ask<bool>(kIsEmpty, key); }
+    virtual bool GetBool(const char *key, bool usual) const { return AskOr(kGetBool, key, usual); }
+    virtual int GetInt(const char *key, int usual) const {
+        for (int r = 0; r < killrules::kRoles; r++)
+            if (change_.players[r] && !strcmp(key, kEventPlayers[r])) return *change_.players[r];
+        for (int f = 0; f < killrules::kFlags; f++)
+            if (change_.flags[f] && !strcmp(key, kEventFlags[f])) return *change_.flags[f];
+        return AskOr(kGetEventInt, key, usual);
+    }
+    virtual uint64_t GetUint64(const char *key, uint64_t usual) const { return AskOr(kGetUint64, key, usual); }
+    virtual float GetFloat(const char *key, float usual) const { return AskOr(kGetFloat, key, usual); }
+    virtual const char *GetString(const char *key, const char *usual) const {
+        return change_.weapon && !strcmp(key, "weapon") ? change_.weapon->c_str() : AskOr(kGetEventString, key, usual);
+    }
+    virtual const wchar_t *GetWideString(const char *key, const wchar_t *usual) const { return AskOr(kGetWideString, key, usual); }
+    virtual const void *GetPointer(const char *key) const { return Ask<const void *>(kGetPointer, key); }
+    virtual void SetBool(const char *, bool) {}
+    virtual void SetInt(const char *, int) {}
+    virtual void SetUint64(const char *, uint64_t) {}
+    virtual void SetFloat(const char *, float) {}
+    virtual void SetString(const char *, const char *) {}
+    virtual void SetWideString(const char *, const wchar_t *) {}
+    virtual void SetPointer(const char *, const void *) {}
+    virtual bool ForEach(void *visitor) const { return Ask<bool>(kForEach, visitor); }
+
+private:
+    template <typename R, typename... A> R Ask(int slot, A... args) const {
+        return real_ ? sdk::VCall<R, A...>(real_, slot, args...) : R{};
+    }
+    template <typename T> T AskOr(int slot, const char *key, T usual) const {
+        return real_ ? sdk::VCall<T, const char *, T>(real_, slot, key, usual) : usual;
+    }
+    void *real_;
+    const killrules::Change &change_;
+};
+
+// While the kill feed handles one kill: the kill, the places of its players in the game's lists, and how often it has
+// asked who the person at this computer is, which is the camera while a demo plays. It asks first to compare with the
+// victim, then with the killer, then with the helper, and marks the kill for the first that is the same.
+struct Handled {
+    const killrules::Change *change = nullptr;
+    int places[killrules::kRoles] = {};
+    void *viewer = nullptr;
+    int asked = 0;
+} g_handled;
+
 constexpr int kGetPlayerIndex = 85;
 using GetIndexFn = int (*)(void *);
 GetIndexFn g_getPlayerIndex = nullptr;
-void *g_disguised = nullptr;
-int g_disguise = 0;
 
-int OnGetPlayerIndex(void *self) { return self == g_disguised ? g_disguise : g_getPlayerIndex(self); }
+int OnGetPlayerIndex(void *self) {
+    constexpr killrules::Role kOrder[] = {killrules::kVictim, killrules::kKiller, killrules::kHelper};
+    constexpr int kNobody = -1;
+    if (self == g_handled.viewer && g_handled.asked < killrules::kRoles) {
+        const killrules::Role role = kOrder[g_handled.asked++];
+        if (const auto &mark = g_handled.change->marks[role]) return *mark ? g_handled.places[role] : kNobody;
+    }
+    return g_getPlayerIndex(self);
+}
 
-void Disguise(int userId) {
-    void *viewer = Viewer();
-    if (!viewer || (!g_getPlayerIndex && !Replace(*reinterpret_cast<void ***>(viewer) + kGetPlayerIndex, OnGetPlayerIndex, g_getPlayerIndex)))
-        return;
-    g_disguise = sdk::VCall<int, int>(Client(), kGetPlayerForUserId, userId);
-    g_disguised = viewer;
+using GetPlayerNameFn = const char *(*)(void *, int);
+GetPlayerNameFn g_getPlayerName = nullptr;
+
+const char *OnGetPlayerName(void *self, int place) {
+    if (g_handled.change && place > 0)
+        for (int role : {killrules::kVictim, killrules::kKiller, killrules::kHelper})
+            if (g_handled.change->names[role] && g_handled.places[role] == place) return g_handled.change->names[role]->c_str();
+    return g_getPlayerName(self, place);
+}
+
+// How long the kill feed keeps a kill, in seconds, and how many times longer if it is marked.
+struct KillTimes {
+    float seconds, ownFactor;
+};
+constexpr long kKillTimes = 0x6c;
+
+void ShowInKillFeed(void *feed, void *event, const killrules::Change &change) {
+    auto *times = reinterpret_cast<KillTimes *>(static_cast<char *>(feed) + kKillTimes);
+    const KillTimes usual = *times;
+    engine::KillSeconds wanted = g_killFeed.seconds();
+    if (change.seconds) wanted = {*change.seconds, *change.seconds};
+    if (usual.seconds > 0 && usual.seconds < 1000 && usual.ownFactor > 0 && usual.ownFactor < 1000) {
+        if (wanted.usual > 0) times->seconds = float(wanted.usual);
+        if (wanted.own > 0) times->ownFactor = float(wanted.own) / times->seconds;
+    }
+
+    KillEvent shown(event, change);
+    g_handled = {&change, {}, Viewer(), 0};
+    for (int r = 0; r < killrules::kRoles; r++)
+        g_handled.places[r] = sdk::VCall<int, int>(Client(), kGetPlayerForUserId, shown.GetInt(kEventPlayers[r], 0));
+    if (g_handled.viewer && !g_getPlayerIndex)
+        Replace(*reinterpret_cast<void ***>(g_handled.viewer) + kGetPlayerIndex, OnGetPlayerIndex, g_getPlayerIndex);
+    g_fireGameEvent(feed, &shown);
+    g_handled = {};
+    *times = usual;
+}
+
+killrules::Kill ReadKill(void *event) {
+    killrules::Kill kill;
+    auto number = [&](const char *key) { return sdk::VCall<int, const char *, int>(event, kGetEventInt, key, 0); };
+    for (int r = 0; r < killrules::kRoles; r++) kill.players[r] = number(kEventPlayers[r]);
+    for (int f = 0; f < killrules::kFlags; f++) kill.flags[f] = number(kEventFlags[f]) > 0;
+    const char *weapon = sdk::VCall<const char *, const char *, const char *>(event, kGetEventString, "weapon", "");
+    kill.weapon = weapon ? weapon : "";
+    return kill;
 }
 
 void OnKillFeedEvent(void *self, void *event) {
     const char *name = sdk::VCall<const char *>(event, kGetEventName);
-    if (name && !strcmp(name, "player_death")) {
-        const int killer = sdk::VCall<int, const char *, int>(event, kGetEventInt, "attacker", 0);
-        const engine::Kill kill = g_showsKill(killer);
-        if (kill == engine::Kill::Hidden) return;
-        if (kill == engine::Kill::Marked) Disguise(killer);
-    }
-    g_fireGameEvent(self, event);
-    g_disguised = nullptr;
+    if (!name || strcmp(name, kDeath)) return g_fireGameEvent(self, event);
+    const killrules::Change change = g_killFeed.change(ReadKill(event));
+    if (change.show) ShowInKillFeed(self, event, change);
 }
+// The time of the match in seconds, which the client is given when it starts.
+float *Clock() {
+    static float **globals = []() -> float ** {
+        const unsigned char store[] = {0x48, 0x89, 0x1d}; // mov [rip + offset], rbx
+        void **table = platform::FindClassTable("client", "9CHLClient", 0);
+        auto *code = table ? static_cast<const unsigned char *>(table[0]) : nullptr;
+        if (!code || !platform::InSameFile(table, code)) return nullptr;
+        for (const unsigned char *at = code; at < code + 0x80; at++) {
+            if (memcmp(at, store, sizeof store)) continue;
+            int32_t offset;
+            memcpy(&offset, at + sizeof store, sizeof offset);
+            auto *found = const_cast<unsigned char *>(at + sizeof store + sizeof offset + offset);
+            return platform::InSameFile(table, found) ? reinterpret_cast<float **>(found) : nullptr;
+        }
+        return nullptr;
+    }();
+    constexpr int kTime = 4;
+    return globals && *globals ? *globals + kTime : nullptr;
+}
+
+// The same function also makes the empty lines for new kills, so it has to run even when all kills stay. Which of them
+// are old, it reads from the clock.
+void RemoveOldKills(void *feed) {
+    constexpr float kJump = 3, kNoneIsOld = 0, kAllAreOld = 1e9f;
+    static float last = 0;
+    float *clock = Clock();
+    const float now = clock ? *clock : 0;
+    const bool jumped = std::fabs(now - std::exchange(last, now)) > kJump;
+    if (g_killFeed.expires()) return g_removeOldKills(feed);
+    if (!clock) return;
+    *clock = jumped ? kAllAreOld : kNoneIsOld;
+    g_removeOldKills(feed);
+    *clock = now;
+}
+
 void OnRemoveOldKills(void *self) {
-    if (g_killsExpire()) g_removeOldKills(self);
+    std::vector<killrules::Change> madeUp;
+    madeUp.swap(g_madeUp);
+    for (const killrules::Change &kill : madeUp) ShowInKillFeed(self, nullptr, kill);
+    RemoveOldKills(self);
 }
 
 // Every sound of the game and of the demo is asked for its name when it begins, and this one is never played.
@@ -188,16 +395,28 @@ bool BeginsSound(const unsigned char *code) {
 }
 
 const char *OnGetFileName(void *self, char *buffer, size_t size) {
+    static std::atomic<const unsigned char *> known{nullptr};
     const char *name = g_getFileName(self, buffer, size);
-    const bool plays = !name || g_soundPlays(name) || !BeginsSound(static_cast<const unsigned char *>(__builtin_return_address(0)));
-    return plays ? name : kNoSound;
+    auto *caller = static_cast<const unsigned char *>(__builtin_return_address(0));
+    if (!name || (caller != known && !BeginsSound(caller))) return name;
+    known = caller;
+    return g_soundPlays(name) ? name : kNoSound;
 }
 
 bool ReadPlayer(int slot, PlayerInfo &info) {
     info = {};
     if (!sdk::VCall<bool, int, void *>(Client(), kGetPlayerInfo, slot, &info)) return false;
     info.name[sizeof info.name - 1] = 0;
-    return info.steamId != 0;
+    return !info.isGotv;
+}
+// The place in the game's lists of the player whose view is shown, or 0.
+int WatchedPlace() {
+    void *viewer = Viewer();
+    if (!viewer || sdk::VCall<int>(viewer, kGetObserverMode) != engine::kFirstPerson) return 0;
+    void *target = sdk::VCall<void *>(viewer, kGetObserverTarget);
+    for (int slot = 1; target && slot <= kMostPlayers; slot++)
+        if (Entity(slot) == target) return slot;
+    return 0;
 }
 
 ConVarView *FindVar(const char *name) {
@@ -285,21 +504,24 @@ bool AllowSlowFrames(bool on) {
 
 std::vector<Player> GetPlayers() {
     std::vector<Player> players;
-    for (int slot = 1; slot <= 64 && Client(); slot++) {
+    const std::vector<int> keys = SpectatorKeys();
+    for (int slot = 1; slot <= kMostPlayers && Client(); slot++) {
         PlayerInfo info;
-        if (ReadPlayer(slot, info)) players.push_back({info.steamId, info.name, info.userId});
+        if (ReadPlayer(slot, info)) players.push_back({info.isBot ? 0 : info.steamId, info.name, info.userId, keys[size_t(slot)]});
     }
     return players;
 }
 
 uint64_t GetWatchedPlayer() {
-    void *viewer = Viewer();
-    if (!viewer || sdk::VCall<int>(viewer, kGetObserverMode) != kFirstPerson) return 0;
-    void *target = sdk::VCall<void *>(viewer, kGetObserverTarget);
     PlayerInfo info;
-    for (int slot = 1; target && slot <= 64; slot++)
-        if (Entity(slot) == target) return ReadPlayer(slot, info) ? info.steamId : 0;
-    return 0;
+    const int place = WatchedPlace();
+    return place && ReadPlayer(place, info) && !info.isBot ? info.steamId : 0;
+}
+
+int GetWatchedUserId() {
+    PlayerInfo info;
+    const int place = WatchedPlace();
+    return place && ReadPlayer(place, info) ? info.userId : 0;
 }
 
 int GetSpectatorMode() {
@@ -324,15 +546,17 @@ bool HookView(ViewCallback callback) {
            Replace(table + kSetupAudioState, OnSetupAudioState, g_setupAudioState);
 }
 
-bool HookKills(Kill (*shows)(int), bool (*expires)()) {
-    if (g_showsKill) return false;
+bool HookKills(const KillFeed &feed) {
+    if (g_killFeed.change) return false;
     void **table = platform::FindClassTable("client", "20CCSGO_HudDeathNotice", kKillFeedEvents);
-    if (!table) return false;
-    g_showsKill = shows;
-    g_killsExpire = expires;
-    return Replace(table + kFireGameEvent, OnKillFeedEvent, g_fireGameEvent) &&
+    if (!table || !ResourceTable()) return false;
+    g_killFeed = feed;
+    return Replace(ResourceTable() + kGetPlayerName, OnGetPlayerName, g_getPlayerName) &&
+           Replace(table + kFireGameEvent, OnKillFeedEvent, g_fireGameEvent) &&
            Replace(table + kRemoveOldKills, OnRemoveOldKills, g_removeOldKills);
 }
+
+void ShowKill(const killrules::Change &kill) { g_madeUp.push_back(kill); }
 
 bool HookSounds(bool (*plays)(const char *)) {
     if (g_soundPlays) return false;

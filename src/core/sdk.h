@@ -14,6 +14,8 @@ struct CCommand {
     char argvBuffer[512];
     const char *argv[64];
     const char *Arg(int i) const { return (i >= 0 && i < argc) ? argv[i] : ""; }
+    // As it was typed. In argv the game makes words of their own of : ' ( ) { }.
+    const char *AllArgs() const { return argv0Size ? argSBuffer + argv0Size : ""; }
 };
 
 // Virtual order must match the engine (Itanium ABI: the destructor takes slots 0 and 1).

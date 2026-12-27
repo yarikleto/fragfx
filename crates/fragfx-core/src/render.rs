@@ -2,6 +2,7 @@
 use crate::display;
 use crate::game;
 use crate::job::{Clip, Job, View, steam_id};
+use crate::killrules;
 use crate::leftovers;
 use crate::settings;
 use crate::setup::{CONTROL, Setup};
@@ -259,8 +260,24 @@ impl Run<'_> {
                 let player = c.look.kills_of.map_or("0".into(), steam_id);
                 let _ = writeln!(plan, "killfeed {player} {}", i32::from(c.look.keep_kills));
             }
+            if let Some(account) = c.look.mark_kills_of {
+                let _ = writeln!(plan, "mark {}", steam_id(account));
+            }
+            if c.look.kill_seconds.is_some() || c.look.own_kill_seconds.is_some() {
+                let seconds = [c.look.kill_seconds, c.look.own_kill_seconds].map(|s| s.unwrap_or(0.0));
+                let _ = writeln!(plan, "seconds {} {}", seconds[0], seconds[1]);
+            }
+            for rule in &c.look.kill_rules {
+                let _ = writeln!(plan, "rule {}", killrules::words(rule));
+            }
+            for fake in &c.look.fakes {
+                let _ = writeln!(plan, "fake {} {}", fake.tick, killrules::words(&fake.kill));
+            }
             if !c.look.mute.is_empty() {
                 let _ = writeln!(plan, "mute {}", c.look.mute.join(" "));
+            }
+            for name in &c.look.mute_sounds {
+                let _ = writeln!(plan, "mutename {name}");
             }
             for (name, value) in &c.look.game_settings {
                 let _ = writeln!(plan, "set {name} {value}");

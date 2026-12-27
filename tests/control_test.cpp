@@ -37,10 +37,22 @@ namespace hud {
 const std::string &Choice() { static std::string choice = "full"; return choice; }
 } // namespace hud
 namespace killfeed {
-const Choice &Now() { static Choice choice{76561198000000002, true}; return choice; }
+const Choice &Now() {
+    static Choice choice{76561198000000002, 76561198000000001, true, 2.5, 0, {{{"weapon", "knife*"}, {"killer-name", "a \\ b"}}, {{"show", "no"}}}};
+    return choice;
+}
+const char *Numbers() { return "off"; }
+static bool g_supported = false;
+static std::deque<Seen> g_last;
+bool Watch() { return g_supported; }
+const std::deque<Seen> &Last() { return g_last; }
 } // namespace killfeed
 namespace mute {
-const std::vector<std::string> &Now() { static std::vector<std::string> kinds = {"radio", "music"}; return kinds; }
+const Choice &Now() { static Choice choice{{"radio", "music"}, {"weapons/awp"}}; return choice; }
+static bool g_listens = false;
+static std::vector<Sound> g_heard = {{"weapons/ak47/ak47_01.wav", true}};
+void Listen(bool on) { g_listens = on; }
+const std::vector<Sound> &Heard() { return g_heard; }
 } // namespace mute
 namespace background {
 bool Keep(Reason, bool on) { return g_done += on ? "keep;" : "", true; }
@@ -155,7 +167,9 @@ int main(int argc, char **argv) {
     std::string first = Say(a, ""), second = Say(b, "");
     Expect("says its version first", !first.compare(0, 9, "{\"hello\":") && Has(second, "hello"));
     Expect("tells the state", Has(first, "\"tick\":77,\"total\":1000") && Has(first, "\"watched\":\"76561198000000001\""));
-    Expect("tells what is seen and heard", Has(first, "\"kills\":\"76561198000000002\",\"keep\":true,\"muted\":[\"radio\",\"music\"]"));
+    Expect("tells what is seen and heard", Has(first, "\"kills\":\"76561198000000002\",\"keep\":true,\"muted\":[\"radio\",\"music\"],\"mutedNames\":[\"weapons/awp\"]"));
+    Expect("tells the rules", Has(first, "\"mark\":\"76561198000000001\",\"killSeconds\":2.5000,\"ownKillSeconds\":0.0000,"
+                                         "\"rules\":[[[\"weapon\",\"knife*\"],[\"killer-name\",\"a \\\\ b\"]],[[\"show\",\"no\"]]],\"numbers\":\"off\""));
     Expect("does not repeat a state that did not change", Count(Say(a, "", 200), "{\"state\"") <= 1); // one a second shows that it is alive
     Expect("shows that it is alive", Has(Say(a, "", 1100), "state"));
 
@@ -170,6 +184,20 @@ int main(int argc, char **argv) {
     g_done.clear();
     Say(a, "1 @open /a b/c.dem\n2 @jump 500 1\n3 @jump 600 0\n4 @show 2\nnonsense\n5 @what\n");
     Expect("opens, jumps and shows points", g_done == "open /a b/c.dem;jump 500 on;jump 600 paused;show 1;");
+
+    killfeed::g_last.push_back({7, 1234, {{3, 76561198000000001, "a \"b\""}, {4, 0, "bot"}, {}}, {{3, 4, 0}, "ak47", {true}}, false, 2});
+    Expect("kills and sounds are not told without being asked", !Has(Say(a, "", 100), "\"kills\":[") && !Has(Say(b, ""), "\"sounds\":[") && !mute::g_listens);
+    Expect("says that another game version has no kills", Has(Say(a, "18 @watch 1 0\n"), "\"answer\":18,\"problem\":\"the kill feed"));
+    killfeed::g_supported = true;
+    const std::string watched = Say(a, "19 @watch 1 1\n");
+    Expect("tells the last kills", Has(watched, "{\"kills\":[{\"id\":7,\"tick\":1234,\"killer\":{\"number\":3,\"player\":\"76561198000000001\",\"name\":\"a \\\"b\\\"\"},"
+                                                "\"victim\":{\"number\":4,\"player\":\"0\",\"name\":\"bot\"},\"helper\":null,\"weapon\":\"ak47\",\"icons\":[\"headshot\"],\"shown\":false,\"rule\":2}]}"));
+    Expect("tells the last sounds", Has(watched, "{\"sounds\":[{\"name\":\"weapons/ak47/ak47_01.wav\",\"muted\":true}]}") && mute::g_listens);
+    Expect("only to the one who asked, and once", !Has(Say(b, ""), "\"sounds\":[") && !Has(Say(a, "", 100), "\"sounds\":["));
+    mute::g_heard[0].muted = false;
+    Expect("and again when they change", Has(Say(a, ""), "\"muted\":false}]"));
+    Say(a, "20 @watch 1 0\n");
+    Expect("until nobody listens", !mute::g_listens);
 
     Say(b, "");
     std::string own = Say(a, "21 @path { \"points\": [ { \"tick\": 5, \"position\": [0.1, 2, 3], \"angles\": [0, 0, 0], \"fov\": 90 } ] }\n");

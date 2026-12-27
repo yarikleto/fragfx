@@ -7,6 +7,7 @@
 #include "mute.h"
 #include "playback.h"
 #include "recorder.h"
+#include "text.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -29,7 +30,12 @@ struct Clip {
     std::vector<campath::Point> path;
     std::string hud, output;
     killfeed::Choice kills;
-    std::vector<std::string> muted;
+    struct Fake {
+        int tick;
+        killrules::Options kill;
+    };
+    std::vector<Fake> fakes; // by tick
+    mute::Choice muted;
     std::vector<std::pair<std::string, std::string>> settings; // names and values of the game's variables
 };
 
@@ -41,6 +47,7 @@ int g_lastTick = 0;
 bool g_viewShown = false, g_otherView = false; // the clip began before the chosen view was fully there
 std::chrono::steady_clock::time_point g_entered;
 size_t g_next = 0;     // index of the clip after the current one
+size_t g_nextFake = 0;
 int g_lateStarts = 0;
 std::string g_failure; // why the current clip cannot be used even though it was recorded
 
@@ -94,8 +101,25 @@ bool Load() {
             continue;
         } else if (key == "killfeed") { // this and the following belong to the clip before them
             words >> g_clips.back().kills.player >> g_clips.back().kills.keep;
+        } else if (key == "mark") {
+            words >> g_clips.back().kills.mark;
+        } else if (key == "seconds") {
+            words >> g_clips.back().kills.seconds >> g_clips.back().kills.ownSeconds;
+        } else if (key == "rule") {
+            killrules::Options rule;
+            std::string error;
+            if (!killrules::ReadRule(text::After(line, 1), rule, error)) return false;
+            g_clips.back().kills.rules.push_back(rule);
+        } else if (key == "fake") {
+            Clip::Fake fake{};
+            std::string error;
+            words >> fake.tick;
+            if (!killrules::ReadFake(text::After(line, 2), fake.kill, error)) return false;
+            g_clips.back().fakes.push_back(fake);
         } else if (key == "mute") {
-            for (std::string kind; words >> kind;) g_clips.back().muted.push_back(kind);
+            for (std::string kind; words >> kind;) g_clips.back().muted.kinds.push_back(kind);
+        } else if (key == "mutename") {
+            g_clips.back().muted.names.push_back(text::After(line, 1));
         } else if (key == "set") {
             std::string name, value;
             words >> name;
@@ -137,6 +161,7 @@ std::string MissingPlayer(uint64_t player) {
     std::string list;
     for (auto &p : engine::GetPlayers()) {
         if (p.steamId == player) return "";
+        if (!p.steamId) continue;
         list += (list.empty() ? "" : ", ") + p.name + " (" + std::to_string(p.steamId) + ")";
     }
     return "player " + std::to_string(player) + " is not in the demo at this point. Players: " + (list.empty() ? "none" : list);
@@ -195,7 +220,10 @@ void StartClip() {
     engine::Exec("spec_autodirector 0");
     // Kills are kept from the first frame on, so none of the seconds before the clip may appear.
     killfeed::Block(c.kills.keep);
-    if (!hud::Set(c.hud, error) || !killfeed::Set({c.kills.player, false}, error) || !mute::Set(c.muted, error) || !SetForClip(c, error))
+    killfeed::Choice kills = c.kills;
+    kills.keep = false;
+    g_nextFake = 0;
+    if (!hud::Set(c.hud, error) || !killfeed::Set(kills, error) || !mute::Set(c.muted, error) || !SetForClip(c, error))
         return Fail(error);
     if (!c.path.empty()) {
         if (!camera::Play(c.path, error)) return Fail(error);
@@ -253,7 +281,8 @@ void OnTick() {
         }
         if (g_moved < 5) return;
         if (Current().path.empty()) error = MissingPlayer(engine::kFirstSteamId + Current().account);
-        if (error.empty() && Current().kills.player) error = MissingPlayer(Current().kills.player);
+        for (uint64_t player : {Current().kills.player, Current().kills.mark})
+            if (error.empty() && player) error = MissingPlayer(player);
         if (error.empty()) error = RefusedSetting();
         if (!error.empty()) return Fail(error);
         playback::Arrive();
@@ -296,6 +325,8 @@ void OnTick() {
     case Step::Recording:
         if (!running) g_failure = "the demo ended before the clip did";
         if (!running || recorder::IsIdle()) return Enter(Step::LastFrame);
+        for (const auto &fakes = Current().fakes; g_nextFake < fakes.size() && demo.tick >= fakes[g_nextFake].tick; g_nextFake++)
+            if (!killfeed::ShowFake(fakes[g_nextFake].kill, error)) g_failure = "made-up kill: " + error;
         if (demo.tick >= Current().end) Enter(Step::LastFrame); // this frame is still recorded
         return;
 
