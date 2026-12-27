@@ -19,8 +19,11 @@ RUST_TARGETS := aarch64-apple-darwin x86_64-apple-darwin
 
 all: build/fragfx build/libafx.dylib
 
+# Without it, the released programs name the folders of the Mac that built them.
+RELEASE_ENV := MACOSX_DEPLOYMENT_TARGET=11.0 RUSTFLAGS='--remap-path-prefix=$(CURDIR)=/fragfx --remap-path-prefix=$(HOME)=/home'
+
 build/fragfx: $(RUST) $(foreach name,campath killrules pathfile text,src/core/$(name).cpp src/core/$(name).h) src/core/rotation.h Makefile
-	MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --locked --package fragfx $(RUST_TARGETS:%=--target %)
+	$(RELEASE_ENV) cargo build --release --locked --package fragfx $(RUST_TARGETS:%=--target %)
 	lipo -create $(RUST_TARGETS:%=build/cargo/%/release/fragfx) -output $@
 
 build/libafx.dylib: $(CORE) $(PLATFORM) $(HEADERS) Makefile
@@ -142,7 +145,7 @@ app/node_modules: app/package-lock.json
 
 # make app builds FragFX.app only for this Mac, which is quicker.
 APP_FILES := $(shell find app ui crates/fragfx-app -type f -not -path '*/node_modules/*' -not -path '*/gen/*')
-TAURI     := cd crates/fragfx-app && MACOSX_DEPLOYMENT_TARGET=11.0 ../../app/node_modules/.bin/tauri build --ci --config '{"version":"$(VERSION)"}'
+TAURI     := cd crates/fragfx-app && $(RELEASE_ENV) ../../app/node_modules/.bin/tauri build --ci --config '{"version":"$(VERSION)"}'
 app: $(PACKAGE)/THIRD-PARTY-LICENSES.txt
 	$(TAURI) --bundles app
 
@@ -151,7 +154,10 @@ $(DMG): $(PACKAGE)/THIRD-PARTY-LICENSES.txt $(APP_FILES) $(RUST)
 	$(TAURI) --bundles dmg --target universal-apple-darwin
 	cp build/cargo/universal-apple-darwin/release/bundle/dmg/FragFX_$(VERSION)_universal.dmg $@
 
+release:
+	.github/release.sh all v$(VERSION)
+
 clean:
 	rm -rf build
 
-.PHONY: all app check check-app $(CHECKS) test test-console test-guard dist clean
+.PHONY: all app check check-app $(CHECKS) test test-console test-guard dist release clean

@@ -1,20 +1,40 @@
 #!/bin/bash
-# The steps of release.yml that are more than one command. Run from the project folder. After a failure the whole
-# workflow can run again.
+# Publishes the version in Makefile from this Mac: "make release". Needs gh, signed in. If it stops halfway, run it again.
+#   release.sh all TAG            everything below: tests, builds, publishes
 #   release.sh check TAG          fail unless TAG is this version of the program and the newest version tag
 #   release.sh notes TAG          print the text of the release
 #   release.sh formula TAG SUM    print the Homebrew formula; SUM is the SHA-256 of the CLI's archive
 #   release.sh readme TAG         put the address of the app into README.md
-#   release.sh find-build TAG     wait for the build of its commit in ci.yml and print the number of the run
-#   release.sh publish TAG        create the release from files/, unless it is there already
+#   release.sh publish TAG        push the tag and create the release from build/dist/
 #   release.sh update-links TAG   push the formula and the README to main
 #   release.sh remove-older TAG   delete all other releases; their tags stay
 set -euo pipefail
 tag="$2"
+export GITHUB_REPOSITORY=yarikleto/fragfx GH_REPO=yarikleto/fragfx
+cli="fragfx-cli-${tag#v}-macos.tar.gz"
+app="FragFX-${tag#v}-macos.dmg"
+published() { [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)" = false ]; }
 # The newest first. Tags such as v1.0.0-test are not versions.
 versions() { git tag --list --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'; }
 
 case "$1" in
+all)
+    gh auth status > /dev/null
+    git fetch --quiet --tags origin main
+    if ! published; then
+        [ -z "$(git status --porcelain)" ] || { echo "Commit or remove your changes first." >&2; exit 1; }
+        [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "This is not the newest main." >&2; exit 1; }
+        git rev-parse --quiet --verify "refs/tags/$tag" > /dev/null || git tag "$tag"
+        [ "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)" ] || { echo "$tag belongs to another commit." >&2; exit 1; }
+        "$0" check "$tag"
+        make test
+        make dist
+        "$0" publish "$tag"
+    fi
+    "$0" update-links "$tag"
+    gh workflow run docs.yml # the site links to the newest release
+    "$0" remove-older "$tag"
+    ;;
 check)
     version="v$(sed -n 's/^VERSION *:= *//p' Makefile)"
     [ "$tag" = "$version" ] || { echo "The tag is $tag, but the version in Makefile is $version." >&2; exit 1; }
@@ -74,38 +94,32 @@ readme)
     rm README.md.old
     grep -q "download/$tag/FragFX-${tag#v}-macos.dmg" README.md
     ;;
-find-build)
-    commit="$(git rev-parse "$tag^{commit}")"
-    for try in $(seq 30); do
-        run="$(gh run list --workflow ci.yml --commit "$commit" --json databaseId,conclusion,event \
-            --jq 'map(select(.conclusion != "cancelled" and .event != "pull_request")) | .[0].databaseId // empty')"
-        [ -z "$run" ] || break
-        # The run of a push may be a moment late. Commits that change only documents have none.
-        [ "$try" != 6 ] || gh workflow run ci.yml --ref "$tag" >&2
-        sleep 10
-    done
-    [ -n "$run" ] || { echo "There is no build of $tag in ci.yml." >&2; exit 1; }
-    gh run watch "$run" --interval 20 --exit-status >&2
-    echo "$run"
-    ;;
 publish)
+    git push --quiet origin "refs/tags/$tag"
+    (cd build/dist && shasum -a 256 "$app" "$cli" > SHA256SUMS)
     # A draft is what an interrupted attempt leaves behind.
-    [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)" = false ] ||
-        gh release create "$tag" files/* --verify-tag --title "FragFX ${tag#v}" --notes "$("$0" notes "$tag")"
+    published || gh release create "$tag" "build/dist/$app" "build/dist/$cli" build/dist/SHA256SUMS \
+        --verify-tag --title "FragFX ${tag#v}" --notes "$("$0" notes "$tag")"
     ;;
 update-links)
-    sum="$(sha256sum "files/fragfx-cli-${tag#v}-macos.tar.gz" | cut -d ' ' -f 1)"
-    self="$(mktemp)" && cp "$0" "$self" # main may have another version of this script
+    self="$PWD/$0" # main may have another version of this script
+    folder="$(mktemp -d)"
+    trap 'git worktree remove --force "$folder/main" 2> /dev/null; rm -rf "$folder"' EXIT
+    gh release download "$tag" --pattern "$cli" --dir "$folder"
+    sum="$(shasum -a 256 "$folder/$cli" | cut -d ' ' -f 1)"
+    git worktree add --quiet --detach "$folder/main" origin/main
     for _ in 1 2 3; do # somebody may push at the same moment
         git fetch --quiet origin main
-        git switch --quiet --force-create main origin/main
-        mkdir -p Formula
-        bash "$self" formula "$tag" "$sum" > Formula/fragfx.rb
-        bash "$self" readme "$tag"
-        git add Formula README.md
-        git diff --cached --quiet && exit 0
-        git commit --quiet --message "Point Homebrew and the README to $tag"
-        git push --quiet origin main && exit 0
+        (
+            cd "$folder/main"
+            git reset --quiet --hard origin/main
+            mkdir -p Formula
+            bash "$self" formula "$tag" "$sum" > Formula/fragfx.rb
+            bash "$self" readme "$tag"
+            git add Formula README.md
+            git diff --cached --quiet || git commit --quiet --message "Point Homebrew and the README to $tag"
+        )
+        git -C "$folder/main" push --quiet origin HEAD:main && exit 0
     done
     exit 1
     ;;
@@ -114,5 +128,5 @@ remove-older)
         [ "$other" = "$tag" ] || gh release delete "$other" --yes
     done
     ;;
-*) sed -n 4,11p "$0"; exit 2 ;;
+*) sed -n 3,10p "$0"; exit 2 ;;
 esac

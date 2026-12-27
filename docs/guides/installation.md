@@ -28,7 +28,7 @@ The desktop app is an unverified build: Apple has not signed or checked it. Appl
 
 You choose how to go on:
 
-- **Use the download.** GitHub builds it from the [public source code](https://github.com/yarikleto/fragfx), and you [allow it once](/desktop/#install-the-app) in System Settings.
+- **Use the download.** It is built from the [public source code](https://github.com/yarikleto/fragfx), and you [allow it once](/desktop/#install-the-app) in System Settings.
 - **Build the app yourself.** macOS does not block an app that was built on the same Mac. [How to build it](/cli/#build-it-yourself)
 - **Use the [CLI](/cli/).** It comes with Homebrew, and macOS does not block it. It is not signed by Apple either.
 

@@ -68,6 +68,7 @@ make app                           # creates FragFX.app for this Mac
 make -j test                       # does not open the game window
 make -j check                      # only the tests that work without the game
 make check-app                     # the tests of the app
+make dist                          # the files of a release
 ./tests/game.sh start              # starts the real game for checks
 ./tests/game.sh cmd afx_version    # sends it a console command
 ./tests/game.sh log
@@ -76,7 +77,9 @@ make check-app                     # the tests of the app
 
 Do not use the game's own `-netconport` on macOS: it freezes the game when a client connects.
 
-To publish a version, change `VERSION` in `Makefile`, push it to `main`, then push the tag: `git tag v1.2.3 && git push origin v1.2.3`. GitHub publishes the files that CI built and tested for this commit, updates the Homebrew formula in `Formula` and the download link in this file, and removes the release before it. Run `git pull` afterwards. If a release stops halfway, run its workflow again.
+Before a pull request, run `make test` and `make dist` on a Mac: GitHub checks only the website.
+
+To publish a version, change `VERSION` in `Makefile`, push it to `main`, then run `make release` there. It needs the [GitHub command line](https://cli.github.com), signed in. It tests and builds this commit on your Mac, creates the tag and the release, updates the Homebrew formula in `Formula` and the download link in this file, and removes the release before it. Run `git pull` afterwards. If it stops halfway, run it again.
 
 Do not add comments to the code, unless it is tricky and a reader would get it wrong without one.
 
