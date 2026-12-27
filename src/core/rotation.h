@@ -39,6 +39,12 @@ inline Quat FromAngles(const double *a) {
 }
 inline void ToAngles(const Quat &q, double *a) {
     double sine = 2 * (q.w * q.y - q.x * q.z);
+    if (std::fabs(sine) > 1 - 1e-13) { // straight down or up, yaw and roll turn around the same axis
+        a[0] = std::copysign(90.0, sine);
+        a[1] = std::remainder(2 * std::atan2(q.z, q.w) * kDegrees, 360);
+        a[2] = 0;
+        return;
+    }
     a[0] = std::asin(std::max(-1.0, std::min(1.0, sine))) * kDegrees;
     a[1] = std::atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)) * kDegrees;
     a[2] = std::atan2(2 * (q.w * q.x + q.y * q.z), 1 - 2 * (q.x * q.x + q.y * q.y)) * kDegrees;

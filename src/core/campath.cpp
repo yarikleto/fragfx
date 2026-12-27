@@ -82,6 +82,7 @@ std::string Check(const std::vector<Point> &points, size_t least) {
     for (size_t i = 0; i < points.size(); i++) {
         const std::string where = "point " + std::to_string(i + 1) + ": ";
         if (!(points[i].tick >= 0)) return where + "tick must not be negative";
+        if (!(points[i].tick <= kMostTicks)) return where + "tick is too large";
         if (i && !(points[i].tick > points[i - 1].tick)) return where + "ticks must increase from point to point";
         if (const std::string problem = Check(points[i].view); !problem.empty()) return where + problem;
     }

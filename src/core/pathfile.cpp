@@ -133,7 +133,7 @@ std::string ReadPoint(const Json &json, Point &point) {
     bool tick = false;
     const std::string problem = ReadView(json, point.view, [&](const std::string &name, const Json &value, std::string &wrong) {
         if (name == "tick") {
-            tick = value.type == Json::Number && std::fabs(value.number) <= 1e9;
+            tick = value.type == Json::Number && std::fabs(value.number) <= kMostTicks;
             if (!tick) wrong = "tick must be a number";
             point.tick = value.number;
         } else if (name == "selected") {

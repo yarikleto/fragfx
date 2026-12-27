@@ -134,6 +134,12 @@ export async function studioLatest(key: string, action: Action) {
   waiting.delete(key)
 }
 
+/** The last of such changes. It takes the place of one that still waits, and is done when the promise is. */
+export function studioFinish(key: string, action: Action) {
+  if (waiting.has(key)) waiting.set(key, null)
+  return studio(action)
+}
+
 export const studioDialogs = {
   save: (kind: 'path' | 'views', hlae: boolean) => invoke('save_camera_file', { kind, hlae }),
   open: (kind: 'path' | 'views') => invoke('open_camera_file', { kind }),

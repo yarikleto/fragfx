@@ -86,6 +86,8 @@ fn end_recording(path: &Path, ffmpeg: &Result<PathBuf, String>, patience: Durati
         let _ = file.set_len(0); // for a cleanup that has opened the note already and waits to lock it
         let _ = fs::remove_file(path);
     }
+    // Closing is not enough: a program that was started meanwhile may hold the same lock for a moment.
+    let _ = file.unlock();
     message
 }
 

@@ -21,6 +21,7 @@ void Off();
 
 const campath::Path &Path();
 int PathVersion();
+int PathDemo(); // the length in ticks of the demo in which the path was changed last, or 0
 void SetPath(campath::Path path);
 std::string PlayPath(); // returns the problem
 void ShowPoint(size_t index);
@@ -28,11 +29,13 @@ void StopPath();
 
 const flight::Camera &Flight();
 int FlightVersion(); // changes with its settings
-// Names and values in turn. All others get their usual value.
-std::string SetFlight(const std::vector<std::string> &settings); // returns the problem
+// Names and values in turn. All others, and those that are not possible, get their usual value.
+std::string SetFlight(const std::vector<std::string> &settings); // returns the last problem
+// Each map has its own stored views.
+const std::string &Map(); // the last one that was loaded
 const pathfile::Views &Views();
-int ViewsVersion();
-void SetViews(pathfile::Views views);
+int ViewsVersion(); // changes with the views and with the map
+void SetViews(const std::string &map, pathfile::Views views);
 
 struct Status {
     const char *mode; // "off", "free" or "path"

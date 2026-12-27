@@ -122,7 +122,7 @@ An exclamation mark in front of a player or a weapon means "not": `killer=!key:7
 | Option | What it does |
 | --- | --- |
 | `show` | `no` hides the kill |
-| `killer-name`, `victim-name`, `helper-name` | Another name, up to 100 letters |
+| `killer-name`, `victim-name`, `helper-name` | Another name, up to 100 letters, or about 50 in alphabets such as Cyrillic |
 | `set-killer`, `set-victim`, `set-helper` | Another player, with their name and color. `set-helper=none` removes the helper |
 | `set-weapon` | The icon of another weapon |
 | `set-headshot`, `set-wall`, `set-noscope`, `set-smoke`, `set-blind`, `set-flash`, `set-dominated`, `set-revenge`, `set-wipe` | `yes` shows this icon, `no` hides it. In modes with dominations, such as Arms Race, the game may still show that one |

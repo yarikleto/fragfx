@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <sys/stat.h>
@@ -34,10 +35,11 @@ int g_oldMode = 0; // the spectator mode to return to
 int g_notPlaying = 0;
 campath::Path g_edited, g_played; // the user's path; the path of a job
 bool g_followEdited = false;
-int g_version = 0;
+int g_version = 0, g_pathDemo = 0;
 flight::Camera g_flight;
 int g_flightVersion = 0;
-pathfile::Views g_views;
+std::map<std::string, pathfile::Views> g_viewsOf; // by map
+std::string g_map;
 int g_viewsVersion = 0;
 pathdraw::Choice g_drawing;
 std::chrono::steady_clock::time_point g_lastFrame;
@@ -195,16 +197,18 @@ constexpr const char *kNoClock = "play the demo of this path first; files of HLA
 
 void PathChanged() {
     g_version++;
+    g_pathDemo = engine::GetDemo().totalTicks;
     if (g_mode == Mode::Path && g_followEdited && g_edited.points.size() < campath::kMinPoints) EnterMode(Mode::Free);
 }
 
 // A new point gets a whole tick, so that adding again at the same place replaces it.
 double NowForPoint() { return g_atPoint.tick.value_or(std::max(0.0, std::floor(g_pictureTick + 0.5))); }
 
-void AddPoint() {
+std::string AddPoint() {
     campath::Point point{NowForPoint(), g_view};
     for (double &angle : point.view.angles) angle = std::remainder(angle, 360);
     point.view.fov = Clamp(point.view.fov, campath::kMinFov, campath::kMaxFov);
+    if (const std::string problem = campath::Check(point.view); !problem.empty()) return problem + ".";
     auto &points = g_edited.points;
     auto at = std::lower_bound(points.begin(), points.end(), point.tick, [](const campath::Point &p, double tick) { return p.tick < tick; });
     const bool replace = at != points.end() && at->tick == point.tick;
@@ -212,6 +216,7 @@ void AddPoint() {
     else at = points.insert(at, point);
     PathChanged();
     console::Print("afx_path: %s point %d at tick %.10g\n", replace ? "replaced" : "added", int(at - points.begin()) + 1, point.tick);
+    return "";
 }
 
 std::string FollowEdited() {
@@ -226,7 +231,9 @@ std::string FollowEdited() {
 
 bool Act(int key) {
     switch (key) {
-    case kK: return AddPoint(), true;
+    case kK:
+        if (const std::string problem = AddPoint(); !problem.empty()) console::Print("afx_path: %s\n", problem.c_str());
+        return true;
     case kL:
         if (g_mode == Mode::Path) return camera::StopPath(), true;
         if (std::string problem = camera::PlayPath(); !problem.empty()) console::Print("afx_path: %s\n", problem.c_str());
@@ -262,26 +269,27 @@ std::string Load(const std::string &name) {
 }
 
 std::string ViewsCommand(const Words &words) {
+    pathfile::Views &stored = g_viewsOf[g_map];
     if (words.size() == 2 && (words[0] == "save" || words[0] == "load")) {
         const std::string file = FileName(words[1]);
         std::string content, error;
         if (words[0] == "save") {
-            if (g_views.empty()) return "there are no stored views.";
-            error = WriteNew(file, EndsWith(file, ".xml") ? pathfile::ToXml(g_views) : pathfile::ToJson(g_views));
-            if (error.empty()) console::Print("afx_cam: saved %s (%d views)\n", file.c_str(), int(g_views.size()));
+            if (stored.empty()) return "there are no stored views.";
+            error = WriteNew(file, EndsWith(file, ".xml") ? pathfile::ToXml(stored) : pathfile::ToJson(stored));
+            if (error.empty()) console::Print("afx_cam: saved %s (%d views)\n", file.c_str(), int(stored.size()));
             return error;
         }
         pathfile::Views loaded;
         if (!(error = ReadAll(file, content)).empty()) return error;
         if (!(pathfile::IsXml(content) ? pathfile::FromXml(content, loaded, error) : pathfile::FromJson(content, loaded, error)))
             return file + ": " + error;
-        for (const auto &[name, view] : loaded) g_views[name] = view;
+        for (const auto &[name, view] : loaded) stored[name] = view;
         g_viewsVersion++;
         console::Print("afx_cam: loaded %s (%d views)\n", file.c_str(), int(loaded.size()));
         return "";
     }
     if (words.size() > 1 && words[0] == "show" && g_mode != Mode::Free) return "switch the camera on first.";
-    const views::Result result = views::Run(g_views, words, g_view, g_mode == Mode::Free ? g_flight.Aim() : g_view);
+    const views::Result result = views::Run(stored, words, g_view, g_mode == Mode::Free ? g_flight.Aim() : g_view);
     if (!result.problem.empty()) return result.problem;
     if (result.changed) g_viewsVersion++;
     if (result.moved) g_flight.AimAt(result.view);
@@ -361,6 +369,16 @@ void ListPath() {
     console::Print("\n");
 }
 
+void FollowMap() {
+    const std::string map = engine::GetMap();
+    if (map.empty() || map == g_map) return;
+    pathfile::Views loadedBefore;
+    if (g_map.empty()) loadedBefore.swap(g_viewsOf[g_map]);
+    g_map = map;
+    g_viewsOf[map].merge(loadedBefore);
+    g_viewsVersion++;
+}
+
 } // namespace
 
 namespace camera {
@@ -369,6 +387,7 @@ bool Init() { return g_available = engine::HookView(OnView); }
 
 void OnTick() {
     engine::Demo demo = engine::GetDemo();
+    FollowMap();
     if (!demo.playing) overlay::Clear();
     if (g_mode == Mode::Off) return;
     // Jumping back in a demo loads it again, so only a longer absence means that it was closed.
@@ -477,18 +496,21 @@ int FlightVersion() { return g_flightVersion; }
 
 std::string SetFlight(const std::vector<std::string> &settings) {
     flight::Camera changed = g_flight;
+    std::string last;
     changed.SetUsual();
     for (size_t i = 0; i + 1 < settings.size(); i += 2)
-        if (const std::string problem = changed.Set(settings[i], settings[i + 1]); !problem.empty()) return problem;
+        if (const std::string problem = changed.Set(settings[i], settings[i + 1]); !problem.empty()) last = problem;
     g_flight = changed;
     g_flightVersion++;
-    return "";
+    return last;
 }
 
-const pathfile::Views &Views() { return g_views; }
+int PathDemo() { return g_pathDemo; }
+const std::string &Map() { return g_map; }
+const pathfile::Views &Views() { return g_viewsOf[g_map]; }
 int ViewsVersion() { return g_viewsVersion; }
-void SetViews(pathfile::Views views) {
-    g_views = std::move(views);
+void SetViews(const std::string &map, pathfile::Views views) {
+    g_viewsOf[map] = std::move(views);
     g_viewsVersion++;
 }
 
@@ -546,7 +568,7 @@ std::string PathCommand(const sdk::CCommand &args) {
     if (pathedit::Knows(verb)) return EditCommand(words);
     if (words.size() == 1 && verb == "add") {
         if (!DemoIsPlaying()) return "play a demo first.";
-        AddPoint();
+        return AddPoint();
     } else if (words.size() == 1 && verb == "list") {
         ListPath();
     } else if (words.size() == 1 && verb == "play") {

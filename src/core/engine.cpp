@@ -12,7 +12,7 @@
 
 namespace {
 // VEngineClient014 slots, checked in the running game.
-enum EngineSlot { kGetPlayerInfo = 8, kGetPlayerForUserId = 9, kGetLocalPlayer = 12, kGetLastTimeStamp = 14, kIsInGame = 26, kGetNetChannelInfo = 78,
+enum EngineSlot { kGetPlayerInfo = 8, kGetPlayerForUserId = 9, kGetLocalPlayer = 12, kGetLastTimeStamp = 14, kIsInGame = 26, kGetLevelNameShort = 53, kGetNetChannelInfo = 78,
                   kIsPlayingDemo = 82, kGetDemoPlaybackTick = 86, kGetDemoPlaybackTotalTicks = 89, kIsDemoPaused = 90,
                   kExecuteClientCmd = 108, kClientCmdUnrestricted = 113 };
 
@@ -524,6 +524,13 @@ Demo GetDemo() {
         d.paused = sdk::VCall<bool>(Client(), kIsDemoPaused);
     }
     return d;
+}
+
+std::string GetMap() {
+    if (!Client() || !sdk::VCall<bool>(Client(), kIsInGame)) return "";
+    const char *name = sdk::VCall<const char *>(Client(), kGetLevelNameShort);
+    const std::string map = name ? name : "";
+    return map.substr(map.rfind('/') + 1);
 }
 
 bool AllowSlowFrames(bool on) {

@@ -19,6 +19,7 @@ struct Point {
 };
 
 enum Part { kPosition, kAngles, kFov, kParts };
+constexpr double kMostTicks = 1e9;
 constexpr const char *kPartNames[kParts] = {"position", "angles", "fov"};
 
 struct Path {
