@@ -140,8 +140,21 @@ class RenderTest(unittest.TestCase):
             "clip 1: camera is missing": {"demo": "ok.dem", "clips": [self.clip(player=None, camera=5)]},
             "clip 1: killfeed_player must be a SteamID64": {"demo": "ok.dem", "clips": [self.clip(killfeed_player="me")]},
             "clip 1: killfeed_keep must be true or false": {"demo": "ok.dem", "clips": [self.clip(killfeed_keep="yes")]},
-            "clip 2: killfeed_player and killfeed_keep need a hud": {"demo": "ok.dem", "clips": [self.clip(), self.clip(2, hud="none", killfeed_player=PLAYER)]},
-            "clip 1: killfeed_player and killfeed_keep need a hud": {"demo": "ok.dem", "clips": [self.clip(hud="none", killfeed_keep=True)]},
+            "clip 2: settings that begin with killfeed_ need a hud": {"demo": "ok.dem", "clips": [self.clip(), self.clip(2, hud="none", killfeed_player=PLAYER)]},
+            "clip 1: settings that begin with killfeed_ need a hud": {"demo": "ok.dem", "clips": [self.clip(hud="none", killfeed_rules=[{"show": False}])]},
+            "clip 2: killfeed_rules, number 2: unknown option 'wepon'": {"demo": "ok.dem", "clips": [self.clip(), self.clip(2, killfeed_rules=[{"show": False}, {"wepon": "awp", "show": False}])]},
+            "clip 1: killfeed_rules, number 1: a rule must say what to change": {"demo": "ok.dem", "clips": [self.clip(killfeed_rules=[{"weapon": "awp"}])]},
+            "clip 1: killfeed_rules, number 1: killer must be a player": {"demo": "ok.dem", "clips": [self.clip(killfeed_rules=[{"killer": "me", "show": False}])]},
+            "clip 1: killfeed_rules, number 1: show must be a text": {"demo": "ok.dem", "clips": [self.clip(killfeed_rules=[{"show": None}])]},
+            "names and values must not contain quotes": {"demo": "ok.dem", "clips": [self.clip(killfeed_rules=[{"killer-name": 'a" show="no'}])]},
+            "clip 1: killfeed_rules must be a list": {"demo": "ok.dem", "clips": [self.clip(killfeed_rules={"show": False})]},
+            "clip 1: killfeed_rules, number 1: must be options": {"demo": "ok.dem", "clips": [self.clip(killfeed_rules=["show=no"])]},
+            "clip 1: killfeed_mark must be a SteamID64": {"demo": "ok.dem", "clips": [self.clip(killfeed_mark="#3")]},
+            "clip 1: killfeed_seconds must be a number from 0.1": {"demo": "ok.dem", "clips": [self.clip(killfeed_seconds=0)]},
+            "clip 1: killfeed_own_seconds must be a number from 0.1": {"demo": "ok.dem", "clips": [self.clip(killfeed_own_seconds="5")]},
+            "clip 1: killfeed_fakes, number 1: needs a tick between": {"demo": "ok.dem", "clips": [self.clip(killfeed_fakes=[{"tick": 5, "victim": "#3", "weapon": "awp"}])]},
+            "clip 1: killfeed_fakes, number 1: a made-up kill needs victim": {"demo": "ok.dem", "clips": [self.clip(killfeed_fakes=[{"tick": 1500, "weapon": "awp"}])]},
+            "clip 1: mute_sounds must be a list of names": {"demo": "ok.dem", "clips": [self.clip(mute_sounds=["*"])]},
             "clip 1: mute must be a list with any of: radio, announcer, music, voice (unknown sound: steps)": {"demo": "ok.dem", "clips": [self.clip(mute=["radio", "steps"])]},
             "clip 1: mute must be a list": {"demo": "ok.dem", "clips": [self.clip(mute="radio")]},
             "clip 1: game_settings must be names and values": {"demo": "ok.dem", "clips": [self.clip(game_settings=["fov"])]},
@@ -191,6 +204,21 @@ class RenderTest(unittest.TestCase):
         self.assertIn("\ncrf 20\nspeed medium\n", plan)
         self.assertTrue(plan.endswith(f"clip 1 1000 2280 39734272 crosshair 1 {self.path('clip1.mp4')}\n"
                                       "killfeed 76561198000000001 1\nmute radio music\nset cl_crosshairsize 2.5\nset viewmodel_fov 68\n"
+                                      f"clip 2 1000 2280 39734272 full 1 {self.path('clip2.mp4')}\n"), plan)
+
+    def test_changed_kills_and_single_sounds(self):
+        clip = self.clip(1, killfeed_mark="76561198000000001", killfeed_own_seconds=9.5,
+                         killfeed_rules=[{"weapon": "knife*", "show": False}, {"killer-name": "Der Größte"}],
+                         killfeed_fakes=[{"tick": 2000, "victim": "#4", "weapon": "awp"}, {"tick": 1500, "victim": "#3", "weapon": "ak47", "headshot": True}],
+                         mute_sounds=["weapons/ak47", "a b"])
+        r = self.render({"demo": "ok.dem", "clips": [clip, self.clip(2)]})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        plan = self.read("plan1")
+        self.assertTrue(plan.endswith(f"clip 1 1000 2280 39734272 full 1 {self.path('clip1.mp4')}\n"
+                                      "mark 76561198000000001\nseconds 0 9.5\n"
+                                      'rule show="no" weapon="knife*"\nrule killer-name="Der Größte"\n'
+                                      'fake 1500 headshot="yes" victim="#3" weapon="ak47"\nfake 2000 victim="#4" weapon="awp"\n'
+                                      "mutename weapons/ak47\nmutename a b\n"
                                       f"clip 2 1000 2280 39734272 full 1 {self.path('clip2.mp4')}\n"), plan)
 
     def test_old_jobs_give_the_same_plan(self):

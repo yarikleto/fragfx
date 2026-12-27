@@ -1,6 +1,7 @@
 //! What the page can do in Studio.
 use crate::state::App;
 use fragfx_core::campath::Point;
+use fragfx_core::killrules::Options;
 use fragfx_core::settings::StudioWindow;
 use fragfx_core::studio::{CameraSetting, Shown};
 use serde::Deserialize;
@@ -23,7 +24,16 @@ pub enum Action {
     Hud { choice: String },
     KillsOf { player: Option<String> },
     KeepKills { on: bool },
+    MarkKillsOf { player: Option<String> },
+    KillSeconds { own: bool, seconds: Option<f64> },
+    KillNumbers { choice: String },
+    SetKillRule { position: Option<usize>, rule: Options },
+    MoveKillRule { from: usize, to: usize },
+    RemoveKillRule { position: Option<usize> },
+    ShowFakeKill { kill: Options },
     Mute { sounds: Vec<String> },
+    MuteSound { name: String, on: bool },
+    Watch { kills: bool, sounds: bool },
     AddPoint,
     SetPoints { points: Vec<Point>, step: u64 },
     ShowPoint { position: usize },
@@ -52,7 +62,16 @@ pub fn studio(app: State<Arc<App>>, action: Action) -> bool {
         Action::Hud { choice } => studio.hud(&choice),
         Action::KillsOf { player } => studio.kills_of(player.as_deref()),
         Action::KeepKills { on } => studio.keep_kills(on),
+        Action::MarkKillsOf { player } => studio.mark_kills_of(player.as_deref()),
+        Action::KillSeconds { own, seconds } => studio.kill_seconds(own, seconds),
+        Action::KillNumbers { choice } => studio.kill_numbers(&choice),
+        Action::SetKillRule { position, rule } => studio.set_kill_rule(position, &rule),
+        Action::MoveKillRule { from, to } => studio.move_kill_rule(from, to),
+        Action::RemoveKillRule { position } => studio.remove_kill_rule(position),
+        Action::ShowFakeKill { kill } => studio.show_fake_kill(&kill),
         Action::Mute { sounds } => studio.mute(&sounds),
+        Action::MuteSound { name, on } => studio.mute_sound(&name, on),
+        Action::Watch { kills, sounds } => studio.watch(kills, sounds),
         Action::AddPoint => studio.add_point(),
         Action::SetPoints { points, step } => studio.set_points(points, step),
         Action::ShowPoint { position } => studio.show_point(position),

@@ -8,8 +8,10 @@
 //   @path <json>                      sets the camera path, as in a path file
 //   @show <number>                    goes to this point of the path and pauses
 //   @play, @stop                      plays the path from its first point; back to the free camera
+//   @watch <0|1> <0|1>                whether to tell the last kills, and the last sounds
 //   @record <fps> <slow> <preset> <file>
-// From the game, one JSON object each, with one of: hello, state, path, answer, recorded, key.
+// From the game, one JSON object each, with one of: hello, state, path, answer, recorded, key,
+// kills, sounds.
 #pragma once
 #include <cstddef>
 

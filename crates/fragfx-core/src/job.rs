@@ -1,6 +1,7 @@
 //! Job files: reading and checking them before the game starts.
 use crate::campath::{self, Point};
 use crate::demo::Demo;
+use crate::killrules::{self, Fake, Options};
 use crate::platform;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -63,7 +64,16 @@ pub struct Look {
     pub kills_of: Option<u32>,
     /// Kills stay until the end of the clip.
     pub keep_kills: bool,
+    /// The account number of the player whose kills have a red frame.
+    pub mark_kills_of: Option<u32>,
+    pub kill_seconds: Option<f64>,
+    /// For kills with a red frame.
+    pub own_kill_seconds: Option<f64>,
+    pub kill_rules: Vec<Options>,
+    pub fakes: Vec<Fake>,
     pub mute: Vec<&'static str>,
+    /// Names of sounds, or parts of them.
+    pub mute_sounds: Vec<String>,
     pub game_settings: GameSettings,
 }
 
@@ -72,7 +82,30 @@ pub type GameSettings = Vec<(String, String)>;
 
 impl Default for Look {
     fn default() -> Look {
-        Look { hud: HUD_CHOICES[0], kills_of: None, keep_kills: false, mute: Vec::new(), game_settings: Vec::new() }
+        Look {
+            hud: HUD_CHOICES[0],
+            kills_of: None,
+            keep_kills: false,
+            mark_kills_of: None,
+            kill_seconds: None,
+            own_kill_seconds: None,
+            kill_rules: Vec::new(),
+            fakes: Vec::new(),
+            mute: Vec::new(),
+            mute_sounds: Vec::new(),
+            game_settings: Vec::new(),
+        }
+    }
+}
+
+impl Look {
+    /// Without a kill feed there is nothing to choose for it.
+    pub(crate) fn fitting(self) -> Look {
+        if self.hud != "none" {
+            return self;
+        }
+        let Look { hud, mute, mute_sounds, game_settings, .. } = self;
+        Look { hud, mute, mute_sounds, game_settings, ..Look::default() }
     }
 }
 
@@ -135,6 +168,32 @@ impl Settings<'_> {
             .ok_or_else(|| "it is not a list of words in quotes".to_string())
             .and_then(|names| sounds(&names))
             .map_err(|e| format!("{}{key} must be a list with any of: {} ({e})", self.place, SOUNDS.join(", ")))
+    }
+
+    fn seconds(&self, key: &str) -> Result<Option<f64>, String> {
+        let Some(value) = self.values.get(key) else { return Ok(None) };
+        let seconds = value.as_f64().and_then(|seconds| killrules::check_seconds(seconds).ok());
+        seconds.map(Some).ok_or_else(|| format!("{}{key} must be a number from 0.1 to 3600", self.place))
+    }
+
+    fn sound_names(&self, key: &str) -> Result<Vec<String>, String> {
+        let Some(value) = self.values.get(key) else { return Ok(Vec::new()) };
+        let names = value.as_array().and_then(|list| list.iter().map(Value::as_str).collect::<Option<Vec<_>>>());
+        names
+            .filter(|names| names.iter().all(|name| killrules::is_sound_name(name)))
+            .map(|names| names.into_iter().map(String::from).collect())
+            .ok_or_else(|| format!("{}{key} must be a list of names in quotes, like [\"weapons/ak47\"]", self.place))
+    }
+
+    /// Reads a list of objects. Problems are told with the number in the list.
+    fn list<T>(&self, key: &str, read: impl Fn(&Map<String, Value>) -> Result<T, String>) -> Result<Vec<T>, String> {
+        let Some(value) = self.values.get(key) else { return Ok(Vec::new()) };
+        let list = value.as_array().ok_or_else(|| format!("{}{key} must be a list", self.place))?;
+        let entries = list.iter().enumerate().map(|(i, entry)| {
+            let read = entry.as_object().ok_or("must be options in curly brackets".to_string()).and_then(&read);
+            read.map_err(|e| format!("{}{key}, number {}: {e}", self.place, i + 1))
+        });
+        entries.collect()
     }
 
     fn game_settings(&self, key: &str) -> Result<GameSettings, String> {
@@ -265,8 +324,31 @@ impl Job {
             if c.look.keep_kills {
                 clip["killfeed_keep"] = true.into();
             }
+            if let Some(account) = c.look.mark_kills_of {
+                clip["killfeed_mark"] = steam_id(account).into();
+            }
+            if let Some(seconds) = c.look.kill_seconds {
+                clip["killfeed_seconds"] = seconds.into();
+            }
+            if let Some(seconds) = c.look.own_kill_seconds {
+                clip["killfeed_own_seconds"] = seconds.into();
+            }
+            if !c.look.kill_rules.is_empty() {
+                clip["killfeed_rules"] = c.look.kill_rules.iter().map(killrules::to_json).collect();
+            }
+            if !c.look.fakes.is_empty() {
+                let fakes = c.look.fakes.iter().map(|fake| {
+                    let mut kill = killrules::to_json(&fake.kill);
+                    kill.insert("tick".into(), fake.tick.into());
+                    kill
+                });
+                clip["killfeed_fakes"] = fakes.collect();
+            }
             if !c.look.mute.is_empty() {
                 clip["mute"] = json!(c.look.mute);
+            }
+            if !c.look.mute_sounds.is_empty() {
+                clip["mute_sounds"] = json!(c.look.mute_sounds);
             }
             if !c.look.game_settings.is_empty() {
                 let settings = c.look.game_settings.iter().map(|(name, value)| (name.clone(), value.clone().into()));
@@ -303,7 +385,13 @@ impl Job {
             "hud",
             "killfeed_player",
             "killfeed_keep",
+            "killfeed_mark",
+            "killfeed_seconds",
+            "killfeed_own_seconds",
+            "killfeed_rules",
+            "killfeed_fakes",
             "mute",
+            "mute_sounds",
             "game_settings",
             "slow",
             "output",
@@ -328,15 +416,29 @@ impl Job {
             Some(value) => value.as_bool().ok_or_else(|| format!("{place}killfeed_keep must be true or false"))?,
             None => false,
         };
+        let mut fakes = settings.list("killfeed_fakes", |options| {
+            let mut options = options.clone();
+            let tick =
+                options.remove("tick").and_then(|tick| tick.as_i64()).filter(|tick| (start..=end).contains(tick));
+            let tick = tick.ok_or("needs a tick between start and end of the clip")?;
+            Ok(Fake { tick, kill: killrules::from_json(&options, true)? })
+        })?;
+        fakes.sort_by_key(|fake| fake.tick);
         let look = Look {
             hud: settings.choice("hud", HUD_CHOICES)?,
             kills_of: settings.player("killfeed_player")?,
             keep_kills,
+            mark_kills_of: settings.player("killfeed_mark")?,
+            kill_seconds: settings.seconds("killfeed_seconds")?,
+            own_kill_seconds: settings.seconds("killfeed_own_seconds")?,
+            kill_rules: settings.list("killfeed_rules", |options| killrules::from_json(options, false))?,
+            fakes,
             mute: settings.sounds("mute")?,
+            mute_sounds: settings.sound_names("mute_sounds")?,
             game_settings: settings.game_settings("game_settings")?,
         };
-        if look.hud == "none" && (look.kills_of.is_some() || look.keep_kills) {
-            return Err(format!("{place}killfeed_player and killfeed_keep need a hud with a kill feed, not none"));
+        if look.clone().fitting() != look {
+            return Err(format!("{place}settings that begin with killfeed_ need a hud with a kill feed, not none"));
         }
         let slow = settings.integer("slow", 1, 10, Some(1))?;
         if self.fps * slow > MOST_FPS {
@@ -472,6 +574,13 @@ pub(crate) mod tests {
         let clip = json!({
             "start": 1000, "end": 2000, "player": "76561198000000000", "hud": "crosshair", "output": "a.mp4",
             "killfeed_player": "76561198000000001", "killfeed_keep": true, "mute": ["music", "radio", "music"],
+            "killfeed_mark": "76561198000000002", "killfeed_seconds": 3, "killfeed_own_seconds": 7.5,
+            "killfeed_rules": [{"weapon": "knife*", "show": false}, {"killer": "#3", "killer-name": "The One", "seconds": 4}],
+            "killfeed_fakes": [
+                {"tick": 1900, "victim": "watched", "weapon": "ak47"},
+                {"tick": 1500, "killer": "key:4", "victim": "#5", "weapon": "awp", "headshot": true},
+            ],
+            "mute_sounds": ["weapons/ak47", "*music*"],
             "game_settings": {"viewmodel_fov": 68, "cl_crosshairsize": "2.5"},
         });
         let old = json!({"start": 1000, "end": 2000, "player": "76561198000000000", "output": "b.mp4"});
@@ -480,6 +589,14 @@ pub(crate) mod tests {
         let job = Job::load(&file).unwrap();
         assert_eq!((job.crf, job.encoder_speed), (Some(20), Some("medium")));
         assert_eq!(job.clips[0].look.mute, ["radio", "music"]);
+        let look = &job.clips[0].look;
+        assert_eq!(
+            (look.mark_kills_of, look.kill_seconds, look.own_kill_seconds),
+            (Some(39734274), Some(3.0), Some(7.5))
+        );
+        assert_eq!(killrules::words(&look.kill_rules[1]), "killer=\"#3\" killer-name=\"The One\" seconds=\"4\"");
+        assert_eq!(look.fakes.iter().map(|f| f.tick).collect::<Vec<_>>(), [1500, 1900]);
+        assert_eq!(look.mute_sounds, ["weapons/ak47", "*music*"]);
         assert_eq!(job.clips[1].look, Look::default());
         job.save(&file).unwrap();
         let again = Job::load(&file).unwrap();

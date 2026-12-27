@@ -6,7 +6,7 @@ CXXFLAGS := -arch x86_64 -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -fvi
 CORE     := src/core/console.cpp src/core/engine.cpp src/core/encoder.cpp src/core/recorder.cpp \
             src/core/soundtrack.cpp src/core/jobs.cpp src/core/camera.cpp src/core/campath.cpp src/core/hud.cpp \
             src/core/background.cpp src/core/playback.cpp src/core/control.cpp src/core/note.cpp \
-            src/core/killfeed.cpp src/core/mute.cpp
+            src/core/killfeed.cpp src/core/killrules.cpp src/core/mute.cpp src/core/text.cpp
 PLATFORM := src/platform/macos/main.cpp src/platform/macos/rebind.cpp src/platform/macos/window.cpp \
             src/platform/macos/class_table.cpp \
             src/platform/unix/connection.cpp src/platform/unix/locked_file.cpp
@@ -17,7 +17,7 @@ RUST_TARGETS := aarch64-apple-darwin x86_64-apple-darwin
 
 all: build/fragfx build/libafx.dylib
 
-build/fragfx: $(RUST) src/core/campath.cpp src/core/campath.h Makefile
+build/fragfx: $(RUST) $(foreach name,campath killrules text,src/core/$(name).cpp src/core/$(name).h) Makefile
 	MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --locked --package fragfx $(RUST_TARGETS:%=--target %)
 	lipo -create $(RUST_TARGETS:%=build/cargo/%/release/fragfx) -output $@
 
@@ -41,9 +41,10 @@ build/campath_test: tests/campath_test.cpp src/core/campath.cpp $(HEADERS) Makef
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/campath_test.cpp src/core/campath.cpp -o $@
 
-build/control_test: tests/control_test.cpp src/core/control.cpp src/core/campath.cpp src/platform/unix/connection.cpp $(HEADERS) Makefile
+CONTROL := $(foreach name,control campath killrules text,src/core/$(name).cpp) src/platform/unix/connection.cpp
+build/control_test: tests/control_test.cpp $(CONTROL) $(HEADERS) Makefile
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) tests/control_test.cpp src/core/control.cpp src/core/campath.cpp src/platform/unix/connection.cpp -o $@
+	$(CXX) $(CXXFLAGS) tests/control_test.cpp $(CONTROL) -o $@
 
 build/note_test: tests/note_test.cpp src/core/note.cpp src/platform/unix/locked_file.cpp $(HEADERS) Makefile
 	@mkdir -p build
@@ -53,9 +54,10 @@ build/class_table_test.dylib: tests/class_table_test.cpp src/platform/macos/clas
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/class_table_test.cpp src/platform/macos/class_table.cpp -o $@
 
-build/clean_test: tests/clean_test.cpp src/core/killfeed.cpp src/core/mute.cpp $(HEADERS) Makefile
+CLEAN := src/core/killfeed.cpp src/core/killrules.cpp src/core/mute.cpp src/core/text.cpp
+build/clean_test: tests/clean_test.cpp $(CLEAN) $(HEADERS) Makefile
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) tests/clean_test.cpp src/core/killfeed.cpp src/core/mute.cpp -o $@
+	$(CXX) $(CXXFLAGS) tests/clean_test.cpp $(CLEAN) -o $@
 
 build/fake_game: tests/fake_game.c Makefile
 	@mkdir -p build

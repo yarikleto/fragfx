@@ -103,10 +103,32 @@ The panel on the right also chooses what the game shows and plays:
 | --- | --- |
 | HUD | Everything, only the list of kills, the list with the crosshair (**Crosshair**), or nothing |
 | Only kills of | The list shows only the kills of the player that you watch now, also if you watch somebody else later |
-| Kills stay | Kills do not disappear from the list. After a jump it starts empty |
+| Red frame for | The kills of the player that you watch now have a red frame, and those of the others appear too |
+| Kills stay | Kills do not disappear from the list. After a jump or a new round it starts empty |
+| On the screen for, With a red frame | How many seconds of the match usual kills stay, and those with a red frame |
+| Numbers of the players | Shows the number that the game has given to each player, with the name or instead of it |
 | Mute | Leaves out radio messages, the announcer, the music or voice chat |
 
 You see and hear the change at once. A recording and a clip that you make here get the same.
+
+#### Hide or change single kills
+
+Open **Rules and single kills** and play the demo. The last kills appear in a list, with those that are hidden crossed out.
+
+- **Hide kills like this** hides all kills of this player with this weapon.
+- **Change** opens a window. At the top you see for which kills the change is, and below it what happens to them: another name, another weapon, other icons, a red frame, or no kill at all. Change only what you need and click **Save rule**.
+
+Both make a rule, and you see it below the kills. **Edit**, **Up**, **Down** and **Delete** change the list. For each kill, the first rule that fits is used, so put special rules above general ones. **New rule** starts with an empty window.
+
+Rules change what the kill feed shows. The scoreboard and the names in the match stay as they are.
+
+**Make up a kill** shows a kill that did not happen. Choose at least the victim and the weapon, and click **Show it now**. It appears at once in the game, so start the recording before that. A made-up kill does not become a part of a clip that you make here. For clips, write it into a [job file](/guides/render-jobs#change-the-kill-feed).
+
+#### Mute single sounds
+
+Open **Single sounds** and play the demo. The last sounds appear with the names of their files. Click one, and it is muted from the next time on. Click it again to hear it.
+
+To mute more at once, type a part of the name, such as `weapons/awp`, and press <kbd>Return</kbd>. The cross next to a name takes it back.
 
 ### Record what you see
 

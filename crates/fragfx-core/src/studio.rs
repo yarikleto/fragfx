@@ -2,6 +2,7 @@
 use crate::campath::{self, Point};
 use crate::demo::Demo;
 use crate::job::{self, Look};
+use crate::killrules::{self, Options};
 use crate::platform::{self, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -19,6 +20,7 @@ const ANSWER: Duration = Duration::from_secs(5);
 const MOST_UNDO: usize = 200;
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct GameState {
     pub playing: bool,
     pub tick: i64,
@@ -38,7 +40,16 @@ pub struct GameState {
     pub kills: String,
     /// Kills stay in the kill feed.
     pub keep: bool,
+    /// SteamID64 of the player whose kills are marked, or 0.
+    pub mark: String,
+    /// 0: as the game has it.
+    pub kill_seconds: f64,
+    pub own_kill_seconds: f64,
+    pub rules: Vec<Options>,
+    /// Whether players in the kill feed have their number: on, only or off.
+    pub numbers: String,
     pub muted: Vec<String>,
+    pub muted_names: Vec<String>,
     pub recording: String,
     pub seconds: f64,
 }
@@ -46,15 +57,20 @@ pub struct GameState {
 impl GameState {
     /// What is seen and heard now, or None without the game.
     pub fn look(&self) -> Option<Look> {
-        let hud = job::hud(&self.hud).ok()?;
-        let feed = hud != "none";
-        Some(Look {
-            hud,
-            kills_of: job::account(&self.kills).filter(|_| feed),
-            keep_kills: self.keep && feed,
+        let seconds = |seconds: f64| Some(seconds).filter(|s| *s > 0.0);
+        let look = Look {
+            hud: job::hud(&self.hud).ok()?,
+            kills_of: job::account(&self.kills),
+            keep_kills: self.keep,
+            mark_kills_of: job::account(&self.mark),
+            kill_seconds: seconds(self.kill_seconds),
+            own_kill_seconds: seconds(self.own_kill_seconds),
+            kill_rules: self.rules.clone(),
             mute: self.sounds()?,
+            mute_sounds: self.muted_names.clone(),
             ..Look::default()
-        })
+        };
+        Some(look.fitting())
     }
 
     fn sounds(&self) -> Option<Vec<&'static str>> {
@@ -92,6 +108,9 @@ pub struct Shown {
     pub range: Option<[i64; 2]>,
     pub can_undo: bool,
     pub recorded: Option<Recorded>,
+    /// The last kills and sounds, as the game tells them while they are watched.
+    pub kills: Value,
+    pub sounds: Value,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -267,6 +286,8 @@ impl Studio {
                         *answer = Some(problem.unwrap_or_default());
                     }
                 }
+                "kills" => s.shown.kills = value.clone(),
+                "sounds" => s.shown.sounds = value.clone(),
                 "recorded" => s.shown.recorded = Recorded::deserialize(value).ok(),
                 _ => {}
             }
@@ -367,6 +388,71 @@ impl Studio {
     pub fn mute(&self, sounds: &[String]) -> Result<(), String> {
         let sounds = job::sounds(&sounds.iter().map(String::as_str).collect::<Vec<_>>())?;
         self.ask(&format!("afx_mute {}", if sounds.is_empty() { "none".into() } else { sounds.join(" ") }))
+    }
+
+    /// Whether the game tells its last kills and sounds.
+    pub fn watch(&self, kills: bool, sounds: bool) -> Result<(), String> {
+        let connected = self.change(|s| {
+            if !kills {
+                s.shown.kills = Value::Null;
+            }
+            if !sounds {
+                s.shown.sounds = Value::Null;
+            }
+            s.link_is_on()
+        });
+        if !connected && !kills && !sounds {
+            return Ok(());
+        }
+        self.ask(&format!("@watch {} {}", i32::from(kills), i32::from(sounds)))
+    }
+
+    /// Gives the kills of this player a red frame, or nobody's.
+    pub fn mark_kills_of(&self, player: Option<&str>) -> Result<(), String> {
+        let Some(player) = player else { return self.ask("afx_killfeed mark none") };
+        let account = job::account(player).ok_or("Bots cannot be chosen.")?;
+        self.ask(&format!("afx_killfeed mark {}", job::steam_id(account)))
+    }
+
+    /// None: as long as the game keeps them.
+    pub fn kill_seconds(&self, own: bool, seconds: Option<f64>) -> Result<(), String> {
+        let name = if own { "own-seconds" } else { "seconds" };
+        self.ask(&format!("afx_killfeed {name} {}", seconds.map_or("default".into(), |s| s.to_string())))
+    }
+
+    pub fn kill_numbers(&self, choice: &str) -> Result<(), String> {
+        self.ask(&format!("afx_killfeed numbers {}", if ["on", "only"].contains(&choice) { choice } else { "off" }))
+    }
+
+    /// Puts a rule in the place of another one, counted from 0, or behind all others.
+    pub fn set_kill_rule(&self, position: Option<usize>, rule: &Options) -> Result<(), String> {
+        let rule = killrules::checked(rule, false)?;
+        let words = killrules::words(&rule);
+        let Some(position) = position else { return self.ask(&format!("afx_killfeed rule add {words}")) };
+        let old = self.lock().shown.game.rules.get(position).cloned().unwrap_or_default();
+        let gone = old.iter().filter(|(name, _)| !rule.iter().any(|(kept, _)| kept == name));
+        let gone: String = gone.map(|(name, _)| format!(" -{name}")).collect();
+        self.ask(&format!("afx_killfeed rule edit {} {words}{gone}", position + 1))
+    }
+
+    pub fn move_kill_rule(&self, from: usize, to: usize) -> Result<(), String> {
+        self.ask(&format!("afx_killfeed rule move {} {}", from + 1, to + 1))
+    }
+
+    /// None: all of them.
+    pub fn remove_kill_rule(&self, position: Option<usize>) -> Result<(), String> {
+        self.ask(&position.map_or("afx_killfeed rule clear".into(), |p| format!("afx_killfeed rule remove {}", p + 1)))
+    }
+
+    pub fn show_fake_kill(&self, kill: &Options) -> Result<(), String> {
+        self.ask(&format!("afx_killfeed fake {}", killrules::words(&killrules::checked(kill, true)?)))
+    }
+
+    pub fn mute_sound(&self, name: &str, on: bool) -> Result<(), String> {
+        if !killrules::is_sound_name(name) {
+            return Err("This is not a part of the name of a sound.".into());
+        }
+        self.ask(&format!("afx_mute {} \"{name}\"", if on { "add" } else { "remove" }))
     }
 
     pub fn add_point(&self) -> Result<(), String> {
@@ -482,6 +568,7 @@ impl Inner {
     fn lost(&mut self) {
         (self.connection, self.heard) = (None, None);
         (self.shown.link, self.shown.busy, self.shown.game) = (Link::None, false, GameState::default());
+        (self.shown.kills, self.shown.sounds) = (Value::Null, Value::Null);
         (self.opening, self.settled, self.game_points) = (false, false, None);
         (self.next_line, self.path_line, self.move_line, self.last_answer) = (0, 0, 0, 0);
     }
@@ -633,7 +720,8 @@ mod tests {
             let state = json!({
                 "playing": false, "tick": 0, "total": 0, "paused": false, "moving": false, "camera": "off",
                 "position": [0, 0, 0], "angles": [0, 0, 0], "fov": 90, "speed": 400, "watched": "0", "hud": "full",
-                "kills": "0", "keep": false, "muted": [],
+                "kills": "0", "keep": false, "mark": "0", "killSeconds": 0, "ownKillSeconds": 0, "rules": [],
+                "numbers": "off", "muted": [], "mutedNames": [],
                 "recording": "off", "seconds": 0
             });
             let mut stand = Stand { listener, lines: BufReader::new(stream), state };
@@ -873,9 +961,20 @@ mod tests {
         let look = until(&studio, |s| s.game.playing).game.look().unwrap();
         assert_eq!((look.hud, look.kills_of, look.keep_kills), ("crosshair", Some(39734273), true));
         assert_eq!(look.mute, ["radio", "music"]);
+        let rule = json!([["weapon", "knife*"], ["show", "no"]]);
+        game.state(json!({"mark": player, "killSeconds": 3, "rules": [rule], "mutedNames": ["weapons/awp"]}));
+        let look = until(&studio, |s| !s.game.rules.is_empty()).game.look().unwrap();
+        assert_eq!((look.mark_kills_of, look.kill_seconds, look.own_kill_seconds), (Some(39734273), Some(3.0), None));
+        assert_eq!(
+            (killrules::words(&look.kill_rules[0]).as_str(), &look.mute_sounds[0][..]),
+            ("weapon=\"knife*\" show=\"no\"", "weapons/awp")
+        );
         game.state(json!({"hud": "none"}));
         let look = until(&studio, |s| s.game.hud == "none").game.look().unwrap();
-        assert_eq!((look.kills_of, look.keep_kills), (None, false));
+        assert_eq!(
+            (look.kills_of, look.keep_kills, look.kill_rules.len(), look.mute_sounds.len()),
+            (None, false, 0, 1)
+        );
 
         let asked = thread::spawn(move || {
             studio.kills_of(Some(player)).unwrap();
@@ -884,13 +983,76 @@ mod tests {
             studio.mute(&["voice".into(), "radio".into()]).unwrap();
             studio.mute(&[]).unwrap();
             assert!(studio.kills_of(Some("0")).is_err() && studio.mute(&["steps".into()]).is_err());
+
+            let options =
+                |list: &[(&str, &str)]| list.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect::<Options>();
+            studio.mark_kills_of(Some(player)).unwrap();
+            studio.mark_kills_of(None).unwrap();
+            studio.kill_seconds(false, Some(2.5)).unwrap();
+            studio.kill_seconds(true, None).unwrap();
+            studio.kill_numbers("only").unwrap();
+            studio.set_kill_rule(None, &options(&[("killer", "#3"), ("killer-name", "A B")])).unwrap();
+            studio.set_kill_rule(Some(0), &options(&[("show", "no")])).unwrap();
+            studio.move_kill_rule(1, 0).unwrap();
+            studio.remove_kill_rule(Some(1)).unwrap();
+            studio.remove_kill_rule(None).unwrap();
+            studio.show_fake_kill(&options(&[("victim", "#4"), ("weapon", "awp")])).unwrap();
+            studio.mute_sound("weapons/a b", true).unwrap();
+            studio.mute_sound("weapons/a b", false).unwrap();
+            assert!(studio.set_kill_rule(None, &options(&[("show", "maybe")])).unwrap_err().contains("show must be"));
+            assert!(studio.set_kill_rule(None, &options(&[("killer-name", "a\" show=\"no")])).is_err());
+            assert!(
+                studio.show_fake_kill(&options(&[("weapon", "awp")])).is_err() && studio.mute_sound("*", true).is_err()
+            );
         });
-        for command in
-            ["killfeed player 76561198000000001", "killfeed all", "killfeed keep on", "mute radio voice", "mute none"]
-        {
+        for command in [
+            "killfeed player 76561198000000001",
+            "killfeed all",
+            "killfeed keep on",
+            "mute radio voice",
+            "mute none",
+            "killfeed mark 76561198000000001",
+            "killfeed mark none",
+            "killfeed seconds 2.5",
+            "killfeed own-seconds default",
+            "killfeed numbers only",
+            "killfeed rule add killer=\"#3\" killer-name=\"A B\"",
+            "killfeed rule edit 1 show=\"no\" -weapon",
+            "killfeed rule move 2 1",
+            "killfeed rule remove 2",
+            "killfeed rule clear",
+            "killfeed fake victim=\"#4\" weapon=\"awp\"",
+            "mute add \"weapons/a b\"",
+            "mute remove \"weapons/a b\"",
+        ] {
             assert_eq!(game.next(), format!("afx_{command}"));
         }
         asked.join().unwrap();
+    }
+
+    #[test]
+    fn kills_and_sounds_are_shown_while_they_are_watched() {
+        let place = place();
+        let studio = place.studio();
+        let mut game = place.game();
+        game.state(json!({"playing": true}));
+        until(&studio, |s| s.game.playing);
+        let asked = thread::spawn({
+            let studio = studio.clone();
+            move || studio.watch(true, true)
+        });
+        assert_eq!(game.next(), "@watch 1 1");
+        asked.join().unwrap().unwrap();
+        game.say(&json!({"kills": [{"id": 1}]}));
+        game.say(&json!({"sounds": [{"name": "a"}]}));
+        until(&studio, |s| s.kills[0]["id"] == 1 && s.sounds[0]["name"] == "a");
+        let asked = thread::spawn({
+            let studio = studio.clone();
+            move || studio.watch(true, false)
+        });
+        assert_eq!(game.next(), "@watch 1 0");
+        asked.join().unwrap().unwrap();
+        assert!(studio.shown().sounds.is_null() && studio.shown().kills.is_array());
     }
 
     #[test]

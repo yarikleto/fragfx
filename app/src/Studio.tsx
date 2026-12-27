@@ -1,8 +1,9 @@
 import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { backend, type Match, type Sound, type State } from './backend'
-import { Check, Choice, HudChoice, Icon, MutedSounds, Slider, SwapButton } from './parts'
+import { backend, type Match, type State } from './backend'
+import { KillFeed, Sounds } from './KillFeed'
+import { Check, Choice, HudChoice, Icon, Slider, SwapButton } from './parts'
 import { newStep, studio, studioDialogs, studioLatest, studioNow, studioWindow, useStudio, type Point, type StudioState } from './studio-state'
 import { clock, playerOf, roundAt, Timeline, useView } from './Timeline'
 
@@ -109,7 +110,7 @@ function Desk({ state, match, active }: { state: State; match: Match; active: bo
     if (!active) return
     const onKey = (e: KeyboardEvent) => {
       const at = e.target as HTMLElement
-      if (at.matches('input:not([type=range], [type=radio], [type=checkbox]), select')) return
+      if (at.matches('input:not([type=range], [type=radio], [type=checkbox]), select') || document.querySelector('[role=dialog]')) return
       if (e.metaKey && e.key === 'z' && !e.shiftKey) {
         e.preventDefault()
         setChosen(undefined)
@@ -292,25 +293,13 @@ function Camera({ match, points, chosen, onRemove, onAdd, onPlayPath }: { match:
 
 const turn = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180
 
-const nothingMuted: Sound[] = []
-
 function Look({ match }: { match: Match }) {
   const hud = useStudio((s) => s.game.hud) || 'full'
-  const kills = useStudio((s) => s.game.kills) || '0'
-  const keep = useStudio((s) => s.game.keep) ?? false
-  const muted = useStudio((s) => s.game.muted) ?? nothingMuted
-  const watched = playerOf(match, useStudio((s) => s.game.watched))
-  const chosen = kills === '0' ? undefined : (playerOf(match, kills)?.name ?? kills)
   return (
     <>
       <div data-control="hud"><HudChoice value={hud} onChange={(choice) => studio({ do: 'hud', choice })} /></div>
-      <fieldset className="checks" disabled={hud === 'none'}>
-        <legend>Kill feed</legend>
-        <Check control="kills-of" label={chosen ? `Only kills of ${chosen}` : watched ? `Only kills of ${watched.name}` : 'Only one player’s kills. Watch the player first'}
-          value={!!chosen} disabled={!chosen && !watched?.steamId} onChange={(on) => studio({ do: 'killsOf', player: on ? watched!.steamId : null })} />
-        <Check control="keep-kills" label="Kills stay" value={keep} onChange={(on) => studio({ do: 'keepKills', on })} />
-      </fieldset>
-      <div data-control="mute"><MutedSounds value={muted} onChange={(sounds) => studio({ do: 'mute', sounds })} /></div>
+      <KillFeed match={match} disabled={hud === 'none'} />
+      <Sounds />
     </>
   )
 }

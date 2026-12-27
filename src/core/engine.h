@@ -1,5 +1,6 @@
 // Access to the running game. The platform part supplies FindFactory(); the rest is shared.
 #pragma once
+#include "killrules.h"
 #include "sdk.h"
 #include <cstdint>
 #include <string>
@@ -29,13 +30,15 @@ Demo GetDemo();
 bool AllowSlowFrames(bool on);
 double GetExactTick(); // where the picture being drawn is between two demo ticks; whole ticks if unknown
 
-constexpr uint64_t kFirstSteamId = 76561197960265728ull; // SteamID64 of account 0
+using killrules::kFirstSteamId;
 struct Player {
-    uint64_t steamId;
+    uint64_t steamId; // 0 for bots
     std::string name;
     int userId; // what events of the game call the player
+    int key;    // the number key that shows this player's view, or -1
 };
-std::vector<Player> GetPlayers(); // people only, without bots and GOTV
+std::vector<Player> GetPlayers(); // without GOTV
+int GetWatchedUserId();           // the player whose view is shown, or 0
 uint64_t GetWatchedPlayer();      // SteamID64 of the player whose view is shown, or 0
 
 enum SpectatorMode { kFirstPerson = 4, kChase = 5 }; // as in the command spec_mode
@@ -49,9 +52,17 @@ bool HasInput();
 using ViewCallback = bool (*)(float *position, float *angles, float *fov);
 bool HookView(ViewCallback callback);
 
-// Asked for every kill how the kill feed shows it, and in every frame whether old kills may disappear.
-enum class Kill { Hidden, Shown, Marked }; // marked with a red frame, like the kills of the person who plays
-bool HookKills(Kill (*shows)(int killerUserId), bool (*expires)());
-// Asked for every sound that begins, with the name of its file.
+// How long kills stay. 0: as the game has it.
+struct KillSeconds {
+    double usual = 0, own = 0; // own: kills with a mark
+};
+struct KillFeed {
+    killrules::Change (*change)(const killrules::Kill &kill);
+    KillSeconds (*seconds)();
+    bool (*expires)(); // asked in every frame: may old kills disappear
+};
+bool HookKills(const KillFeed &feed);
+void ShowKill(const killrules::Change &kill); // one that did not happen; needs HookKills
+// Asked for every sound that begins, with the name of its file. Comes from several threads.
 bool HookSounds(bool (*plays)(const char *file));
 } // namespace engine
