@@ -20,7 +20,6 @@ constexpr const char *kAll = "all", *kNone = "none", *kQueue = "mat_queue_mode";
 
 layers::List g_layers;
 std::string g_shown = kNone;
-int g_version = 0;
 
 layers::List Visible() {
     if (g_shown == kAll) return g_layers;
@@ -29,9 +28,10 @@ layers::List Visible() {
 }
 
 // While a recording runs, the window gets the layer later, so that the usual video has the usual picture.
-const cutout::Bgra *Instead(const passes::Frame &frame) {
+const cutout::Bgra *Instead() {
     const layers::List visible = Visible();
-    return visible.empty() || !recorder::IsIdle() ? nullptr : &layerpictures::ForWindow(visible, frame);
+    const passes::Frame *frame = visible.empty() || !recorder::IsIdle() ? nullptr : passes::Latest(layers::MakePlan(visible));
+    return frame ? &layerpictures::ForWindow(visible, *frame) : nullptr;
 }
 
 // With a thread of its own the game would still draw one pass while the next one is prepared.
@@ -42,12 +42,6 @@ void DrawOnMainThread(bool on) {
     isOn = on;
 }
 
-bool WantsHudOfUsual(const layers::List &list) {
-    for (const layers::Layer &layer : list)
-        if (layer.kind == layers::Kind::Clean && layer.hud && layer.weapon) return true;
-    return false;
-}
-
 void PrintList() {
     if (g_layers.empty()) console::Print("There are no layers.\n");
     for (size_t i = 0; i < g_layers.size(); i++) {
@@ -56,8 +50,8 @@ void PrintList() {
         for (const std::string &setting : layers::SettingsOf(layer.kind)) line += ", " + setting + " " + layers::Value(layer, setting);
         console::Print("%s\n", line.c_str());
     }
-    const int passes = layers::MakePlan(g_layers).Passes();
-    if (passes) console::Print("The game draws each picture %d times.\n", passes + 1);
+    const int drawings = layers::Drawings(g_layers);
+    if (drawings > 1) console::Print("While recording, the game draws each picture %d times.\n", drawings);
     if (g_shown != kNone) console::Print("Shown in the window: %s\n", g_shown.c_str());
 }
 
@@ -66,13 +60,11 @@ void PrintList() {
 namespace layering {
 
 const layers::List &Now() { return g_layers; }
-int Version() { return g_version; }
 const std::string &Shown() { return g_shown; }
 
 bool Set(const layers::List &list, std::string &error) {
     if (!list.empty() && !passes::Hook()) return error = kUnsupported, false;
     g_layers = list;
-    g_version++;
     if (g_shown != kNone && Visible().empty()) g_shown = kNone;
     return true;
 }
@@ -86,12 +78,11 @@ bool Show(const std::string &name, std::string &error) {
         if (name != kAll && !layers::Find(g_layers, name)) return layers::Edit(ignored, {"remove", name}, error), error += ".", false;
     }
     g_shown = name;
-    g_version++;
     return true;
 }
 
 void OnTick() {
-    if (g_shown != kNone && !engine::GetDemo().playing) g_shown = kNone, g_version++;
+    if (g_shown != kNone && !engine::GetDemo().playing) g_shown = kNone;
     layers::List drawn = Visible();
     const layers::List &recorded = recorder::Layers();
     if (drawn.empty() && recorded.empty()) {
@@ -103,13 +94,13 @@ void OnTick() {
     if (recorder::IsStarted()) drawn.insert(drawn.end(), recorded.begin(), recorded.end());
     if (drawn.empty()) return passes::Stop();
     passes::ShowInstead(Instead);
-    passes::Want(layers::MakePlan(drawn), WantsHudOfUsual(drawn));
+    passes::Want(layers::MakePlan(drawn));
 }
 
 void OnFrame(void *window) {
     if (g_shown == kNone || recorder::IsIdle()) return;
-    const passes::Frame *frame = passes::Latest();
     const layers::List visible = Visible();
+    const passes::Frame *frame = passes::Latest(layers::MakePlan(visible));
     if (!frame || visible.empty()) return;
     static const auto drawableSize = reinterpret_cast<void (*)(void *, int *, int *)>(dlsym(RTLD_DEFAULT, "SDL_GL_GetDrawableSize"));
     int width = 0, height = 0;

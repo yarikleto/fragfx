@@ -62,7 +62,7 @@ export type StudioState = {
   flight: FlightSetting[] | null
   range: Range | null
   canUndo: boolean
-  recorded: { file: string; seconds: number; problem: string | null; /** Their files. */ layers: string[] } | null
+  recorded: { seconds: number; problem: string | null; /** The video and its layers. After a problem, what there is of them. */ files: string[] } | null
   /** Only while they are watched. */
   kills: SeenKill[] | null
   sounds: HeardSound[] | null

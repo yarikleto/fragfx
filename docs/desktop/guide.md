@@ -200,7 +200,7 @@ A layer is a part of the picture as a file of its own: only the players, or only
 
 The button next to the eye opens the settings of a layer. You can leave out the weapon in the hands, choose a green background for a program that cannot read transparency, set which distances are black and white, or give the file another name. **Add another one with other settings** gives you the same layer twice, for example with two distances. You can have up to 8 layers.
 
-Under the list you see how many times the game draws each picture. The more often, the longer a recording takes. **Players** and **HUD** also make [large files](/commands/afx_layer#speed-and-size).
+Under the list you see how many times the game draws each picture while it records. The more often, the longer a recording takes. **Players** and **HUD** also make [large files](/commands/afx_layer#speed-and-size).
 
 FragFX keeps the layers of Studio for the next start. The ones in **Match** are apart from them: they are for the clips that you make there from then on. **Export** shows the layers of each clip.
 
@@ -299,9 +299,9 @@ Drop it into the window, then click **Render**. You can drop several. Size, fram
 | You want to | Do this |
 | --- | --- |
 | Change a job file | Save your changes and drop the file into the window again. It takes the place of the old one |
-| Record a finished clip again | Delete its video, then drop the job file into the window again |
+| Record a finished clip again | Delete its video and the files of its layers, then drop the job file into the window again |
 
-If a video from the list is already there, FragFX shows it as finished and keeps it.
+If a video from the list is already there with all its layers, FragFX shows the clip as finished and keeps the files. If only some of them are there, it tells you which file to move or delete.
 
 FragFX also saves the clips that you make from a demo as a job file, next to their videos. The [CLI](/cli/reference#fragfx-render) can render it.
 

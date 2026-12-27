@@ -29,6 +29,7 @@ If CS:GO crashes while you record with [`afx_record`](/commands/afx_record), sta
 
 - It saves what was recorded until the crash as a new video next to the old name, for example `clip (recovered).mp4`, and prints where it is. This video has no sound.
 - It does the same with [layers](/commands/afx_layer), for example `clip players (recovered).mov`.
+- Files that were complete already stay as they are.
 - It removes the temporary files of that recording.
 
 Sometimes the picture is damaged too. Then FragFX tells you that the recording is lost.

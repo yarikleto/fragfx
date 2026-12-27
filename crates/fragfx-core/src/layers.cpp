@@ -26,11 +26,11 @@ extern "C" void fragfx_read_layers(const char *lines, size_t size, const char *v
     }
 }
 
-// How many times the game draws each picture for these layers.
+// How many times the game draws each picture while it records these layers.
 extern "C" int fragfx_count_drawings(const char *lines, size_t size) {
     std::string error;
     size_t wrong = 0;
-    return 1 + layers::MakePlan(ReadAll(lines, size, wrong, error)).Passes();
+    return layers::Drawings(ReadAll(lines, size, wrong, error));
 }
 
 // Calls `add` with every setting of every kind, and its usual value.

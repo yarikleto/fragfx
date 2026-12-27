@@ -551,13 +551,20 @@ impl App {
             }
             let clips = job.clips.iter().map(|c| {
                 let mut shown = show_clip(c, job.demo.tickrate);
-                if c.output.exists() {
+                let (there, missing): (Vec<_>, Vec<_>) = c.files().into_iter().partition(|file| file.exists());
+                if let ([first, ..], [_, ..]) = (&there[..], &missing[..]) {
+                    shown.state = ClipState::Failed;
+                    shown.note = Some(format!(
+                        "{} is already there, but not every file of this clip. Move or delete it to record the clip",
+                        first.file_name().unwrap_or_default().display()
+                    ));
+                } else if missing.is_empty() {
                     shown.state = ClipState::Ready;
                     match old_clips.iter().find(|o| o.output == c.output && o.state == ClipState::Ready) {
                         Some(o) => (shown.seconds, shown.note) = (o.seconds, o.note.clone()),
                         None => {
                             shown.note = Some(
-                                "recorded before; to record it again, delete the video and add the file again".into(),
+                                "recorded before; to record it again, delete its files and add the file again".into(),
                             )
                         }
                     }
@@ -1054,6 +1061,31 @@ mod tests {
         assert_eq!(job.clips.iter().map(|c| c.number).collect::<Vec<_>>(), [2, 3]);
         app.add_jobs(&[first]);
         assert!(problem(&app).contains("being rendered"), "{}", problem(&app));
+    }
+
+    #[test]
+    fn a_clip_is_ready_only_with_all_its_layers() {
+        let (folder, app) = new();
+        let folder = folder.path();
+        let file = write_job(folder, "a.json", &["1.mp4", "2.mp4", "3.mp4"]);
+        let job = fs::read_to_string(&file).unwrap().replacen('{', r#"{"layers": ["world", "hud"], "#, 1);
+        fs::write(&file, job).unwrap();
+        for there in ["1.mp4", "1 world.mp4", "1 hud.mov", "2.mp4", "2 hud.mov"] {
+            fs::write(folder.join(there), "").unwrap();
+        }
+        app.add_jobs(std::slice::from_ref(&file));
+        let state = |name: &str, state| (name.to_string(), state);
+        assert_eq!(
+            states(&app)[0],
+            [state("1.mp4", ClipState::Ready), state("2.mp4", ClipState::Failed), state("3.mp4", ClipState::Waiting)]
+        );
+        let note = app.shown().jobs[0].clips[1].note.clone().unwrap();
+        assert!(note.starts_with("2.mp4 is already there"), "{note}");
+
+        fs::remove_file(folder.join("2.mp4")).unwrap();
+        app.add_jobs(std::slice::from_ref(&file));
+        let note = app.shown().jobs[0].clips[1].note.clone().unwrap();
+        assert!(note.starts_with("2 hud.mov is already there"), "{note}");
     }
 
     #[test]

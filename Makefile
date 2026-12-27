@@ -76,7 +76,7 @@ build/layers_test: tests/layers_test.cpp $(LAYERS) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/layers_test.cpp $(LAYERS) -o $@
 
-CUTOUT := src/core/cutout.cpp src/core/layers.cpp src/core/text.cpp
+CUTOUT := $(foreach name,cutout layerpictures layers text,src/core/$(name).cpp)
 build/cutout_test: tests/cutout_test.cpp $(CUTOUT) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/cutout_test.cpp $(CUTOUT) -o $@

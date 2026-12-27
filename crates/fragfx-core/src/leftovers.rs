@@ -36,6 +36,13 @@ struct Part {
     muxed: PathBuf,
 }
 
+impl Part {
+    /// Where the picture is. The game removes the first file when it has completed the second.
+    fn kept(&self) -> &PathBuf {
+        if self.picture.exists() || !self.muxed.exists() { &self.picture } else { &self.muxed }
+    }
+}
+
 #[derive(Default)]
 struct Note {
     parts: Vec<Part>,
@@ -62,6 +69,8 @@ impl Note {
 
 enum Picture {
     Saved(PathBuf),
+    /// The game had completed it, with its sound.
+    Complete(PathBuf),
     Lost,
     /// It is good, but cannot be saved now.
     Stays(String),
@@ -82,10 +91,8 @@ fn end_recording(path: &Path, ffmpeg: &Result<PathBuf, String>, patience: Durati
         .map(|(part, _)| *part)
         .collect();
     for part in &note.parts {
-        remove(&part.muxed);
-        if !stays.iter().any(|kept| kept.picture == part.picture) {
-            remove(&part.picture);
-        }
+        let kept = stays.iter().any(|kept| kept.picture == part.picture).then(|| part.kept());
+        [&part.picture, &part.muxed].into_iter().filter(|file| Some(*file) != kept).for_each(|file| remove(file));
     }
     note.others.iter().for_each(|other| remove(other));
     let _ = file.set_len(0); // for a cleanup that has opened the note already and waits to lock it
@@ -105,14 +112,16 @@ fn end_recording(path: &Path, ffmpeg: &Result<PathBuf, String>, patience: Durati
 }
 
 fn tell(pictures: &[(&Part, Option<Picture>)]) -> Option<String> {
-    let (mut saved, mut lost, mut stays, mut problem) = (Vec::new(), Vec::new(), Vec::new(), None);
+    let (mut saved, mut complete, mut lost, mut stays) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut problem = None;
     for (part, picture) in pictures {
         match picture {
             None => {}
             Some(Picture::Saved(file)) => saved.push(file.display().to_string()),
+            Some(Picture::Complete(file)) => complete.push(file.display().to_string()),
             Some(Picture::Lost) => lost.push(part.video.as_deref().unwrap_or(&part.picture).display().to_string()),
             Some(Picture::Stays(why)) => {
-                stays.push(part.picture.display().to_string());
+                stays.push(part.kept().display().to_string());
                 problem.get_or_insert(why);
             }
         }
@@ -120,6 +129,10 @@ fn tell(pictures: &[(&Part, Option<Picture>)]) -> Option<String> {
     let mut told = Vec::new();
     if !saved.is_empty() {
         told.push(format!("What it had recorded until then is in {}, without sound.", saved.join(", ")));
+    }
+    if !complete.is_empty() {
+        let is = if complete.len() == 1 { "is" } else { "are" };
+        told.push(format!("{} {is} complete.", complete.join(", ")));
     }
     if !lost.is_empty() {
         let is = if lost.len() == 1 { "is" } else { "are" };
@@ -168,7 +181,20 @@ fn save(part: &Part, video: &Path, ffmpeg: &Result<PathBuf, String>, patience: D
     if part.picture.is_dir() {
         return save_folder(&part.picture, video);
     }
+    let free = || {
+        let [name, end] = [video.file_stem(), video.extension()].map(|part| part.unwrap_or_default().to_string_lossy());
+        free_name(video, &name, &format!(".{end}"))
+    };
     match File::open(&part.picture) {
+        Err(e) if e.kind() == ErrorKind::NotFound && part.muxed.exists() => {
+            let saved = free();
+            return match fs::rename(&part.muxed, &saved) {
+                Ok(()) => Picture::Complete(saved),
+                Err(e) => Picture::Stays(e.to_string()),
+            };
+        }
+        // A recording never begins with a file that exists, so this one is from it.
+        Err(e) if e.kind() == ErrorKind::NotFound && video.exists() => return Picture::Complete(video.into()),
         Err(e) if e.kind() == ErrorKind::NotFound => return Picture::Lost,
         Err(e) => return Picture::Stays(e.to_string()),
         Ok(_) => {}
@@ -194,8 +220,7 @@ fn save(part: &Part, video: &Path, ffmpeg: &Result<PathBuf, String>, patience: D
         .args(["-c", "copy"])
         .args(format)
         .arg(&part.muxed));
-    let [name, end] = [video.file_stem(), video.extension()].map(|part| part.unwrap_or_default().to_string_lossy());
-    let saved = free_name(video, &name, &format!(".{end}"));
+    let saved = free();
     match copied.and_then(|()| fs::rename(&part.muxed, &saved).map_err(|e| e.to_string())) {
         Ok(()) => Picture::Saved(saved),
         Err(problem) => Picture::Stays(problem),
@@ -344,6 +369,30 @@ mod tests {
         assert_eq!(crash.files(), ["a (recovered).mp4", "a hud (recovered).mov", "a v1.2 (recovered)", "mine.part"]);
         assert_eq!(frames(&crash.path("a hud (recovered).mov")), "30");
         assert_eq!(fs::read_dir(crash.path("a v1.2 (recovered)")).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn what_the_game_had_completed_is_kept_as_it_is() {
+        let crash = Crash::new("a.mp4");
+        fs::write(crash.path("a.part"), "with sound").unwrap();
+        for (layer, file) in [("a hud.mov", "a hud.mov"), ("a far", "a far.part-video")] {
+            add_layer(&crash, Some(layer), layer);
+            if layer == "a far" {
+                add_pictures(&crash, file)
+            } else {
+                fs::write(crash.path(file), "published").unwrap()
+            }
+        }
+        add_pictures(&crash, "a near");
+        add_layer(&crash, Some("a near"), "a near");
+        let told = crash.clean_up(&Err("ffmpeg not found".to_string()));
+        assert!(told[0].contains("a far (recovered), without sound") && !told[0].contains("lost"), "{told:?}");
+        for complete in ["a (recovered).mp4", "a hud.mov", "a near are complete"] {
+            assert!(told[0].contains(complete), "{told:?}");
+        }
+        assert_eq!(crash.files(), ["a (recovered).mp4", "a far (recovered)", "a hud.mov", "a near", "mine.part"]);
+        assert_eq!(fs::read(crash.path("a (recovered).mp4")).unwrap(), b"with sound");
+        assert_eq!(fs::read_dir(crash.path("a near")).unwrap().count(), 2);
     }
 
     #[test]

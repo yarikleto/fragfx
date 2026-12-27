@@ -9,7 +9,6 @@ namespace layering {
 // Main thread only.
 const layers::List &Now();
 bool Set(const layers::List &list, std::string &error);
-int Version();                 // changes with the list and with what is shown
 const std::string &Shown();    // the name of a layer, "all" or "none"
 bool Show(const std::string &name, std::string &error);
 

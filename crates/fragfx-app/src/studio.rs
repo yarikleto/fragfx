@@ -204,8 +204,7 @@ pub fn open_camera_file(app: State<Arc<App>>, window: WebviewWindow, kind: FileK
 #[tauri::command(async)]
 pub fn show_recording(app: State<Arc<App>>, handle: AppHandle) {
     if let Some(recorded) = app.studio.shown().recorded {
-        let files = [recorded.file].into_iter().chain(recorded.layers);
-        app.show_if_failed(handle.opener().reveal_items_in_dir(files).map_err(|e| e.to_string()));
+        app.show_if_failed(handle.opener().reveal_items_in_dir(recorded.files).map_err(|e| e.to_string()));
     }
 }
 

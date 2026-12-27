@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <fstream>
 #include <set>
+#include <tuple>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -66,6 +67,13 @@ static std::string Record(take::Take &take, size_t tracks, int frames) {
         if (!take.WriteFrame(pictures, error)) return error;
     return "";
 }
+// Works like ffmpeg, but fails when it completes a file.
+static std::string FailsToComplete(const std::string &folder) {
+    const std::string path = folder + ".ffmpeg";
+    std::ofstream(path) << "#!/bin/bash\ncase \"$*\" in *pipe:0*) exec \"" << encoder::Ffmpeg() << "\" \"$@\";; esac\nexit 228\n";
+    chmod(path.c_str(), 0755);
+    return path;
+}
 // Works like ffmpeg, but the disk is full for one of the files.
 static std::string FullDiskFor(const std::string &folder, const std::string &file) {
     const std::string path = folder + ".ffmpeg";
@@ -104,6 +112,13 @@ static void ExistingFiles() {
         std::string error;
         const bool ok = take.Prepare(at + "ace.mp4", Layers({"clean", layer}), Settings(Preset::H264, false), error);
         Expect(std::string("refuses because of ") + taken, !ok && error == at + taken + " already exists." && Files(at) == Names({taken}));
+    }
+    for (const auto &[one, other, same] : {std::tuple{"clean name=\"Дым\"", "world name=\"дым\"", "ace дым.mp4"}, {"players name=x", "depth name=x.mov as=exr", "ace x.mov"}}) {
+        const std::string at = NewFolder();
+        take::Take take;
+        std::string error;
+        const bool ok = take.Prepare(at + "ace.mp4", Layers({one, other}), Settings(Preset::H264, false), error);
+        Expect(std::string("refuses ") + one + " and " + other, !ok && error == "two layers would have the same file: " + at + same + ". Give one of them another name." && Files(at).empty());
     }
     const std::string at = NewFolder();
     take::Take take;
@@ -151,6 +166,28 @@ static void Problems() {
         else
             Expect("the other files are kept, equally long: " + frames, Files(at) == Names({"a.mp4", "a world.mp4"}) &&
                                                                             Probe(at + "a.mp4") == "h264,High," + frames && Probe(at + "a world.mp4") == "h264,High," + frames);
+    }
+    for (const bool job : {false, true}) {
+        const std::string at = NewFolder();
+        take::Settings settings = Settings(Preset::H264, job);
+        settings.ffmpeg = FailsToComplete(at);
+        take::Take take;
+        take.Prepare(at + "a.mp4", both, settings, error);
+        Record(take, 3, 12);
+        const take::Outcome done = take.Finish("", "");
+        Expect("a file that cannot be completed is told: " + done.error, done.error == "ffmpeg failed (exit code 228): No space left on device");
+        if (job) Expect("nothing of this clip stays", done.saved.empty() && Files(at).empty());
+        else Expect("the picture is kept", done.saved.size() == 3 && Files(at) == Names({"a.mp4", "a world.mp4", "a hud.mov"}) && Probe(at + "a.mp4") == "h264,High,12");
+    }
+    for (const bool layered : {false, true}) {
+        const std::string at = NewFolder();
+        take::Settings settings = Settings(Preset::H264, false);
+        settings.spare = ~0ull;
+        take::Take take;
+        take.Prepare(at + "a.mp4", layered ? both : List{}, settings, error);
+        Expect(layered ? "ends before the disk is full" : "without layers it does not look at the disk", Record(take, layered ? 3 : 1, 5) == (layered ? "the disk is almost full" : ""));
+        take.Finish("", "");
+        Expect("with the right files", Files(at) == (layered ? Names{} : Names{"a.mp4"}));
     }
     const std::string at = NewFolder();
     take::Take take;

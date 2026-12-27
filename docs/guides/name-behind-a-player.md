@@ -66,7 +66,7 @@ The **Timeline** is the area at the bottom. It has one row for each video, calle
 
 - **The name is in front of the player.** The order of the tracks is wrong. From top to bottom it must be: players, name, map, usual video.
 - **You see only the players on black.** Your program cannot read the transparency of ProRes 4444. Open the settings of the layer **Players** in FragFX, choose the green background, and render again. Then remove the green with the effect that is called chroma key or green screen.
-- **You see bright outlines of players on the walls.** The game shows spectators where hidden players are, and these outlines belong to the layer **Players**. To record without them, open the moment in Studio, type `spec_show_xray 0` in the [console](/guides/first-recording) of the game, press Enter, and record there. In a job file, write `"game_settings": { "spec_show_xray": 0 }` in the clip. [More about game settings](/guides/render-jobs#game-settings)
+- **You see bright outlines of players on the walls.** The game shows spectators where hidden players are, and these outlines belong to the layer **Players**. To make the clip without them, click **Kill feed, sounds, game settings** in **Export** before you render, and write `spec_show_xray 0` into **Game settings**. In Studio, type the same in the [console](/guides/first-recording) of the game and press Enter
 - **There is a dark or bright line around the players.** See [Dark or bright edges](/commands/afx_layer#dark-or-bright-edges).
 - **The weapon in the hands covers the name.** Open the settings of the layer **Players** and switch off **With the weapon in the hands**. The usual video still has it.
 

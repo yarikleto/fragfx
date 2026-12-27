@@ -185,12 +185,13 @@ function Record({ state }: { state: State }) {
   const recorded = useStudio((s) => s.recorded)
   const layers = useStudio((s) => s.game.layers.filter((l) => l.record !== 'off').length) ?? 0
   const { preset, fps, slow } = state.settings.clips
+  const showInFinder = <button type="button" className="link" onClick={studioDialogs.showRecording}>Show in Finder</button>
   return (
     <div className="row end">
       <span className="note" aria-live="polite">
         {on ? `${seconds!.toFixed(1)} s of video`
-          : recorded?.problem ? <span className="warning">{recorded.problem}</span>
-            : recorded ? <>Saved {recorded.file.split('/').at(-1)}{recorded.layers.length > 0 && ` and ${layersText(recorded.layers.length)}`}. <button type="button" className="link" onClick={studioDialogs.showRecording}>Show in Finder</button></>
+          : recorded?.problem ? <><span className="warning">{recorded.problem.replace(/\.?$/, '.')}</span>{recorded.files.length > 0 && <> What was recorded until then is saved. {showInFinder}</>}</>
+            : recorded ? <>Saved {recorded.files[0]?.split('/').at(-1)}{recorded.files.length > 1 && ` and ${layersText(recorded.files.length - 1)}`}. {showInFinder}</>
               : <span className="format">{preset === 'prores' ? 'ProRes' : 'H.264'}, {fps} fps{slow > 1 && `, ${slow}x slower`}{layers > 0 && `, ${layersText(layers)}`}</span>}
       </span>
       <button type="button" className="record" data-control="record" aria-pressed={!!on} title={`Videos are saved in ${state.clipFolder}. Format and folder are chosen in Export, the speed in Match.`} onClick={() => studio({ do: 'record' })}>

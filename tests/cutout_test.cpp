@@ -1,5 +1,6 @@
 // Transparency, colors and distances from made-up pictures.
 #include "../src/core/cutout.h"
+#include "../src/core/layerpictures.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -48,7 +49,59 @@ static int WorstOver(const Straight &cut, const Bgra &world, const Bgra &clean) 
     return int(std::ceil(worst - 0.01));
 }
 
+static layers::List Layers(std::initializer_list<const char *> lines) {
+    layers::List list;
+    std::string error;
+    for (const char *line : lines)
+        if (!layers::Read(list, line, error)) Expect(line + (": " + error), false);
+    return list;
+}
+// Has only the pictures of the plan, as in the game when the layers change before the next frame.
+static passes::Frame FrameFor(const layers::List &list) {
+    passes::Frame f;
+    f.plan = layers::MakePlan(list);
+    f.width = 8, f.height = 6, f.nearest = 7, f.farthest = 9000;
+    static unsigned long long number = 0;
+    f.number = ++number;
+    const layers::Plan &p = f.plan;
+    const Bgra picture(8 * 6 * 4, 90);
+    const std::vector<float> depth(8 * 6, 0.5f);
+    const Both both{Bgra(picture.size(), 0), Bgra(picture.size(), 200)};
+    for (auto &[wanted, into] : {std::pair{p.usual, &f.usual}, {p.clean, &f.clean}, {p.withoutWeapon, &f.withoutWeapon}, {p.withoutWeaponHud, &f.withoutWeaponHud}, {p.world, &f.world}, {p.worldHud, &f.worldHud}})
+        if (wanted) *into = picture;
+    for (auto &[wanted, into] : {std::pair{p.depth, &f.depth}, {p.depthWithoutWeapon, &f.depthWithoutWeapon}, {p.worldDepth, &f.worldDepth}})
+        if (wanted) *into = depth;
+    if (p.players) f.figures = {both, both, both};
+    if (p.hud) f.hud = both;
+    return f;
+}
+
+static void ChangedLayers() {
+    const std::vector<layers::List> kLists = {
+        Layers({"clean"}), Layers({"clean weapon=off"}), Layers({"clean hud=on"}), Layers({"clean hud=on weapon=off"}), Layers({"world"}), Layers({"world hud=on"}),
+        Layers({"players"}), Layers({"players weapon=off"}), Layers({"players background=green"}), Layers({"hud"}), Layers({"hud background=black"}), Layers({"mask"}),
+        Layers({"depth"}), Layers({"depth weapon=off"}), Layers({"world-depth"}), Layers({"players-depth"}), Layers({"players-depth weapon=off"}),
+        Layers({"mask", "clean"}), Layers({"clean", "world", "players", "hud", "mask", "depth"})};
+    int fits = 0, lacks = 0;
+    bool right = true;
+    for (const layers::List &before : kLists)
+        for (const layers::List &after : kLists) {
+            const passes::Frame frame = FrameFor(before);
+            if (!frame.plan.Has(layers::MakePlan(after))) {
+                lacks++;
+                continue;
+            }
+            fits++;
+            right &= layerpictures::ForWindow(after, frame).size() == 8 * 6 * 4;
+            for (const layers::Layer &layer : after) right &= layerpictures::ForFile(layer, frame).size > 0;
+        }
+    Expect("a frame that fits has every picture: " + std::to_string(fits) + " fit, " + std::to_string(lacks) + " do not", right && fits > 40 && lacks > 200);
+    for (const auto &[before, after] : {std::pair{"mask", "players"}, {"players", "players weapon=off"}, {"depth", "players-depth"}, {"clean", "clean hud=on"}, {"world", "world-depth"}})
+        Expect(std::string("a frame for ") + before + " is not one for " + after, !FrameFor(Layers({before})).plan.Has(layers::MakePlan(Layers({after}))));
+}
+
 int main() {
+    ChangedLayers();
     const Color wall{90, 120, 150}, shirt{200, 30, 10};
     Scene s;
     s.Pixel(wall, shirt, 1, 0, 0);

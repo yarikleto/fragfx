@@ -158,9 +158,7 @@ bool Begin(const std::string &file, const Settings &settings, bool hold, std::st
         return fail("cannot read host_framerate; unsupported game version?");
     char cwd[4096];
     if (!getcwd(cwd, sizeof cwd)) return fail("getcwd failed.");
-    layers::List recorded;
-    for (const layers::Layer &layer : layering::Now())
-        if (layer.record) recorded.push_back(layer);
+    const layers::List recorded = layers::Recorded(layering::Now());
     take::Settings files;
     files.ffmpeg = ffmpeg, files.fps = fps, files.slow = slow, files.allOrNothing = hold;
     files.preset = prores ? encoder::Preset::ProRes : encoder::Preset::H264;
@@ -182,7 +180,6 @@ bool Begin(const std::string &file, const Settings &settings, bool hold, std::st
         g_playDemo = false;
         g_last = Result();
         g_error.clear();
-        g_take.RemoveTemporary();
         RemoveSound();
     }
     engine::Exec("host_framerate " + std::to_string(fps * slow));
@@ -270,7 +267,7 @@ void OnFrame(void *window) {
     static auto drawableSize = reinterpret_cast<SizeFn>(dlsym(RTLD_DEFAULT, "SDL_GL_GetDrawableSize"));
     int w = 0, h = 0;
     if (drawableSize) drawableSize(window, &w, &h);
-    const passes::Frame *drawn = g_layers.empty() ? nullptr : passes::Latest();
+    const passes::Frame *drawn = g_layers.empty() ? nullptr : passes::Latest(layers::MakePlan(g_layers));
     if (!g_layers.empty() && !drawn) { // the first frames may come before the game draws on its main thread
         if (!g_take.IsOpen() && ++g_framesWithoutLayers < kMostFramesWithoutLayers) return;
         g_error = "the game did not draw the layers";

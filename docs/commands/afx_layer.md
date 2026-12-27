@@ -64,7 +64,7 @@ You get three files: `ace.mp4` is the usual video with sound, `ace world.mp4` is
 
 Smoke, fire and walls cover players in `players` and `mask` just as in the usual picture.
 
-The bright outlines that show players through walls belong to the players: `players` has them, `world` and `mask` do not. If you do not want them at all, type `spec_show_xray 0`, a command of the game.
+The bright outlines that show players through walls belong to the players: `players` has them, `world` and `mask` do not. If you do not want them at all, type `spec_show_xray 0`, a command of the game. For clips, write it into [Game settings](/desktop/guide#render-clips).
 
 You can have up to 8 layers, also several of one kind. Then give each a name of its own:
 
@@ -117,7 +117,7 @@ If you see a dark or bright line around the players or the HUD in your editing p
 
 ## Speed and size
 
-The game draws each picture again for some layers. `afx_layer list` tells how many times.
+The game draws each picture again for some layers. `afx_layer list` tells how many times. Layers with `record off` do not count, because they are not in a recording.
 
 | Layers | Extra drawings |
 | --- | --- |
@@ -145,6 +145,7 @@ These are the sizes for one second of video with 1280 x 720 and 60 fps. With 192
 - Layers work only while a demo plays.
 - The usual video always has the usual picture, also while the window shows a layer.
 - Colors in half transparent parts of the HUD can look a little different from the game when the layer is over another picture. Editing programs mix them in another way.
-- If a layer cannot be written, for example because the disk is full, the recording ends and the console says why. The other files keep what was recorded until then.
+- If a layer cannot be written, the recording ends and the console says why. The other files keep what was recorded until then.
+- A recording with layers also ends when less than 500 MB are free on the disk. All files keep what was recorded until then.
 - If the game crashes, the pictures of all layers are saved [like those of the usual video](/cli/reference#after-a-crash).
 - Layers last until you remove them or close the game. If [the app](/desktop/guide#layers) is open, it keeps them for the next start. You can do all of this there with the mouse too.
