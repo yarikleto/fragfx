@@ -78,7 +78,7 @@ If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the sam
 | `layers` | [Layers](#layers): parts of the picture that get files of their own. |
 | `game_settings` | [Settings of the game](#game-settings) for this clip. |
 | `slow` | How many times slower than the match the video plays: a whole number from 1 (default) to 10. `fps` times `slow` can be at most 2000. |
-| `output` | The video file: `.mp4` for `h264`, `.mov` for `prores`. Names must not contain quotes. The CLI refuses a file that exists already; the app keeps it and shows the clip as finished. |
+| `output` | The video file: `.mp4` for `h264`, `.mov` for `prores`. Names must not contain quotes. The CLI refuses a file that exists already. The app keeps it and shows the clip as finished, if its [layers](#layers) are there too. |
 
 Every clip needs either `player` or `camera`, not both.
 

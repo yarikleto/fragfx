@@ -106,6 +106,9 @@ int main() {
     Expect("the HUD needs two", Passes("hud , hud name=b background=black") == 2);
     Expect("all kinds", Passes("clean , world , players , hud , mask , depth , world-depth , players-depth") == 5);
     Expect("without the weapon", Passes("clean weapon=off , players weapon=off") == 4);
+    List some;
+    for (const char *line : {"clean", "hud record=off", "world"}) Read(some, line, error);
+    Expect("layers only for looking at are not drawn for a recording", Drawings(some) == 2 && Recorded(some).size() == 2 && Drawings({some[1]}) == 1);
     using materials::Class;
     const struct { const char *name, *group, *shader; Class expected; } kMaterials[] = { // as the game has them
         {"buildings/trim10", "World textures", "LightmappedGeneric", Class::World},

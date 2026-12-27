@@ -76,6 +76,8 @@ bool Wait(pid_t pid, const std::string &log, std::string &error) {
     std::string line, last;
     while (std::getline(in, line))
         if (!line.empty()) last = line;
+    constexpr int kFullDisk = 256 - ENOSPC;
+    if (last.empty() && WIFEXITED(status) && WEXITSTATUS(status) == kFullDisk) last = strerror(ENOSPC); // it had no space for its log either
     std::ostringstream os;
     os << "ffmpeg failed (" << (WIFSIGNALED(status) ? "signal " : "exit code ")
        << (WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status)) << ")";

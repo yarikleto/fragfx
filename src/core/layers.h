@@ -46,12 +46,15 @@ const Layer *Find(const List &list, const std::string &name);
 
 // What the game has to draw besides the usual picture.
 struct Plan {
-    bool clean = false, depth = false, depthWithoutWeapon = false; // copied from the usual picture
+    bool usual = false, clean = false, depth = false, depthWithoutWeapon = false; // copied from the usual picture
     bool withoutWeapon = false, withoutWeaponHud = false;
     bool world = false, worldHud = false, worldDepth = false;
     bool players = false, hud = false; // over black and over white
     int Passes() const { return withoutWeapon + world + 2 * players + 2 * hud; }
+    bool Has(const Plan &other) const;
 };
 Plan MakePlan(const List &list);
+List Recorded(const List &list); // without those that are only for looking at
+int Drawings(const List &list);  // of each picture while these layers are recorded
 
 } // namespace layers

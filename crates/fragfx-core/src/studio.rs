@@ -110,11 +110,10 @@ impl GameState {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Recorded {
-    pub file: PathBuf,
     pub seconds: f64,
     pub problem: Option<String>,
-    /// The files of the layers.
-    pub layers: Vec<PathBuf>,
+    /// The video and its layers. After a problem, what there is of them.
+    pub files: Vec<PathBuf>,
 }
 
 #[derive(Serialize, Clone, Copy, Default, PartialEq, Debug)]
@@ -470,6 +469,7 @@ impl Studio {
     }
 
     pub fn set_layers(&self, layers: &[Layer]) -> Result<(), String> {
+        layers::check(layers).map_err(|e| format!("Layers, {e}."))?;
         self.ask(&set_layers(layers))?;
         // The next change begins with this list, and the game tells it only a moment later.
         self.change(|s| {
@@ -1253,6 +1253,10 @@ mod tests {
             let look = until(&studio, |s| s.game.layers.len() == 2).game.look().unwrap();
             assert_eq!(json!(look.layers), json!([far, {"kind": "hud"}]));
 
+            for wrong in ["a\"b", "a|hud"] {
+                let layer = Layer { kind: "hud".into(), settings: vec![("name".into(), wrong.into())] };
+                assert!(studio.set_layers(&[layer]).unwrap_err().starts_with("Layers, number 1: "));
+            }
             let (asked, layers) = (studio.clone(), look.layers[..1].to_vec());
             let done = thread::spawn(move || asked.set_layers(&layers));
             assert_eq!(game.next(), "@layers depth far=\"5000\" name=\"far away\"");
@@ -1357,7 +1361,7 @@ mod tests {
         until(&studio, |s| s.game.tick == 9 && !s.busy);
         until(&studio, |s| s.busy);
         game.say(&json!({"key": "record"}));
-        game.say(&json!({"recorded": {"file": "/a.mov", "seconds": 2.5, "problem": null, "layers": []}}));
+        game.say(&json!({"recorded": {"seconds": 2.5, "problem": null, "files": ["/a.mov"]}}));
         until(&studio, |s| !s.busy && s.recorded.as_ref().is_some_and(|r| r.seconds == 2.5));
         assert_eq!(place.keys.load(Ordering::Relaxed), 1);
         drop(game);

@@ -77,7 +77,7 @@ pub fn kinds() -> Vec<Layer> {
     kinds
 }
 
-/// How many times the game draws each picture for these layers.
+/// How many times the game draws each picture while it records these layers.
 pub fn drawings(layers: &[Layer]) -> usize {
     let lines = all_words(layers, "\n");
     // SAFETY: the text outlives the call, which does not keep it.
@@ -86,6 +86,12 @@ pub fn drawings(layers: &[Layer]) -> usize {
 }
 
 fn read(layers: &[Layer], video: &Path) -> Read {
+    let settings = layers.iter().enumerate().flat_map(|(i, layer)| layer.settings.iter().map(move |s| (i + 1, s)));
+    for (number, (name, value)) in settings {
+        if value.contains(['"', '\n', '\r']) {
+            return Err((number, format!("{name} must not contain quotes")));
+        }
+    }
     let lines = all_words(layers, "\n");
     let video = video.to_string_lossy();
     let mut read: Read = Ok(Vec::new());
@@ -122,7 +128,7 @@ fn one(value: &Value) -> Result<Layer, String> {
     let text = |name: &str, value: &Value| match value {
         Value::Bool(on) => Ok(if *on { "on" } else { "off" }.to_string()),
         Value::Number(number) => Ok(number.to_string()),
-        Value::String(text) if !text.contains(['"', '\n', '\r']) => Ok(text.clone()),
+        Value::String(text) => Ok(text.clone()),
         _ => Err(format!("{name} must be a text in quotes, a number, true or false")),
     };
     let word = |kind: &str| !kind.is_empty() && !kind.contains(char::is_whitespace) && !kind.contains('"');
@@ -216,6 +222,7 @@ mod tests {
         let layers = from_json(&json!(["hud", { "kind": "world", "record": false }])).unwrap();
         let files = files(&layers, Path::new("/v/a.mp4"));
         assert_eq!(files, [LayerFile { name: "hud".into(), file: "/v/a hud.mov".into() }]);
+        assert_eq!((drawings(&layers), drawings(&layers[1..])), (3, 1));
     }
 
     #[test]
@@ -232,6 +239,7 @@ mod tests {
             (json!(["depth", "depth"]), "number 2: there is already a layer 'depth'"),
             (json!(["depth hud"]), "number 1: \"depth hud\" is not a kind of layer"),
             (json!([{ "kind": "depth", "name": "a/b" }]), "number 1: 'a/b' cannot be the name"),
+            (json!(["hud", { "kind": "depth", "name": "a\"b" }]), "number 2: name must not contain quotes"),
         ] {
             let told = from_json(&wrong).unwrap_err();
             assert!(told.contains(problem), "{wrong}: {told}");

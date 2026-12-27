@@ -14,6 +14,8 @@ struct Settings {
     encoder::Preset preset = encoder::Preset::H264;
     encoder::Quality quality;
     bool allOrNothing = false; // a recording that is not complete is of no use
+    // With layers, a recording ends before the disk is full, so that ffmpeg can still complete the files. In bytes.
+    unsigned long long spare = 500 << 20;
 };
 
 struct File {
@@ -29,7 +31,8 @@ void Remove(const std::vector<File> &files);
 
 class Take {
 public:
-    // Fails if one of the files exists already. Creates nothing.
+    // Fails if one of the files exists already, or if two layers would have the same. Leaves nothing behind, also not
+    // from a recording with the same name that has crashed.
     bool Prepare(const std::string &video, const layers::List &layers, const Settings &settings, std::string &error);
     // From here on, another program can clean up after a crash. `others`: more files to remove then.
     void Announce(const std::vector<std::string> &others);
@@ -50,12 +53,16 @@ public:
 private:
     struct Track {
         std::string layer, out, part, muxed, log;
+        std::string done; // the part or the muxed file, whichever is complete
         encoder::Preset preset;
         encoder::VideoPipe pipe;
         std::string problem;
     };
+    bool HaveOwnFiles(std::string &error) const;
+    bool HasSpace(std::string &error) const;
     bool FinishWriting(std::string &error);
     bool Complete(Track &track, const std::string &sound);
+    static void RemovePart(const Track &track);
     void Note(bool publishing) const;
     Settings settings_;
     std::vector<Track> tracks_;

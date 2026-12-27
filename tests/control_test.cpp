@@ -248,7 +248,7 @@ int main(int argc, char **argv) {
     Expect("records", g_done == "record /my videos/x.mp4 300 h264 20;" && !g_idle);
     close(a);
     Run(60);
-    Expect("ends the recording of somebody who left", g_idle && Has(Say(b, ""), "{\"recorded\":{\"file\":\"/video.mov\",\"seconds\":0.0000,\"problem\":null,\"layers\":[\"/video hud.mov\"]}}"));
+    Expect("ends the recording of somebody who left", g_idle && Has(Say(b, ""), "{\"recorded\":{\"seconds\":0.0000,\"problem\":null,\"files\":[\"/video.mov\",\"/video hud.mov\"]}}"));
 
     int silent = Connect();
     int small = 1024;

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 namespace layers {
 namespace {
@@ -223,7 +224,7 @@ Plan MakePlan(const List &list) {
         switch (layer.kind) {
         case Kind::Clean:
             (layer.weapon ? plan.clean : plan.withoutWeapon) = true;
-            plan.withoutWeaponHud |= !layer.weapon && layer.hud;
+            if (layer.hud) (layer.weapon ? plan.usual : plan.withoutWeaponHud) = true;
             break;
         case Kind::World:
             plan.world = true;
@@ -242,5 +243,20 @@ Plan MakePlan(const List &list) {
     }
     return plan;
 }
+
+bool Plan::Has(const Plan &other) const {
+    for (const auto part : {&Plan::usual, &Plan::clean, &Plan::depth, &Plan::depthWithoutWeapon, &Plan::withoutWeapon, &Plan::withoutWeaponHud,
+                            &Plan::world, &Plan::worldHud, &Plan::worldDepth, &Plan::players, &Plan::hud})
+        if (other.*part && !(this->*part)) return false;
+    return true;
+}
+
+List Recorded(const List &list) {
+    List recorded;
+    std::copy_if(list.begin(), list.end(), std::back_inserter(recorded), [](const Layer &layer) { return layer.record; });
+    return recorded;
+}
+
+int Drawings(const List &list) { return 1 + MakePlan(Recorded(list)).Passes(); }
 
 } // namespace layers

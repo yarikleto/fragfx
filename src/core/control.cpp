@@ -109,7 +109,7 @@ std::string State() {
            ",\"mark\":\"" + std::to_string(kills.mark) + "\",\"killSeconds\":" + Number(kills.seconds) + ",\"ownKillSeconds\":" +
            Number(kills.ownSeconds) + ",\"rules\":" + Join(kills.rules, WriteOptions) + ",\"numbers\":\"" + killfeed::Numbers() +
            "\",\"layers\":" + Join(layering::Now(), WriteLayer) + ",\"shownLayer\":" + Quote(layering::Shown()) + ",\"drawings\":" +
-           std::to_string(1 + layers::MakePlan(layering::Now()).Passes()) + ",\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) + "}}";
+           std::to_string(layers::Drawings(layering::Now())) + ",\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) + "}}";
 }
 
 std::string KillsMessage() {
@@ -287,13 +287,6 @@ void Write(Client &c, Clock::time_point now) {
     else if (now - c.moved > kPatience) c.over = true;
 }
 
-std::vector<std::string> LayersOf(const recorder::Result &result) {
-    std::vector<std::string> files;
-    for (const take::File &file : result.saved)
-        if (!file.layer.empty()) files.push_back(file.path);
-    return files;
-}
-
 void WatchRecording() {
     const bool idle = recorder::IsIdle();
     if (!idle) g_wasRecording = true;
@@ -302,8 +295,8 @@ void WatchRecording() {
         g_recordingFor = platform::kNone;
         const recorder::Result &r = recorder::Last();
         if (r.ok || !r.error.empty())
-            TellAll("{\"recorded\":{\"file\":" + Quote(r.file) + ",\"seconds\":" + Number(r.seconds) +
-                    ",\"problem\":" + (r.ok ? "null" : Quote(r.error)) + ",\"layers\":" + Join(LayersOf(r), Quote) + "}}");
+            TellAll("{\"recorded\":{\"seconds\":" + Number(r.seconds) +
+                    ",\"problem\":" + (r.ok ? "null" : Quote(r.error)) + ",\"files\":" + Join(r.saved, [](const take::File &file) { return Quote(file.path); }) + "}}");
     }
     if (g_recordingFor == platform::kNone) return;
     const bool here = std::any_of(g_clients.begin(), g_clients.end(), [](const Client &c) { return c.connection == g_recordingFor; });

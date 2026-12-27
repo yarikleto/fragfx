@@ -65,8 +65,8 @@ struct Known {
 std::unordered_map<void *, Known> g_known;
 
 layers::Plan g_plan;
-bool g_wanted = false, g_wantsUsual = false;
-const cutout::Bgra *(*g_instead)(const passes::Frame &) = nullptr;
+bool g_wanted = false;
+const cutout::Bgra *(*g_instead)() = nullptr;
 passes::Frame g_frame;
 bool g_hasFrame = false;
 
@@ -216,7 +216,7 @@ bool ReadCopies() {
     passes::Frame &f = g_frame;
     const layers::Plan &p = g_plan;
     auto both = [](Copy (&copies)[2], cutout::Both &into) { return copies[0].Read(into.black) && copies[1].Read(into.white); };
-    return (!g_wantsUsual || all.usual.Read(f.usual)) && (!p.clean || all.clean.Read(f.clean)) && (!p.depth || all.depth.Read(f.depth)) &&
+    return (!p.usual || all.usual.Read(f.usual)) && (!p.clean || all.clean.Read(f.clean)) && (!p.depth || all.depth.Read(f.depth)) &&
            (!p.depthWithoutWeapon || all.depthWithoutWeapon.Read(f.depthWithoutWeapon)) &&
            (!p.withoutWeapon || all.withoutWeapon.Read(f.withoutWeapon)) && (!p.withoutWeaponHud || all.withoutWeaponHud.Read(f.withoutWeaponHud)) &&
            (!p.world || all.world.Read(f.world)) && (!p.worldHud || all.worldHud.Read(f.worldHud)) && (!p.worldDepth || all.worldDepth.Read(f.worldDepth)) &&
@@ -227,10 +227,8 @@ bool ReadCopies() {
 
 void OnRenderView(void *self, View *view, const void *hud, int clear, int what) {
     const engine::Demo demo = engine::GetDemo();
-    if (!g_wanted || !(what & kDrawHud) || !demo.playing || !demo.inGame) {
-        g_hasFrame = false;
-        return g_renderView(self, view, hud, clear, what);
-    }
+    g_hasFrame = false;
+    if (!g_wanted || !(what & kDrawHud) || !demo.playing || !demo.inGame) return g_renderView(self, view, hud, clear, what);
     const Call call{self, view, hud, clear, what};
     g_frame.width = view->width, g_frame.height = view->height;
     g_frame.nearest = view->nearest, g_frame.farthest = view->farthest;
@@ -246,8 +244,9 @@ void OnRenderView(void *self, View *view, const void *hud, int clear, int what) 
         engine::StopFrameTime(false);
         if (g_plan.Passes()) All().usual.PutBack(*g_main);
         g_hasFrame = ReadCopies();
+        g_frame.plan = g_plan;
         g_frame.number++;
-        if (const cutout::Bgra *picture = g_hasFrame && g_instead ? g_instead(g_frame) : nullptr)
+        if (const cutout::Bgra *picture = g_instead ? g_instead() : nullptr)
             framebuffer::Show(*picture, g_frame.width, g_frame.height, *g_main, g_frame.width, g_frame.height);
     }
     platform::HoldHudClock(false);
@@ -268,9 +267,9 @@ bool Hook() {
                     platform::Replace(view + kRenderView, OnRenderView, g_renderView);
 }
 
-void Want(const layers::Plan &plan, bool usual) { g_plan = plan, g_wantsUsual = usual, g_wanted = true; }
+void Want(const layers::Plan &plan) { g_plan = plan, g_wanted = true; }
 void Stop() { g_wanted = g_hasFrame = false; }
-const Frame *Latest() { return g_hasFrame ? &g_frame : nullptr; }
-void ShowInstead(const cutout::Bgra *(*picture)(const Frame &)) { g_instead = picture; }
+const Frame *Latest(const layers::Plan &needed) { return g_hasFrame && g_frame.plan.Has(needed) ? &g_frame : nullptr; }
+void ShowInstead(const cutout::Bgra *(*picture)()) { g_instead = picture; }
 
 } // namespace passes
