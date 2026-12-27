@@ -2,7 +2,7 @@
 //! which files it creates (src/core/note.cpp) and locks this note as long as it runs.
 use crate::setup;
 use std::fs::{self, File};
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread::sleep;
@@ -27,23 +27,32 @@ fn clean_up_with(notes: &Path, ffmpeg: &Result<PathBuf, String>, patience: Durat
     notes.filter_map(|note| end_recording(&note.path(), ffmpeg, patience)).collect()
 }
 
-#[derive(Default)]
-struct Note {
+/// The usual video of a recording, or a layer.
+struct Part {
     /// None: an unfinished recording is of no use.
     video: Option<PathBuf>,
+    /// A file, or a folder with one for each frame.
     picture: PathBuf,
     muxed: PathBuf,
+}
+
+#[derive(Default)]
+struct Note {
+    parts: Vec<Part>,
     others: Vec<PathBuf>,
 }
 
 impl Note {
     fn parse(text: &str) -> Note {
         let mut note = Note::default();
+        let mut video = None;
         for (kind, file) in text.lines().filter_map(|line| line.split_once(' ')) {
-            match kind {
-                "video" => note.video = Some(file.into()),
-                "picture" => note.picture = file.into(),
-                "muxed" => note.muxed = file.into(),
+            match (kind, note.parts.last_mut()) {
+                ("video", _) => video = Some(file.into()),
+                ("picture", _) => {
+                    note.parts.push(Part { video: video.take(), picture: file.into(), muxed: PathBuf::new() });
+                }
+                ("muxed", Some(part)) => part.muxed = file.into(),
                 _ => note.others.push(file.into()),
             }
         }
@@ -65,34 +74,101 @@ fn end_recording(path: &Path, ffmpeg: &Result<PathBuf, String>, patience: Durati
     file.read_to_string(&mut text).ok()?;
     let note = Note::parse(&text);
 
-    let picture = note.video.as_ref().map(|video| (video, save(&note, video, ffmpeg, patience)));
-    for file in note.others.iter().chain([&note.muxed]) {
-        let _ = fs::remove_file(file);
+    let pictures = note.parts.iter().map(|part| part.video.as_ref().map(|video| save(part, video, ffmpeg, patience)));
+    let pictures: Vec<_> = note.parts.iter().zip(pictures.collect::<Vec<_>>()).collect();
+    let stays: Vec<&Part> = pictures
+        .iter()
+        .filter(|(_, picture)| matches!(picture, Some(Picture::Stays(_))))
+        .map(|(part, _)| *part)
+        .collect();
+    for part in &note.parts {
+        remove(&part.muxed);
+        if !stays.iter().any(|kept| kept.picture == part.picture) {
+            remove(&part.picture);
+        }
     }
-    let message = picture.as_ref().map(|(video, picture)| match picture {
-        Picture::Saved(saved) => format!(
-            "CS:GO ended during a recording. What it had recorded until then is in {}, without sound.",
-            saved.display()
-        ),
-        Picture::Lost => format!("CS:GO ended during a recording, and {} is lost.", video.display()),
-        Picture::Stays(why) => format!(
-            "CS:GO ended during a recording. What it had recorded is still in {}, but FragFX cannot make a video of it: \
-             {why}. It tries again the next time.",
-            note.picture.display()
-        ),
-    });
-    if !matches!(picture, Some((_, Picture::Stays(_)))) {
-        let _ = fs::remove_file(&note.picture);
-        let _ = file.set_len(0); // for a cleanup that has opened the note already and waits to lock it
+    note.others.iter().for_each(|other| remove(other));
+    let _ = file.set_len(0); // for a cleanup that has opened the note already and waits to lock it
+    if stays.is_empty() {
         let _ = fs::remove_file(path);
+    } else {
+        let lines = stays.iter().map(|part| {
+            let [video, picture, muxed] =
+                [part.video.as_deref().unwrap_or(Path::new("")), &part.picture, &part.muxed].map(Path::display);
+            format!("video {video}\npicture {picture}\nmuxed {muxed}\n")
+        });
+        let _ = file.rewind().and_then(|()| file.write_all(lines.collect::<String>().as_bytes()));
     }
     // Closing is not enough: a program that was started meanwhile may hold the same lock for a moment.
     let _ = file.unlock();
-    message
+    tell(&pictures)
 }
 
-fn save(note: &Note, video: &Path, ffmpeg: &Result<PathBuf, String>, patience: Duration) -> Picture {
-    match File::open(&note.picture) {
+fn tell(pictures: &[(&Part, Option<Picture>)]) -> Option<String> {
+    let (mut saved, mut lost, mut stays, mut problem) = (Vec::new(), Vec::new(), Vec::new(), None);
+    for (part, picture) in pictures {
+        match picture {
+            None => {}
+            Some(Picture::Saved(file)) => saved.push(file.display().to_string()),
+            Some(Picture::Lost) => lost.push(part.video.as_deref().unwrap_or(&part.picture).display().to_string()),
+            Some(Picture::Stays(why)) => {
+                stays.push(part.picture.display().to_string());
+                problem.get_or_insert(why);
+            }
+        }
+    }
+    let mut told = Vec::new();
+    if !saved.is_empty() {
+        told.push(format!("What it had recorded until then is in {}, without sound.", saved.join(", ")));
+    }
+    if !lost.is_empty() {
+        let is = if lost.len() == 1 { "is" } else { "are" };
+        told.push(format!("{} {is} lost.", lost.join(", ")));
+    }
+    if let Some(why) = problem {
+        told.push(format!(
+            "What it had recorded is still in {}, but FragFX cannot make a video of it: {why}. It tries again the next time.",
+            stays.join(", ")
+        ));
+    }
+    (!told.is_empty()).then(|| format!("CS:GO ended during a recording. {}", told.join(" ")))
+}
+
+/// Of a folder only the pictures, so that nothing else can be lost.
+fn remove(path: &Path) {
+    if !path.is_dir() {
+        let _ = fs::remove_file(path);
+        return;
+    }
+    for file in fs::read_dir(path).into_iter().flatten().flatten().map(|file| file.path()) {
+        if file.extension().is_some_and(|end| end == "exr") {
+            let _ = fs::remove_file(file);
+        }
+    }
+    let _ = fs::remove_dir(path);
+}
+
+fn save_folder(folder: &Path, wanted: &Path) -> Picture {
+    let changed = || fs::metadata(folder).and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
+    while changed().is_some_and(|ago| ago < Duration::from_secs(1)) {
+        sleep(Duration::from_millis(250)); // ffmpeg still writes
+    }
+    if fs::read_dir(folder).is_ok_and(|mut files| files.next().is_none()) {
+        return Picture::Lost;
+    }
+    let name = wanted.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let saved = free_name(wanted, &name, "");
+    match fs::rename(folder, &saved) {
+        Ok(()) => Picture::Saved(saved),
+        Err(e) => Picture::Stays(e.to_string()),
+    }
+}
+
+fn save(part: &Part, video: &Path, ffmpeg: &Result<PathBuf, String>, patience: Duration) -> Picture {
+    if part.picture.is_dir() {
+        return save_folder(&part.picture, video);
+    }
+    match File::open(&part.picture) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Picture::Lost,
         Err(e) => return Picture::Stays(e.to_string()),
         Ok(_) => {}
@@ -105,7 +181,7 @@ fn save(note: &Note, video: &Path, ffmpeg: &Result<PathBuf, String>, patience: D
     if let Err(problem) = run(Command::new(ffmpeg).arg("-version")) {
         return Picture::Stays(problem);
     }
-    if !is_complete(&note.picture, ffmpeg, patience) {
+    if !is_complete(&part.picture, ffmpeg, patience) {
         return Picture::Lost;
     }
     let format: &[&str] = match video.extension() {
@@ -114,12 +190,13 @@ fn save(note: &Note, video: &Path, ffmpeg: &Result<PathBuf, String>, patience: D
     };
     let copied = run(Command::new(ffmpeg)
         .args(["-loglevel", "error", "-nostdin", "-y", "-i"])
-        .arg(&note.picture)
+        .arg(&part.picture)
         .args(["-c", "copy"])
         .args(format)
-        .arg(&note.muxed));
-    let saved = free_name(video);
-    match copied.and_then(|()| fs::rename(&note.muxed, &saved).map_err(|e| e.to_string())) {
+        .arg(&part.muxed));
+    let [name, end] = [video.file_stem(), video.extension()].map(|part| part.unwrap_or_default().to_string_lossy());
+    let saved = free_name(video, &name, &format!(".{end}"));
+    match copied.and_then(|()| fs::rename(&part.muxed, &saved).map_err(|e| e.to_string())) {
         Ok(()) => Picture::Saved(saved),
         Err(problem) => Picture::Stays(problem),
     }
@@ -156,10 +233,8 @@ fn run(command: &mut Command) -> Result<(), String> {
     Err(last.map_or_else(|| format!("ffmpeg failed ({})", output.status), Into::into))
 }
 
-fn free_name(video: &Path) -> PathBuf {
-    let name = video.file_stem().unwrap_or_default().to_string_lossy();
-    let end = video.extension().unwrap_or_default().to_string_lossy();
-    let named = |more: String| video.with_file_name(format!("{name} (recovered{more}).{end}"));
+fn free_name(wanted: &Path, name: &str, end: &str) -> PathBuf {
+    let named = |more: String| wanted.with_file_name(format!("{name} (recovered{more}){end}"));
     let more = (2..).map(|n| named(format!(" {n}")));
     [named(String::new())].into_iter().chain(more).find(|file| !file.exists()).expect("there is always another number")
 }
@@ -238,6 +313,60 @@ mod tests {
         }
     }
 
+    /// Adds a layer to the note.
+    fn add_layer(crash: &Crash, video: Option<&str>, name: &str) {
+        let note = crash.path("notes/recording-1");
+        let line = |kind: &str, name: &str| format!("{kind} {}\n", crash.path(name).display());
+        let video = video.map_or(String::new(), |video| line("video", video));
+        let part = line("picture", &format!("{name}.part-video")) + &line("muxed", &format!("{name}.part"));
+        fs::write(&note, fs::read_to_string(&note).unwrap() + &video + &part).unwrap();
+    }
+
+    fn add_pictures(crash: &Crash, folder: &str) {
+        fs::create_dir(crash.path(folder)).unwrap();
+        for picture in ["000001.exr", "000002.exr"] {
+            fs::write(crash.path(folder).join(picture), "x").unwrap();
+        }
+    }
+
+    #[test]
+    fn layers_are_kept_beside_the_video() {
+        let crash = Crash::new("a.mp4").record(&["-c:v", "libx264"]);
+        fs::copy(crash.path("a.part-video"), crash.path("a hud.mov.part-video")).unwrap();
+        add_layer(&crash, Some("a hud.mov"), "a hud.mov");
+        add_pictures(&crash, "a v1.2.part-video");
+        add_layer(&crash, Some("a v1.2"), "a v1.2");
+        let told = crash.clean_up(&setup::find_ffmpeg());
+        assert_eq!(told.len(), 1);
+        for saved in ["a (recovered).mp4", "a hud (recovered).mov", "a v1.2 (recovered)"] {
+            assert!(told[0].contains(saved), "{told:?}");
+        }
+        assert_eq!(crash.files(), ["a (recovered).mp4", "a hud (recovered).mov", "a v1.2 (recovered)", "mine.part"]);
+        assert_eq!(frames(&crash.path("a hud (recovered).mov")), "30");
+        assert_eq!(fs::read_dir(crash.path("a v1.2 (recovered)")).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn only_what_could_not_be_saved_is_tried_again() {
+        let crash = Crash::new("a.mp4").record(&["-c:v", "libx264"]);
+        add_pictures(&crash, "a far.part-video");
+        add_layer(&crash, Some("a far"), "a far");
+        let told = crash.clean_up(&Err("ffmpeg not found".to_string()));
+        assert!(told[0].contains("a far (recovered), without") && told[0].contains("tries again"), "{told:?}");
+        let told = crash.clean_up(&setup::find_ffmpeg());
+        assert!(told[0].contains("a (recovered).mp4") && !told[0].contains("far"), "{told:?}");
+        assert_eq!(crash.files(), ["a (recovered).mp4", "a far (recovered)", "mine.part"]);
+    }
+
+    #[test]
+    fn no_layer_of_half_a_clip_stays() {
+        let crash = Crash::new("").record(&["-c:v", "libx264"]);
+        add_pictures(&crash, "a far.part-video");
+        add_layer(&crash, None, "a far");
+        assert_eq!(crash.clean_up(&setup::find_ffmpeg()), NOTHING);
+        assert_eq!(crash.files(), ["mine.part"]);
+    }
+
     #[test]
     fn a_recovered_video_replaces_nothing() {
         let crash = Crash::new("a.mp4").record(&["-c:v", "libx264"]);
@@ -265,7 +394,9 @@ mod tests {
             assert_eq!(crash.files(), ["a.part-video", "mine.part", "recording-1"]);
         }
         fs::create_dir(crash.path("a.part")).unwrap(); // ffmpeg cannot write there
+        fs::write(crash.path("a.part/mine"), "x").unwrap();
         assert!(crash.clean_up(&setup::find_ffmpeg())[0].contains("tries again"));
+        fs::remove_file(crash.path("a.part/mine")).unwrap();
         fs::remove_dir(crash.path("a.part")).unwrap();
         assert!(crash.clean_up(&setup::find_ffmpeg())[0].contains("a (recovered).mp4"));
         assert_eq!(crash.files(), ["a (recovered).mp4", "mine.part"]);

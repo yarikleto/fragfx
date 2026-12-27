@@ -6,4 +6,9 @@ namespace platform {
 // it, like "3Dog". A class with several bases has a table for each; `offset` says where in the object its base begins.
 void **FindClassTable(const char *file, const char *name, long offset);
 bool InSameFile(const void *a, const void *b);
+// Puts another function into a table of virtual functions. False if the table is not what it should be.
+bool ReplaceEntry(void **entry, void *replacement, void **original);
+template <typename F> bool Replace(void **entry, F replacement, F &original) {
+    return ReplaceEntry(entry, reinterpret_cast<void *>(replacement), reinterpret_cast<void **>(&original));
+}
 } // namespace platform

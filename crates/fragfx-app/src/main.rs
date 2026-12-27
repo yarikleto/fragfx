@@ -6,6 +6,7 @@ mod state;
 mod studio;
 
 use fragfx_core::clips::Planned;
+use fragfx_core::layers::{self, Layer};
 use fragfx_core::matches::Match;
 use serde_json::{Map, Value};
 use state::{App, OpenGame, Shown};
@@ -165,8 +166,14 @@ fn video(app: State<Arc<App>>, handle: AppHandle, job: usize, clip: usize) -> An
 #[tauri::command(async)]
 fn show_in_folder(app: State<Arc<App>>, handle: AppHandle, job: usize, clip: usize) {
     app.show_if_failed(
-        app.video(job, clip).and_then(|v| handle.opener().reveal_item_in_dir(v).map_err(|e| e.to_string())),
+        app.files(job, clip).and_then(|f| handle.opener().reveal_items_in_dir(f).map_err(|e| e.to_string())),
     );
+}
+
+/// Each kind of layer with its usual settings.
+#[tauri::command]
+fn layer_kinds() -> Vec<Layer> {
+    layers::kinds()
 }
 
 /// Hands the video to the program where the user lets go of the mouse. Runs on the main thread.
@@ -289,6 +296,7 @@ fn main() {
             show_in_folder,
             drag,
             open,
+            layer_kinds,
             studio::studio_state,
             studio::studio,
             studio::save_camera_file,

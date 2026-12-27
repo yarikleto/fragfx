@@ -3,6 +3,7 @@ use crate::campath::{self, CameraPath, Clock, Views};
 use crate::demo::Demo;
 use crate::job::{self, Look};
 use crate::killrules::{self, Options};
+use crate::layers::{self, Layer};
 use crate::platform::{self, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,6 +19,7 @@ const TRY_AGAIN: Duration = Duration::from_millis(500);
 const SILENCE: Duration = Duration::from_millis(2500);
 const ANSWER: Duration = Duration::from_secs(5);
 const FLIGHT_FILE: &str = "camera.json";
+const LAYERS_FILE: &str = "layers.json";
 const MOST_UNDO: usize = 200;
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
@@ -56,6 +58,11 @@ pub struct GameState {
     pub numbers: String,
     pub muted: Vec<String>,
     pub muted_names: Vec<String>,
+    pub layers: Vec<Layer>,
+    /// The name of the layer that the game shows instead of the usual picture, all or none.
+    pub shown_layer: String,
+    /// How many times the game draws each picture for the layers.
+    pub drawings: usize,
     pub recording: String,
     pub seconds: f64,
 }
@@ -90,6 +97,7 @@ impl GameState {
             kill_rules: self.rules.clone(),
             mute: self.sounds()?,
             mute_sounds: self.muted_names.clone(),
+            layers: self.layers.clone(),
             ..Look::default()
         };
         Some(look.fitting())
@@ -105,6 +113,8 @@ pub struct Recorded {
     pub file: PathBuf,
     pub seconds: f64,
     pub problem: Option<String>,
+    /// The files of the layers.
+    pub layers: Vec<PathBuf>,
 }
 
 #[derive(Serialize, Clone, Copy, Default, PartialEq, Debug)]
@@ -170,6 +180,9 @@ struct Inner {
     /// What the game tells about these before it has answered is what it had before.
     flight_line: u64,
     views_line: u64,
+    layers_line: u64,
+    /// The layers for the next start.
+    layers: Vec<Layer>,
     /// The names and values of `Shown::flight` that are not the usual ones.
     flight: BTreeMap<String, String>,
     /// The path here and the one in the game have been brought together since the game or the demo changed.
@@ -210,7 +223,11 @@ impl Studio {
         on_record_key: impl Fn() + Send + Sync + 'static,
     ) -> Arc<Studio> {
         let flight = std::fs::read(folder.join(FLIGHT_FILE)).unwrap_or_default();
-        let inner = Inner { flight: serde_json::from_slice(&flight).unwrap_or_default(), ..Inner::default() };
+        let inner = Inner {
+            flight: serde_json::from_slice(&flight).unwrap_or_default(),
+            layers: read(&folder.join(LAYERS_FILE), |text| serde_json::from_slice(text).ok()),
+            ..Inner::default()
+        };
         let studio = Arc::new(Studio {
             address,
             folder: folder.into(),
@@ -305,6 +322,9 @@ impl Studio {
                 "hello" if value == crate::VERSION => {
                     s.shown.link = Link::On;
                     s.send_flight();
+                    if !s.layers.is_empty() {
+                        s.layers_line = s.send(&set_layers(&s.layers)).unwrap_or_default();
+                    }
                 }
                 "hello" => s.shown.link = Link::OtherVersion,
                 _ if !s.link_is_on() => {}
@@ -312,6 +332,10 @@ impl Studio {
                     if let Ok(mut state) = GameState::deserialize(value) {
                         state.moving |= s.last_answer < s.move_line;
                         s.settled &= !state.playing || state.total == s.ticks();
+                        if s.last_answer >= s.layers_line && s.layers != state.layers {
+                            s.layers = state.layers.clone();
+                            write(&self.folder.join(LAYERS_FILE), &json!(s.layers));
+                        }
                         s.shown.game = state;
                         s.follow();
                     }
@@ -443,6 +467,21 @@ impl Studio {
         let Some(player) = player else { return self.ask("afx_killfeed all") };
         let account = job::account(player).ok_or("Bots cannot be chosen.")?;
         self.ask(&format!("afx_killfeed player {}", job::steam_id(account)))
+    }
+
+    pub fn set_layers(&self, layers: &[Layer]) -> Result<(), String> {
+        self.ask(&set_layers(layers))?;
+        // The next change begins with this list, and the game tells it only a moment later.
+        self.change(|s| {
+            s.shown.game.layers = layers.into();
+            s.shown.game.drawings = layers::drawings(layers);
+        });
+        Ok(())
+    }
+
+    /// The name of a layer, all or none.
+    pub fn show_layer(&self, name: &str) -> Result<(), String> {
+        self.ask(&format!("afx_layer show \"{name}\""))
     }
 
     pub fn keep_kills(&self, on: bool) -> Result<(), String> {
@@ -684,6 +723,10 @@ fn write(file: &Path, content: &Value) {
     let _ = crate::replace_file(file, &format!("{content}\n"));
 }
 
+fn set_layers(layers: &[Layer]) -> String {
+    format!("@layers {}", layers::all_words(layers, "|"))
+}
+
 /// The names and values of the settings that the user has changed.
 fn unusual(flight: &Value) -> BTreeMap<String, String> {
     let changed = flight.as_array().into_iter().flatten().filter(|s| s["usual"] == false);
@@ -715,7 +758,7 @@ impl Inner {
         (self.shown.kills, self.shown.sounds) = (Value::Null, Value::Null);
         (self.opening, self.settled, self.game_path) = (false, false, None);
         (self.views_settled, self.game_views, self.shown.flight) = (false, None, Value::Null);
-        (self.flight_line, self.views_line) = (0, 0);
+        (self.flight_line, self.views_line, self.layers_line) = (0, 0, 0);
         (self.next_line, self.path_line, self.move_line, self.last_answer) = (0, 0, 0, 0);
     }
 
@@ -904,7 +947,7 @@ mod tests {
                 "position": [0, 0, 0], "angles": [0, 0, 0], "fov": 90, "speed": 400, "start": 1280, "rate": 128,
                 "drawing": {"on": false, "axes": false, "cameras": true, "numbers": 24}, "watched": "0", "hud": "full",
                 "kills": "0", "keep": false, "mark": "0", "killSeconds": 0, "ownKillSeconds": 0, "rules": [],
-                "numbers": "off", "muted": [], "mutedNames": [],
+                "numbers": "off", "muted": [], "mutedNames": [], "layers": [], "shownLayer": "none", "drawings": 1,
                 "recording": "off", "seconds": 0
             });
             let mut stand = Stand { listener, lines: BufReader::new(stream), state };
@@ -1198,6 +1241,37 @@ mod tests {
     }
 
     #[test]
+    fn layers_are_kept_for_the_next_start() {
+        let place = place();
+        let far = json!({"kind": "depth", "name": "far away", "far": "5000"});
+        {
+            let studio = place.studio();
+            let mut game = place.game();
+            game.state(json!({"layers": [{"kind": "world"}]}));
+            until(&studio, |s| s.game.layers.len() == 1);
+            game.state(json!({"layers": [far, {"kind": "hud"}], "drawings": 3}));
+            let look = until(&studio, |s| s.game.layers.len() == 2).game.look().unwrap();
+            assert_eq!(json!(look.layers), json!([far, {"kind": "hud"}]));
+
+            let (asked, layers) = (studio.clone(), look.layers[..1].to_vec());
+            let done = thread::spawn(move || asked.set_layers(&layers));
+            assert_eq!(game.next(), "@layers depth far=\"5000\" name=\"far away\"");
+            done.join().unwrap().unwrap();
+            assert_eq!((studio.shown().game.layers.len(), studio.shown().game.drawings), (1, 1));
+            game.state(json!({"layers": [far]}));
+            game.say(&json!({"key": "record"}));
+            until(&studio, |_| place.keys.load(Ordering::Relaxed) == 1);
+        }
+        let studio = place.studio();
+        let mut game = place.game();
+        game.state(json!({"layers": []})); // from before our line
+        assert_eq!(game.next(), "@layers depth far=\"5000\" name=\"far away\"");
+        game.state(json!({"layers": [far], "tick": 5}));
+        until(&studio, |s| s.game.tick == 5);
+        assert_eq!(studio.lock().layers.len(), 1);
+    }
+
+    #[test]
     fn another_demo_does_not_get_this_path() {
         let place = place();
         let studio = place.studio();
@@ -1283,7 +1357,7 @@ mod tests {
         until(&studio, |s| s.game.tick == 9 && !s.busy);
         until(&studio, |s| s.busy);
         game.say(&json!({"key": "record"}));
-        game.say(&json!({"recorded": {"file": "/a.mov", "seconds": 2.5, "problem": null}}));
+        game.say(&json!({"recorded": {"file": "/a.mov", "seconds": 2.5, "problem": null, "layers": []}}));
         until(&studio, |s| !s.busy && s.recorded.as_ref().is_some_and(|r| r.seconds == 2.5));
         assert_eq!(place.keys.load(Ordering::Relaxed), 1);
         drop(game);

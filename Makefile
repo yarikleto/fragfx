@@ -8,9 +8,10 @@ CORE     := src/core/console.cpp src/core/engine.cpp src/core/encoder.cpp src/co
             src/core/background.cpp src/core/playback.cpp src/core/control.cpp src/core/note.cpp \
             src/core/killfeed.cpp src/core/killrules.cpp src/core/mute.cpp src/core/text.cpp \
             src/core/pathfile.cpp src/core/pathedit.cpp \
-            src/core/pathdraw.cpp src/core/overlay.cpp src/core/flight.cpp src/core/views.cpp
+            src/core/pathdraw.cpp src/core/overlay.cpp src/core/flight.cpp src/core/views.cpp \
+            $(foreach name,cutout framebuffer layering layerpictures layers materials passes take,src/core/$(name).cpp)
 PLATFORM := src/platform/macos/main.cpp src/platform/macos/rebind.cpp src/platform/macos/window.cpp \
-            src/platform/macos/class_table.cpp \
+            src/platform/macos/class_table.cpp src/platform/macos/drawing.cpp \
             src/platform/unix/connection.cpp src/platform/unix/locked_file.cpp
 HEADERS  := $(wildcard src/core/*.h src/platform/*.h src/platform/macos/*.h)
 RUST     := Cargo.toml Cargo.lock $(shell find crates/fragfx crates/fragfx-core -type f)
@@ -22,7 +23,7 @@ all: build/fragfx build/libafx.dylib
 # Without it, the released programs name the folders of the Mac that built them.
 RELEASE_ENV := MACOSX_DEPLOYMENT_TARGET=11.0 RUSTFLAGS='--remap-path-prefix=$(CURDIR)=/fragfx --remap-path-prefix=$(HOME)=/home'
 
-build/fragfx: $(RUST) $(foreach name,campath killrules pathfile text,src/core/$(name).cpp src/core/$(name).h) src/core/rotation.h Makefile
+build/fragfx: $(RUST) $(foreach name,campath killrules layers pathfile text,src/core/$(name).cpp src/core/$(name).h) src/core/rotation.h Makefile
 	$(RELEASE_ENV) cargo build --release --locked --package fragfx $(RUST_TARGETS:%=--target %)
 	lipo -create $(RUST_TARGETS:%=build/cargo/%/release/fragfx) -output $@
 
@@ -57,7 +58,7 @@ build/camera_test: tests/camera_test.cpp $(CAMERA) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/camera_test.cpp $(CAMERA) -o $@
 
-CONTROL := $(foreach name,control campath flight killrules pathfile text,src/core/$(name).cpp) src/platform/unix/connection.cpp
+CONTROL := $(foreach name,control campath flight killrules layers pathfile text,src/core/$(name).cpp) src/platform/unix/connection.cpp
 build/control_test: tests/control_test.cpp $(CONTROL) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/control_test.cpp $(CONTROL) -o $@
@@ -69,6 +70,26 @@ build/note_test: tests/note_test.cpp src/core/note.cpp src/platform/unix/locked_
 build/class_table_test.dylib: tests/class_table_test.cpp src/platform/macos/class_table.cpp $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/class_table_test.cpp src/platform/macos/class_table.cpp -o $@
+
+LAYERS := $(foreach name,layers materials text,src/core/$(name).cpp)
+build/layers_test: tests/layers_test.cpp $(LAYERS) $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/layers_test.cpp $(LAYERS) -o $@
+
+CUTOUT := src/core/cutout.cpp src/core/layers.cpp src/core/text.cpp
+build/cutout_test: tests/cutout_test.cpp $(CUTOUT) $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/cutout_test.cpp $(CUTOUT) -o $@
+
+TAKE := $(foreach name,cutout encoder layerpictures layers note take text,src/core/$(name).cpp) src/platform/unix/locked_file.cpp
+build/take_test: tests/take_test.cpp $(TAKE) $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/take_test.cpp $(TAKE) -o $@
+
+DRAWING := $(foreach name,cutout framebuffer layers materials passes text,src/core/$(name).cpp) $(foreach name,class_table drawing rebind,src/platform/macos/$(name).cpp)
+build/drawing_test: tests/drawing_test.cpp $(DRAWING) $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/drawing_test.cpp $(DRAWING) -framework OpenGL -o $@
 
 CLEAN := src/core/killfeed.cpp src/core/killrules.cpp src/core/mute.cpp src/core/text.cpp
 build/clean_test: tests/clean_test.cpp $(CLEAN) $(HEADERS) Makefile
@@ -83,7 +104,7 @@ build/fake_game: tests/fake_game.c Makefile
 PACKAGE := build/package/fragfx
 
 # Tests that need neither the game nor a window. All tests can run at the same time: make -j test
-CHECKS := check-core check-soundtrack check-campath check-flight check-camera check-control check-class-table check-clean check-note check-render check-encoder check-launcher
+CHECKS := check-core check-soundtrack check-campath check-flight check-camera check-control check-class-table check-clean check-layers check-cutout check-take check-note check-render check-encoder check-launcher
 check: $(CHECKS)
 
 check-core:
@@ -106,6 +127,12 @@ check-class-table: build/class_table_test.dylib
 	./build/class_table_test.dylib
 check-clean: build/clean_test
 	./build/clean_test
+check-layers: build/layers_test
+	./build/layers_test
+check-cutout: build/cutout_test
+	./build/cutout_test
+check-take: build/take_test
+	AFX_FFMPEG="$$(command -v ffmpeg)" ./build/take_test
 check-note: build/note_test
 	./build/note_test
 check-render: all build/fake_game
@@ -116,10 +143,12 @@ check-launcher: all build/fake_game build/note_test
 	./tests/launcher_test.sh
 
 # The other tests use the installed game's files, but do not open its window.
-test: check check-app test-console test-guard
+test: check check-app test-console test-drawing test-guard
 
 test-console: build/console_test
 	DYLD_LIBRARY_PATH="$(GAME_DIR)/bin/osx64" ./build/console_test
+test-drawing: build/drawing_test
+	DYLD_LIBRARY_PATH="$(GAME_DIR)/bin/osx64:$(GAME_DIR)/csgo/bin/osx64:$(GAME_DIR)/bin" ./build/drawing_test
 test-guard: all
 	GAME_DIR="$(GAME_DIR)" ./tests/guard_test.sh
 
@@ -160,4 +189,4 @@ release:
 clean:
 	rm -rf build
 
-.PHONY: all app check check-app $(CHECKS) test test-console test-guard dist release clean
+.PHONY: all app check check-app $(CHECKS) test test-console test-drawing test-guard dist release clean

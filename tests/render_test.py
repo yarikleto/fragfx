@@ -34,6 +34,11 @@ crash) say "progress 1"; clip="$FAKE_DIR/clip1.mp4"; touch "$clip.part-video" "$
 stuck) say "progress 1"; exec sleep 60;;
 slow) echo $$ > "$FAKE_DIR/pid"; touch "$FAKE_DIR/clip2.mp4.part-video"
     echo "picture $FAKE_DIR/clip2.mp4.part-video" > "$AFX_RECORDINGS/recording-1"; say "done 1 600 1280 720 1 2 0"; exec sleep 60;;
+slow_layers) mkdir "$FAKE_DIR/clip2 depth.part-video"; touch "$FAKE_DIR/clip2 depth.part-video/000001.exr"
+    for part in clip2.mp4 "clip2 hud.mov" "clip2 depth"; do
+        [ -e "$FAKE_DIR/$part.part-video" ] || touch "$FAKE_DIR/$part.part-video"
+        printf "picture $FAKE_DIR/$part.part-video\nmuxed $FAKE_DIR/$part.part\n" >> "$AFX_RECORDINGS/recording-1"
+    done; say "done 1 600 1280 720 1 2 0"; exec sleep 60;;
 fatal) printf 'FATAL ERROR: Failed to connect with Steam!\n\nPlease check.\n'; kill -ILL $$;;
 saving) say "recording 1 1200"; say "saving 1"; sleep 3; say "done 1 600 1280 720 1 2 0"; say finished;;
 blocked) echo "library not loaded" >&2; exit 1;;
@@ -244,6 +249,54 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(self.render({"demo": "ok.dem", "clips": [self.clip()]}).returncode, 0)
         self.assertEqual(self.read("plan1"), f"demo {self.path('ok.dem')}\nfps 60\npreset h264\ntickrate 128.0000\n"
                                              f"clip 1 1000 2280 39734272 full 1 {self.path('clip1.mp4')}\n")
+
+    def test_layers(self):
+        far = {"kind": "depth", "name": "far away", "far": 5000, "as": "exr", "weapon": False}
+        clips = [self.clip(1), self.clip(2, layers=["world", far]), self.clip(3, layers=[])]
+        r = self.render({"demo": "ok.dem", "layers": ["players"], "clips": clips})
+        self.assertEqual((r.returncode, self.starts()), (0, 1), r.stdout + r.stderr)
+        lines = [line for line in self.read("plan1").splitlines() if line.startswith(("clip", "layer"))]
+        self.assertEqual([line.split()[0] for line in lines], ["clip", "layer", "clip", "layer", "layer", "clip"])
+        self.assertEqual([lines[1], lines[3], lines[4]], ["layer players", "layer world", 'layer depth as="exr" far="5000" name="far away" weapon="off"'])
+        first, second, third = self.result()["clips"]
+        self.assertEqual(first["layers"], [{"name": "players", "file": self.path("clip1 players.mov")}])
+        self.assertEqual([layer["file"] for layer in second["layers"]], [self.path("clip2 world.mp4"), self.path("clip2 far away")])
+        self.assertNotIn("layers", third)
+        self.assertIn("clip 2: " + self.path("clip2.mp4") + " (10.0 s) and 2 layers", r.stdout)
+
+    def test_wrong_layers(self):
+        for layers, problem in [(["smoke"], "clip 1: layers, number 1: unknown kind of layer 'smoke'. There are: clean, world, players, hud"),
+                                ("world", "clip 1: layers must be a list"), (["hud", "hud"], "number 2: there is already a layer 'hud'")]:
+            with self.subTest(layers):
+                r = self.render({"demo": "ok.dem", "clips": [self.clip(layers=layers)]})
+                self.assertEqual((r.returncode, self.starts()), (2, 0))
+                self.assertIn(problem, r.stderr)
+        r = self.render({"demo": "ok.dem", "layers": ["sky"], "clips": [self.clip()]})
+        self.assertTrue(r.returncode == 2 and "layers, number 1: unknown kind" in r.stderr, r.stderr)
+
+    def test_files_of_layers_that_exist(self):
+        job = {"demo": "ok.dem", "layers": ["hud", {"kind": "depth", "as": "exr"}], "clips": [self.clip()]}
+        self.write("clip1 hud.mov", b"mine")
+        r = self.render(job)
+        self.assertEqual((r.returncode, self.starts()), (2, 0))
+        self.assertIn(f"clip 1: output {self.path('clip1 hud.mov')} already exists", r.stderr)
+        os.remove(self.path("clip1 hud.mov"))
+        os.mkdir(self.path("clip1 depth"))
+        self.assertIn(f"output {self.path('clip1 depth')} already exists", self.render(job).stderr)
+        twice = [self.clip(1, layers=["world"]), self.clip(2, output="clip1 world.mp4")]
+        self.assertIn(f"clip 2: output {self.path('clip1 world.mp4')} is used twice", self.render({"demo": "ok.dem", "clips": twice}).stderr)
+
+    def test_nothing_of_a_clip_with_layers_stays_after_a_stop(self):
+        job = {"demo": "ok.dem", "layers": ["hud", {"kind": "depth", "as": "exr"}], "clips": [self.clip(1), self.clip(2)]}
+        process = self.start(job, "slow_layers", timeout="60")
+        while process.stdout.readline() != "clip 1: finished\n":
+            self.assertIsNone(process.poll())
+        process.send_signal(signal.SIGTERM)
+        process.communicate(timeout=10)
+        self.assertEqual([name for name in os.listdir(self.dir) if name.startswith("clip2")], [])
+        self.assertEqual(self.notes(), [])
+        r = self.render(job)
+        self.assertEqual((r.returncode, len(self.result()["clips"][1]["layers"])), (0, 2), r.stderr)
 
     def test_camera_path_inside_the_job(self):
         with open(GOOD_PATH, encoding="utf-8") as f:

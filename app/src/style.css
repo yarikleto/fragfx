@@ -85,7 +85,7 @@ summary { font-size: 13px; font-weight: 500; color: var(--brand-1); cursor: poin
 
 /* The glass does not scroll, only what is on it. */
 .panel { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); align-self: start; max-height: 100%; }
-.scroll { display: grid; gap: 14px; padding: 20px; overflow-y: auto; border-radius: inherit; }
+.scroll { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 20px; overflow: hidden auto; border-radius: inherit; }
 .scroll > .switch + p, .scroll > h2 + p { margin-top: -8px; font-size: 13px; }
 
 /* Start */
@@ -149,7 +149,7 @@ summary { font-size: 13px; font-weight: 500; color: var(--brand-1); cursor: poin
 .warning li { color: var(--text-2); }
 
 /* Studio */
-.studio-place { display: grid; min-height: 0; }
+.studio-place { display: grid; min-height: 0; overflow-x: clip; }
 .studio { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 300px; gap: 16px; min-height: 0; padding: 4px 16px 14px; }
 .deck { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
 .transport { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.6fr); gap: 12px; align-items: center; margin-bottom: 8px; }
@@ -203,7 +203,7 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
 .small { flex: none; padding: 5px 11px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255, 255, 255, 0.08); font-size: 13px; }
 .small:hover:not(:disabled) { background: rgba(255, 255, 255, 0.15); }
 .small:disabled { opacity: 0.4; }
-.numbers { display: grid; gap: 5px; min-width: 0; font-size: 13px; color: var(--text-2); }
+.numbers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; font-size: 13px; color: var(--text-2); }
 .numbers > div { display: flex; gap: 6px; align-items: center; }
 .numbers input, .numbers select, .setting input { flex: 1; width: 0; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 9px; background-color: rgba(0, 0, 0, 0.28); color: var(--text-1); font-size: 13px; -webkit-user-select: text; user-select: text; }
 .numbers select { -webkit-appearance: none; appearance: none; text-overflow: ellipsis; background-position: right 6px center; padding-right: 20px; }
@@ -292,3 +292,19 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
 @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
 .notice p { color: var(--text-1); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .notice .round { flex: none; }
+
+/* Layers */
+.layers { display: grid; }
+.layers > li { border-top: 1px solid var(--line); }
+.layers > li:last-child { border-bottom: 1px solid var(--line); }
+.layer { display: flex; align-items: center; min-height: 44px; }
+.layer .check { flex: 1; min-width: 0; padding: 5px 0; }
+.layer .check > span { display: grid; min-width: 0; }
+.layer b { font-weight: 500; color: var(--text-1); }
+.layer small { font-size: 12px; line-height: 1.35; color: var(--text-3); }
+.layer .round { width: 30px; height: 30px; flex: none; }
+.layer .round[aria-pressed='true'] { background: var(--brand-2); color: #141c28; }
+.layer .round[aria-expanded='true'] { background: rgba(255, 255, 255, 0.14); color: var(--text-1); }
+.layer-settings { display: grid; gap: 12px; margin: 2px 0 12px; padding: 12px; border-radius: 12px; background: rgba(0, 0, 0, 0.2); }
+.layer-settings .link { font-size: 13px; text-align: left; }
+.layer-settings .choice label > span { padding: 5px 4px; }

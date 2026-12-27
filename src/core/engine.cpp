@@ -2,12 +2,11 @@
 #include "../platform/class_table.h"
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
 #include <map>
-#include <sys/mman.h>
-#include <unistd.h>
 #include <utility>
 
 namespace {
@@ -101,15 +100,7 @@ struct PlayerInfo {
     bool isBot, isGotv;
     char rest[1024];
 };
-// Puts another function into a table of virtual functions. False if the table is not what it should be.
-template <typename F> bool Replace(void **entry, F replacement, F &original) {
-    if (!platform::InSameFile(entry, *entry)) return false;
-    const uintptr_t page = uintptr_t(sysconf(_SC_PAGESIZE)), first = uintptr_t(entry) & ~(page - 1);
-    if (mprotect(reinterpret_cast<void *>(first), uintptr_t(entry + 1) - first, PROT_READ | PROT_WRITE)) return false;
-    original = reinterpret_cast<F>(*entry);
-    *entry = reinterpret_cast<void *>(replacement);
-    return true;
-}
+using platform::Replace;
 
 // Without news from the server for half a second, the game no longer moves players smoothly: they jump and then stand
 // still. It asks the real clock, also in a demo, so a recording that renders slowly would become jerky.
@@ -531,6 +522,19 @@ std::string GetMap() {
     const char *name = sdk::VCall<const char *>(Client(), kGetLevelNameShort);
     const std::string map = name ? name : "";
     return map.substr(map.rfind('/') + 1);
+}
+
+bool StopFrameTime(bool stop) {
+    static float usual[2] = {};
+    float *clock = Clock();
+    if (!clock) return false;
+    auto *globals = reinterpret_cast<Globals *>(clock - offsetof(Globals, currentTime) / sizeof(float));
+    float *const times[] = {&globals->absoluteFrameTime, &globals->frameTime};
+    for (int i = 0; i < 2; i++) {
+        if (stop) usual[i] = *times[i];
+        *times[i] = stop ? 0 : usual[i];
+    }
+    return true;
 }
 
 bool AllowSlowFrames(bool on) {

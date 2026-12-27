@@ -6,10 +6,13 @@
 
 namespace note {
 
-struct Files {
+struct Picture {
     std::string video;   // the finished recording; empty if an unfinished one is of no use
-    std::string picture; // what ffmpeg writes while recording
+    std::string picture; // what ffmpeg writes while recording: a file, or a folder with a file for each frame
     std::string muxed;
+};
+struct Files {
+    std::vector<Picture> pictures; // the usual video, then its layers
     std::vector<std::string> others;
 };
 

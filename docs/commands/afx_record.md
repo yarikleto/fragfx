@@ -45,6 +45,10 @@ If you leave out the extension, the right one is added.
 
 With `slow` at 5, two seconds of the game become ten seconds of video. It works as in [job files](/guides/render-jobs#slow-motion): the motion stays smooth, and the sound gets slower and deeper. Frames per second times `slow` can be at most 2000.
 
+## Layers
+
+If you have added [layers](/commands/afx_layer) such as `players` or `world`, `afx_record` saves each of them in a file of its own next to the video.
+
 ## Stop recording
 
 The file is ready when the console prints `saved` with its name, length and resolution. If you quit the game while recording, the video is completed first.

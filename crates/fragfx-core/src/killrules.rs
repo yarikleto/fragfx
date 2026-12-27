@@ -28,7 +28,7 @@ type Parsed = Result<Options, String>;
 
 /// # Safety
 /// `text` must have `size` bytes.
-unsafe fn copy(text: *const c_char, size: usize) -> String {
+pub(crate) unsafe fn copy(text: *const c_char, size: usize) -> String {
     // SAFETY: promised by the caller.
     String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(text.cast::<u8>(), size) }).into_owned()
 }

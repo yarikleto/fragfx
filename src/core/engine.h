@@ -27,6 +27,8 @@ struct Demo {
 };
 Demo GetDemo();
 std::string GetMap(); // without the folder of a workshop map; empty while none is loaded
+// While it is stopped, the game can draw the same frame again without anything going on. False if that is not possible.
+bool StopFrameTime(bool stop);
 // Keeps the movement in a demo smooth when frames take long. False if this game version does not allow it.
 bool AllowSlowFrames(bool on);
 

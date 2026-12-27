@@ -4,8 +4,9 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { backend, type Match, type State } from './backend'
 import { Camera, select } from './Camera'
 import { KillFeed, Sounds } from './KillFeed'
+import { Layers, layersText, type Layer } from './Layers'
 import { Check, Choice, HudChoice, Icon, SwapButton } from './parts'
-import { newStep, noPath, studio, studioDialogs, studioNow, studioWindow, useStudio, type Point, type StudioState } from './studio-state'
+import { newStep, noPath, studio, studioDialogs, studioLatest, studioNow, studioWindow, useStudio, type Point, type StudioState } from './studio-state'
 import { clock, playerOf, roundAt, Timeline, useView } from './Timeline'
 
 export function Studio({ state, match, start, active }: { state: State; match: Match; /** Where to begin. */ start: number; active: boolean }) {
@@ -182,14 +183,15 @@ function Record({ state }: { state: State }) {
   const on = useStudio(isRecording)
   const seconds = useStudio((s) => (isRecording(s) ? Math.floor(s.game.seconds * 10) / 10 : 0))
   const recorded = useStudio((s) => s.recorded)
+  const layers = useStudio((s) => s.game.layers.filter((l) => l.record !== 'off').length) ?? 0
   const { preset, fps, slow } = state.settings.clips
   return (
     <div className="row end">
       <span className="note" aria-live="polite">
         {on ? `${seconds!.toFixed(1)} s of video`
           : recorded?.problem ? <span className="warning">{recorded.problem}</span>
-            : recorded ? <>Saved {recorded.file.split('/').at(-1)}. <button type="button" className="link" onClick={studioDialogs.showRecording}>Show in Finder</button></>
-              : <span className="format">{preset === 'prores' ? 'ProRes' : 'H.264'}, {fps} fps{slow > 1 && `, ${slow}x slower`}</span>}
+            : recorded ? <>Saved {recorded.file.split('/').at(-1)}{recorded.layers.length > 0 && ` and ${layersText(recorded.layers.length)}`}. <button type="button" className="link" onClick={studioDialogs.showRecording}>Show in Finder</button></>
+              : <span className="format">{preset === 'prores' ? 'ProRes' : 'H.264'}, {fps} fps{slow > 1 && `, ${slow}x slower`}{layers > 0 && `, ${layersText(layers)}`}</span>}
       </span>
       <button type="button" className="record" data-control="record" aria-pressed={!!on} title={`Videos are saved in ${state.clipFolder}. Format and folder are chosen in Export, the speed in Match.`} onClick={() => studio({ do: 'record' })}>
         <i />{on ? 'Stop' : 'Record'}
@@ -228,11 +230,26 @@ function ClipRow({ match, points, range, shows, onShows, state, told, onTold }: 
   )
 }
 
+const noLayers: Layer[] = []
+
+function StudioLayers() {
+  const layers = useStudio((s) => s.game.layers) ?? noLayers
+  const shown = useStudio((s) => s.game.shownLayer)
+  const drawings = useStudio((s) => s.game.drawings) ?? 1
+  return (
+    <details className="more" data-control="layers">
+      <summary>Layers{layers.length > 0 && ` (${layers.length})`}</summary>
+      <Layers layers={layers} drawings={drawings} shown={shown} onChange={(layers) => studioLatest('layers', { do: 'setLayers', layers })} onShow={(name) => studio({ do: 'showLayer', name })} />
+    </details>
+  )
+}
+
 function Look({ match }: { match: Match }) {
   const hud = useStudio((s) => s.game.hud) || 'full'
   return (
     <>
       <div data-control="hud"><HudChoice value={hud} onChange={(choice) => studio({ do: 'hud', choice })} /></div>
+      <StudioLayers />
       <KillFeed match={match} disabled={hud === 'none'} />
       <Sounds />
     </>

@@ -6,6 +6,7 @@
 #include "engine.h"
 #include "hud.h"
 #include "killfeed.h"
+#include "layering.h"
 #include "mute.h"
 #include "playback.h"
 #include "recorder.h"
@@ -84,6 +85,12 @@ template <typename List, typename F> std::string Join(const List &list, F write)
     return "[" + all + "]";
 }
 
+std::string WriteLayer(const layers::Layer &layer) {
+    std::string all;
+    for (const auto &[name, value] : layers::Parts(layer)) all += (all.empty() ? "{" : ",") + Quote(name) + ":" + Quote(value);
+    return all + "}";
+}
+
 std::string State() {
     const engine::Demo demo = engine::GetDemo();
     const camera::Status cam = camera::GetStatus();
@@ -101,7 +108,8 @@ std::string State() {
            ",\"muted\":" + Join(mute::Now().kinds, Quote) + ",\"mutedNames\":" + Join(mute::Now().names, Quote) +
            ",\"mark\":\"" + std::to_string(kills.mark) + "\",\"killSeconds\":" + Number(kills.seconds) + ",\"ownKillSeconds\":" +
            Number(kills.ownSeconds) + ",\"rules\":" + Join(kills.rules, WriteOptions) + ",\"numbers\":\"" + killfeed::Numbers() +
-           "\",\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) + "}}";
+           "\",\"layers\":" + Join(layering::Now(), WriteLayer) + ",\"shownLayer\":" + Quote(layering::Shown()) + ",\"drawings\":" +
+           std::to_string(1 + layers::MakePlan(layering::Now()).Passes()) + ",\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) + "}}";
 }
 
 std::string KillsMessage() {
@@ -198,6 +206,13 @@ std::string Special(Client &c, long number, const std::string &line) {
         words >> map;
         if (!pathfile::FromJson(rest(), views, error)) return error;
         camera::SetViews(map, std::move(views));
+    } else if (verb == "@layers") {
+        layers::List list;
+        std::istringstream lines(rest());
+        for (std::string layer; std::getline(lines, layer, '|');)
+            if (!layers::Read(list, layer, error)) return error + ".";
+        layering::Set(list, error);
+        return error;
     } else if (verb == "@watch") {
         int kills = 0, sounds = 0;
         words >> kills >> sounds;
@@ -272,6 +287,13 @@ void Write(Client &c, Clock::time_point now) {
     else if (now - c.moved > kPatience) c.over = true;
 }
 
+std::vector<std::string> LayersOf(const recorder::Result &result) {
+    std::vector<std::string> files;
+    for (const take::File &file : result.saved)
+        if (!file.layer.empty()) files.push_back(file.path);
+    return files;
+}
+
 void WatchRecording() {
     const bool idle = recorder::IsIdle();
     if (!idle) g_wasRecording = true;
@@ -281,7 +303,7 @@ void WatchRecording() {
         const recorder::Result &r = recorder::Last();
         if (r.ok || !r.error.empty())
             TellAll("{\"recorded\":{\"file\":" + Quote(r.file) + ",\"seconds\":" + Number(r.seconds) +
-                    ",\"problem\":" + (r.ok ? "null" : Quote(r.error)) + "}}");
+                    ",\"problem\":" + (r.ok ? "null" : Quote(r.error)) + ",\"layers\":" + Join(LayersOf(r), Quote) + "}}");
     }
     if (g_recordingFor == platform::kNone) return;
     const bool here = std::any_of(g_clients.begin(), g_clients.end(), [](const Client &c) { return c.connection == g_recordingFor; });

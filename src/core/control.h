@@ -10,6 +10,7 @@
 //   @play, @stop                      plays the path from its first point; back to the free camera
 //   @flight [<name> <value>] ...      sets how the camera flies; what is not named gets its usual value
 //   @views <map> <json>               sets the stored views of a map, as in a file of views
+//   @layers <layer>|<layer> ...       sets the layers, each as in a job plan
 //   @watch <0|1> <0|1>                whether to tell the last kills, and the last sounds
 //   @record <fps> <slow> <preset> <file>
 // From the game, one JSON object each, with one of: hello, state, path, answer, recorded, key,

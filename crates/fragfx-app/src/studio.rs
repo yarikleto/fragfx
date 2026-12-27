@@ -2,6 +2,7 @@
 use crate::state::App;
 use fragfx_core::campath::CameraPath;
 use fragfx_core::killrules::Options;
+use fragfx_core::layers::Layer;
 use fragfx_core::settings::StudioWindow;
 use fragfx_core::studio::{CameraSetting, Shown};
 use serde::Deserialize;
@@ -34,6 +35,12 @@ pub enum Action {
     },
     Hud {
         choice: String,
+    },
+    SetLayers {
+        layers: Vec<Layer>,
+    },
+    ShowLayer {
+        name: String,
     },
     KillsOf {
         player: Option<String>,
@@ -120,6 +127,8 @@ pub fn studio(app: State<Arc<App>>, action: Action) -> bool {
         Action::Camera { on } => studio.camera(on),
         Action::SetCamera { setting, value } => studio.set_camera(setting, value),
         Action::Hud { choice } => studio.hud(&choice),
+        Action::SetLayers { layers } => studio.set_layers(&layers),
+        Action::ShowLayer { name } => studio.show_layer(&name),
         Action::KillsOf { player } => studio.kills_of(player.as_deref()),
         Action::KeepKills { on } => studio.keep_kills(on),
         Action::MarkKillsOf { player } => studio.mark_kills_of(player.as_deref()),
@@ -195,7 +204,8 @@ pub fn open_camera_file(app: State<Arc<App>>, window: WebviewWindow, kind: FileK
 #[tauri::command(async)]
 pub fn show_recording(app: State<Arc<App>>, handle: AppHandle) {
     if let Some(recorded) = app.studio.shown().recorded {
-        app.show_if_failed(handle.opener().reveal_item_in_dir(recorded.file).map_err(|e| e.to_string()));
+        let files = [recorded.file].into_iter().chain(recorded.layers);
+        app.show_if_failed(handle.opener().reveal_items_in_dir(files).map_err(|e| e.to_string()));
     }
 }
 

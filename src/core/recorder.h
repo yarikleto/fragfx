@@ -1,6 +1,9 @@
 #pragma once
+#include "layers.h"
 #include "sdk.h"
+#include "take.h"
 #include <string>
+#include <vector>
 
 namespace recorder {
 
@@ -11,6 +14,7 @@ struct Result {
     unsigned long long frames = 0;
     int width = 0, height = 0;
     int firstTick = 0, lastTick = 0; // demo ticks of the first and last recorded frame
+    std::vector<take::File> saved;   // the video and its layers; after a failure, what there is of them
 };
 
 // Main thread only.
@@ -33,6 +37,8 @@ void Cancel();        // drops a recording that was not triggered yet
 bool IsIdle();
 const Result &Last(); // valid while IsIdle()
 bool IsRecording();
+bool IsStarted();             // from Trigger() until the last frame
+const layers::List &Layers(); // that are recorded besides the usual video; empty while IsIdle()
 double Seconds();
 void PlayDemoAtStart(); // resumes a paused demo with the first frame
 void SetDemoTick(int tick);

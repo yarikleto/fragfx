@@ -5,6 +5,7 @@
 #include "../../core/control.h"
 #include "../../core/engine.h"
 #include "../../core/jobs.h"
+#include "../../core/layering.h"
 #include "../../core/mute.h"
 #include "../../core/overlay.h"
 #include "../../core/playback.h"
@@ -55,6 +56,7 @@ int HookPollEvent(void *event) {
         camera::OnTick();
     }
     recorder::OnTick();
+    if (initialized) layering::OnTick();
     stats::ticks++;
     int available;
     do available = g_pollEvent(event);
@@ -66,6 +68,7 @@ int HookPollEvent(void *event) {
 void HookSwapWindow(void *window) {
     stats::frames++;
     recorder::OnFrame(window);
+    layering::OnFrame(window);
     overlay::OnFrame(window);
     g_swapWindow(window);
 }

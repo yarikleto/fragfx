@@ -4,6 +4,7 @@
 #include "engine.h"
 #include "hud.h"
 #include "killfeed.h"
+#include "layering.h"
 #include "mute.h"
 #include "pathfile.h"
 #include "playback.h"
@@ -23,6 +24,7 @@ namespace {
 // The loading screen fades out over the demo's first seconds, in real time.
 constexpr double kLoadingScreenSeconds = 5;
 constexpr double kSpareSeconds = 0.1; // between preparing the recorder and the clip, for a slow frame
+constexpr std::chrono::milliseconds kReportEvery(500);
 constexpr int kLateStarts = 3;        // a busy computer can have slower frames; then the clip starts again
 
 struct Clip {
@@ -37,6 +39,7 @@ struct Clip {
     };
     std::vector<Fake> fakes; // by tick
     mute::Choice muted;
+    layers::List layers;
     std::vector<std::pair<std::string, std::string>> settings; // names and values of the game's variables
 };
 
@@ -67,9 +70,11 @@ void Report(const std::string &line) {
 
 // Written only when something moved, so the runner can tell a stuck game from a slow one.
 void ReportProgress(const engine::Demo &demo) {
-    static int passes = 0;
+    static auto told = std::chrono::steady_clock::now();
     static std::string last;
-    if (++passes % 30) return;
+    const auto moment = std::chrono::steady_clock::now();
+    if (moment - told < kReportEvery) return;
+    told = moment;
     std::string tick = std::to_string(demo.tick);
     std::string now = g_step == Step::Recording
                           ? "recording " + std::to_string(g_clips[g_next - 1].number) + " " + tick
@@ -121,6 +126,9 @@ bool Load() {
             for (std::string kind; words >> kind;) g_clips.back().muted.kinds.push_back(kind);
         } else if (key == "mutename") {
             g_clips.back().muted.names.push_back(text::After(line, 1));
+        } else if (key == "layer") {
+            std::string error;
+            if (!layers::Read(g_clips.back().layers, text::After(line, 1), error)) return false;
         } else if (key == "set") {
             std::string name, value;
             words >> name;
@@ -204,6 +212,7 @@ void StartClip() {
     for (const auto &[name, value] : g_usersSettings) engine::Exec(SetCommand(name, value));
     if (g_next == g_clips.size()) {
         hud::Set("full", error);
+        layering::Set({}, error);
         Report("finished");
         engine::Exec("quit");
         return Enter(Step::Done);
@@ -220,7 +229,7 @@ void StartClip() {
     killfeed::Choice kills = c.kills;
     kills.keep = false;
     g_nextFake = 0;
-    if (!hud::Set(c.hud, error) || !killfeed::Set(kills, error) || !mute::Set(c.muted, error) || !SetForClip(c, error))
+    if (!hud::Set(c.hud, error) || !killfeed::Set(kills, error) || !mute::Set(c.muted, error) || !layering::Set(c.layers, error) || !SetForClip(c, error))
         return Fail(error);
     if (!c.path.points.empty()) {
         if (!camera::Play(c.path, error)) return Fail(error);
@@ -338,7 +347,7 @@ void OnTick() {
         if (!r.ok) return Fail(r.error);
         if (r.firstTick > Current().start) g_failure = "recording began after the start of the clip";
         if (!g_failure.empty()) {
-            remove(Current().output.c_str());
+            take::Remove(r.saved);
             return Fail(g_failure);
         }
         std::ostringstream line;

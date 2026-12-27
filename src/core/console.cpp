@@ -2,6 +2,7 @@
 #include "camera.h"
 #include "hud.h"
 #include "killfeed.h"
+#include "layering.h"
 #include "mute.h"
 #include "recorder.h"
 #include "stats.h"
@@ -35,6 +36,9 @@ const struct { const char *name, *help; Function run; } kCommands[] = {
     {"afx_killfeed",
      "Chooses, changes and makes up kills in the kill feed: afx_killfeed player <player>, afx_killfeed all, afx_killfeed keep on|off, afx_killfeed mark <player>|none, afx_killfeed seconds|own-seconds <number>|default, afx_killfeed rule add <option>=<value> ..., afx_killfeed rule edit <number> <option>=<value> ..., afx_killfeed rule move <number> <number>, afx_killfeed rule remove <number>, afx_killfeed rule list|clear, afx_killfeed fake <option>=<value> ..., afx_killfeed players, afx_killfeed numbers on|only|off, afx_killfeed debug on|off.",
      killfeed::Command},
+    {"afx_layer",
+     "Records parts of the picture as files of their own: afx_layer add <kind> [name], afx_layer remove <name>|all, afx_layer list, afx_layer move <name> <place>, afx_layer show <name>|all|none, afx_layer set <name> <setting> <value>. The kinds are clean, world, players, hud, mask, depth, world-depth and players-depth.",
+     layering::Command},
     {"afx_mute",
      "Mutes sounds: afx_mute <kind> [kind] [kind] [kind], afx_mute none, afx_mute add <name>, afx_mute remove <name>|<number>, afx_mute list, afx_mute show on|off. The kinds are radio, announcer, music and voice.",
      mute::Command},

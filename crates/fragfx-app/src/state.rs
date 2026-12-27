@@ -5,6 +5,7 @@ use fragfx_core::demo::Demo;
 use fragfx_core::display;
 use fragfx_core::game::{self, Game};
 use fragfx_core::job::{Clip, Job, Look, View};
+use fragfx_core::layers::{self, Layer};
 use fragfx_core::leftovers;
 use fragfx_core::matches::Match;
 use fragfx_core::render::{self, Event, Options};
@@ -38,6 +39,8 @@ pub struct Shown {
     reading: Option<String>,
     /// The folder that is really used for clips, also when none was chosen.
     clip_folder: PathBuf,
+    /// How many times the game draws each picture of the clips that are made with these settings.
+    drawings: usize,
     /// The last problem, until the user closes it or does something else.
     problem: Option<String>,
 }
@@ -90,6 +93,7 @@ struct ShownClip {
     camera: bool,
     hud: &'static str,
     slow: i64,
+    layers: Vec<Layer>,
     seconds: f64,
     state: ClipState,
     /// How much is recorded, from 0 to 1.
@@ -186,6 +190,7 @@ impl App {
         let mut inner = self.lock();
         let result = change(&mut inner);
         inner.shown.clip_folder = inner.shown.settings.clips.folder();
+        inner.shown.drawings = layers::drawings(&inner.shown.settings.clips.layers);
         let waits = |j: &&ShownJob| j.made && j.clips.iter().any(|c| c.state != ClipState::Ready);
         let unfinished: Vec<_> = inner.shown.jobs.iter().filter(waits).map(|j| j.file.clone()).collect();
         if inner.reopened && inner.shown.settings.unfinished != unfinished {
@@ -490,8 +495,8 @@ impl App {
         let settings = self.lock().shown.settings.clips.clone();
         let player = clips::view_of(&game.watched).filter(|_| game.camera == "off");
         let view = player.unwrap_or(View::Path(CameraPath::default()));
-        let clips: Vec<_> = self.lock().jobs.iter().flat_map(|j| &j.clips).map(|c| c.output.clone()).collect();
-        let file = clips::recording(&m, &demo, game.tick, &view, &settings, &clips)?;
+        let clips: Vec<_> = self.lock().jobs.iter().flat_map(|j| &j.clips).flat_map(Clip::files).collect();
+        let file = clips::recording(&m, &demo, game.tick, &view, &game.layers, &settings, &clips)?;
         self.studio.record(&file, settings.fps, settings.slow, &settings.preset, settings.quality())
     }
 
@@ -516,7 +521,7 @@ impl App {
     fn add_files(&self, files: &[PathBuf], made: bool) {
         let mut problem = None;
         for file in files {
-            if self.lock().jobs.iter().flat_map(|j| &j.clips).any(|c| c.output == *file) {
+            if self.lock().jobs.iter().flat_map(|j| &j.clips).any(|c| c.files().contains(file)) {
                 continue; // a clip that was dragged out and dropped here again
             }
             let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -540,8 +545,8 @@ impl App {
                 return Err("it is being rendered. Stop or wait, then add it again.".to_string());
             }
             let others = a.jobs.iter().enumerate().filter(|(at, _)| Some(*at) != old);
-            let mut known = others.flat_map(|(_, j)| &j.clips).map(|c| &c.output);
-            if let Some(twice) = known.find(|known| job.clips.iter().any(|c| c.output == **known)) {
+            let known: Vec<_> = others.flat_map(|(_, j)| &j.clips).flat_map(Clip::files).collect();
+            if let Some(twice) = job.clips.iter().flat_map(Clip::files).find(|file| known.contains(file)) {
                 return Err(format!("a clip with the output {} is already in the list", twice.display()));
             }
             let clips = job.clips.iter().map(|c| {
@@ -597,6 +602,15 @@ impl App {
                 a.jobs.remove(at);
             }
         });
+    }
+
+    /// The video of a finished clip, and its layers that are there.
+    pub fn files(&self, id: usize, number: usize) -> Result<Vec<PathBuf>, String> {
+        let video = self.video(id, number)?;
+        let inner = self.lock();
+        let clip = inner.jobs.iter().flat_map(|j| &j.clips).find(|c| c.output == video);
+        let layers = clip.map_or(Vec::new(), |c| c.layers().into_iter().map(|layer| layer.file).collect());
+        Ok([video].into_iter().chain(layers.into_iter().filter(|file| file.exists())).collect())
     }
 
     /// The video of a finished clip.
@@ -741,6 +755,7 @@ fn show_clip(clip: &Clip, tickrate: f64) -> ShownClip {
         camera: matches!(clip.view, View::Path(_)),
         hud: clip.look.hud,
         slow: clip.slow,
+        layers: clip.look.layers.clone(),
         seconds: (clip.end - clip.start) as f64 / tickrate * clip.slow as f64,
         state: ClipState::Waiting,
         share: 0.0,
@@ -1137,6 +1152,31 @@ mod tests {
         later.remove_clip(1, 2);
         assert!(!file.exists());
         assert_eq!(start(folder.path()).shown().jobs.len(), 0);
+    }
+
+    #[test]
+    fn layers_are_chosen_for_each_clip() {
+        let (folder, app) = with_match();
+        let layer = |kind: &str| Layer { kind: kind.into(), settings: Vec::new() };
+        change_clips(&app, |c| c.layers = vec![layer("smoke")]);
+        assert!(problem(&app).contains("Layers, number 1: unknown kind of layer 'smoke'"), "{}", problem(&app));
+        change_clips(&app, |c| c.layers = vec![layer("world"), layer("players")]);
+        assert_eq!((problem(&app), app.shown().drawings), (String::new(), 4));
+        app.make_clips(&[0]).unwrap();
+        change_clips(&app, |c| c.layers = Vec::new());
+        app.make_clips(&[2]).unwrap();
+        let layers = |app: &App| app.shown().jobs[0].clips.iter().map(|c| c.layers.len()).collect::<Vec<_>>();
+        assert_eq!((layers(&app), app.shown().drawings), (vec![2, 0], 1));
+        assert_eq!(layers(&start(folder.path())), [2, 0]);
+
+        finish(&app, 0, 0);
+        let videos = folder.path().join("videos/match");
+        let map = videos.join("r01_kolt_1k world.mov");
+        fs::write(&map, "").unwrap();
+        let id = app.shown().jobs[0].id;
+        assert_eq!(app.files(id, 1).unwrap(), [videos.join("r01_kolt_1k.mov"), map.clone()]);
+        app.add_jobs(&[map]);
+        assert_eq!(problem(&app), "");
     }
 
     #[test]
