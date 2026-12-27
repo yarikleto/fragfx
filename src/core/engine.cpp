@@ -5,13 +5,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <map>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <utility>
 
 namespace {
 // VEngineClient014 slots, checked in the running game.
-enum EngineSlot { kGetPlayerInfo = 8, kGetPlayerForUserId = 9, kGetLocalPlayer = 12, kIsInGame = 26, kGetNetChannelInfo = 78,
+enum EngineSlot { kGetPlayerInfo = 8, kGetPlayerForUserId = 9, kGetLocalPlayer = 12, kGetLastTimeStamp = 14, kIsInGame = 26, kGetNetChannelInfo = 78,
                   kIsPlayingDemo = 82, kGetDemoPlaybackTick = 86, kGetDemoPlaybackTotalTicks = 89, kIsDemoPaused = 90,
                   kExecuteClientCmd = 108, kClientCmdUnrestricted = 113 };
 
@@ -425,6 +426,30 @@ ConVarView *FindVar(const char *name) {
     auto *var = cvar ? sdk::VCall<ConVarView *>(cvar, sdk::kFindVar, name) : nullptr;
     return var && var->parent && var->parent->stringValue ? var->parent : nullptr;
 }
+
+engine::MatchClock g_matchClock;
+constexpr double kClockSteps = 0.1; // ticks
+constexpr double kMostBehind = 64;
+
+// While a demo plays, the last news from the server are at most a few ticks older than the demo's tick, and often
+// just as old. So the largest difference is the server's tick at the start of the demo.
+void LearnMatchClock(const engine::Demo &demo, const Globals &globals) {
+    constexpr int kEnough = 5, kMostCandidates = 64, kMostWrong = 120;
+    static std::map<int, int> seen;
+    static int lastTick = 0, lastTotal = 0, calm = 0, wrong = 0;
+    auto forget = [&] { seen.clear(), g_matchClock.start = -1, wrong = 0; };
+    if (demo.totalTicks != std::exchange(lastTotal, demo.totalTicks)) forget();
+    const int step = demo.tick - std::exchange(lastTick, demo.tick);
+    calm = demo.playing && demo.inGame && step >= 0 && step <= 16 ? calm + 1 : 0;
+    if (calm < kEnough || !(globals.intervalPerTick > 0)) return;
+    g_matchClock.rate = 1 / double(globals.intervalPerTick);
+    const int start = int(std::lround(sdk::VCall<float>(Client(), kGetLastTimeStamp) * g_matchClock.rate)) - demo.tick;
+    if (seen.size() > kMostCandidates) seen.clear();
+    if (++seen[start] >= kEnough && start > g_matchClock.start) g_matchClock.start = start;
+    const double behind = demo.tick + g_matchClock.start - globals.currentTime * g_matchClock.rate;
+    wrong = g_matchClock.start >= 0 && std::fabs(behind) > kMostBehind ? wrong + 1 : 0;
+    if (wrong > kMostWrong) forget();
+}
 } // namespace
 
 namespace engine {
@@ -471,11 +496,21 @@ bool OverrideCvar(const char *name, int value) {
     return true;
 }
 
-double GetExactTick() {
+MatchClock GetMatchClock() { return g_matchClock; }
+
+double GetPictureTick() {
     static const Globals *globals = nullptr;
+    static double behind = 0;
     if (!globals) globals = FindGlobals();
-    double between = globals ? globals->interpolation : 0;
-    return GetDemo().tick + (between >= 0 && between <= 1 ? between : 0);
+    const Demo demo = GetDemo();
+    if (!globals) return demo.tick;
+    const double between = globals->interpolation, tick = demo.tick + (between >= 0 && between <= 1 ? between : 0);
+    LearnMatchClock(demo, *globals);
+    if (g_matchClock.start < 0) return tick;
+    // The clock has visible steps in slow motion. While the demo plays on, it stays equally far behind.
+    const double now = tick + g_matchClock.start - globals->currentTime * g_matchClock.rate;
+    if (std::fabs(now - behind) > kClockSteps) behind = now;
+    return std::fabs(behind) < kMostBehind ? tick - behind : tick;
 }
 
 Demo GetDemo() {

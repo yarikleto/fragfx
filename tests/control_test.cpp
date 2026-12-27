@@ -22,7 +22,10 @@
 #include <vector>
 
 static engine::Demo g_demo;
-static std::vector<campath::Point> g_path;
+static campath::Path g_path;
+static flight::Camera g_flight;
+static pathfile::Views g_views;
+static int g_flightVersion = 0, g_viewsVersion = 0;
 static int g_version = 0;
 static std::string g_done;
 static bool g_idle = true;
@@ -30,6 +33,7 @@ static recorder::Result g_result;
 
 namespace engine {
 Demo GetDemo() { return g_demo; }
+MatchClock GetMatchClock() { return {74697, 128}; }
 uint64_t GetWatchedPlayer() { return 76561198000000001; }
 bool Exec(const std::string &command) { return g_done += "exec " + command + ";", true; }
 } // namespace engine
@@ -88,13 +92,19 @@ void Stop() {
 const Result &Last() { return g_result; }
 } // namespace recorder
 namespace camera {
-const std::vector<campath::Point> &Path() { return g_path; }
+const campath::Path &Path() { return g_path; }
 int PathVersion() { return g_version; }
-void SetPath(std::vector<campath::Point> points) { g_path = points, g_version++; }
+void SetPath(campath::Path path) { g_path = path, g_version++; }
+const flight::Camera &Flight() { return g_flight; }
+int FlightVersion() { return g_flightVersion; }
+std::string SetFlight(const std::vector<std::string> &settings) { return g_flightVersion++, g_flight.Set(settings[0], settings[1]); }
+const pathfile::Views &Views() { return g_views; }
+int ViewsVersion() { return g_viewsVersion; }
+void SetViews(pathfile::Views views) { g_views = views, g_viewsVersion++; }
 std::string PlayPath() { return "a path needs at least two points."; }
 void ShowPoint(size_t index) { g_done += "show " + std::to_string(index) + ";"; }
 void StopPath() {}
-Status GetStatus() { return {"off", {}, 400}; }
+Status GetStatus() { return {"off", {}, 400, {}}; }
 } // namespace camera
 
 static int g_failed = 0;
@@ -168,6 +178,7 @@ int main(int argc, char **argv) {
     Expect("says its version first", !first.compare(0, 9, "{\"hello\":") && Has(second, "hello"));
     Expect("tells the state", Has(first, "\"tick\":77,\"total\":1000") && Has(first, "\"watched\":\"76561198000000001\""));
     Expect("tells what is seen and heard", Has(first, "\"kills\":\"76561198000000002\",\"keep\":true,\"muted\":[\"radio\",\"music\"],\"mutedNames\":[\"weapons/awp\"]"));
+    Expect("tells the time of the match and what is drawn", Has(first, "\"start\":74697,\"rate\":128.0000,\"drawing\":{\"on\":false,\"axes\":false,\"cameras\":true,\"numbers\":24.0000}"));
     Expect("tells the rules", Has(first, "\"mark\":\"76561198000000001\",\"killSeconds\":2.5000,\"ownKillSeconds\":0.0000,"
                                          "\"rules\":[[[\"weapon\",\"knife*\"],[\"killer-name\",\"a \\\\ b\"]],[[\"show\",\"no\"]]],\"numbers\":\"off\""));
     Expect("does not repeat a state that did not change", Count(Say(a, "", 200), "{\"state\"") <= 1); // one a second shows that it is alive
@@ -201,9 +212,19 @@ int main(int argc, char **argv) {
 
     Say(b, "");
     std::string own = Say(a, "21 @path { \"points\": [ { \"tick\": 5, \"position\": [0.1, 2, 3], \"angles\": [0, 0, 0], \"fov\": 90 } ] }\n");
-    Expect("sets a path with one point", g_path.size() == 1 && Has(own, "\"position\": [0.1, 2, 3]") && Has(own, "\"from\":21}"));
+    Expect("sets a path with one point", g_path.points.size() == 1 && Has(own, "\"position\": [0.1, 2, 3]") && Has(own, "\"from\":21}"));
     Expect("tells everybody else too", Has(Say(b, ""), "\"from\":0}"));
-    Expect("refuses a damaged path", Has(Say(a, "22 @path {\n"), "\"answer\":22,\"problem\":\"not valid JSON\"") && g_path.size() == 1);
+    Expect("refuses a damaged path", Has(Say(a, "22 @path {\n"), "\"answer\":22,\"problem\":\"not valid JSON\"") && g_path.points.size() == 1);
+    own = Say(a, "23 @path {\"points\": [{\"tick\": 5.5, \"position\": [0, 0, 0], \"angles\": [0, 0, 0], \"fov\": 90, \"selected\": true}], \"hold\": false, \"smooth\": {\"fov\": \"line\"}}\n");
+    Expect("keeps the settings of a path", g_path.points[0].tick == 5.5 && !g_path.hold && g_path.straight[campath::kFov] && Has(own, "\"selected\": true") &&
+                                               Has(own, "\"smooth\": { \"fov\": \"line\" }, \"hold\": false"));
+    own = Say(a, "24 @flight smooth on\n25 @flight smooth maybe\n26 @views {\"views\": {\"A \\\"site\": 1}}\n"
+                 "27 @views {\"views\": {\"A site\": {\"position\": [1, 2, 3], \"angles\": [0, 0, 0], \"fov\": 90}}}\n");
+    Expect("sets how the camera flies", Has(own, "{\"flight\":[{\"name\":\"smooth\",\"value\":\"on\",\"usual\":false,\"choices\":[\"off\",\"on\"]},"
+                                                 "{\"name\":\"smooth-move\",\"value\":\"0.5\",\"usual\":true,\"least\":0.0000,\"most\":10.0000}") &&
+                                            Has(own, "\"answer\":25,\"problem\":\"smooth must be"));
+    Expect("sets the stored views", g_views.size() == 1 && Has(own, "{ \"views\": {   \"A site\": { \"position\": [1, 2, 3]") && Has(own, "\"answer\":26,\"problem\":\""));
+    Expect("tells everybody once", Has(Say(b, ""), "\"flight\":[") && !Has(Say(b, "", 100), "\"flight\":["));
     Expect("tells about the record key", control::RecordKey() && Has(Say(a, ""), "{\"key\":\"record\"}"));
 
     g_done.clear();
@@ -216,7 +237,7 @@ int main(int argc, char **argv) {
     int silent = Connect();
     int small = 1024;
     setsockopt(silent, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
-    for (int i = 0; i < 40000; i++) g_path.push_back(g_path[0]);
+    for (int i = 0; i < 40000; i++) g_path.points.push_back(g_path.points[0]);
     g_version++;
     Run(5600);
     Expect("drops somebody who does not read", Closed(silent));

@@ -6,7 +6,9 @@ CXXFLAGS := -arch x86_64 -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -fvi
 CORE     := src/core/console.cpp src/core/engine.cpp src/core/encoder.cpp src/core/recorder.cpp \
             src/core/soundtrack.cpp src/core/jobs.cpp src/core/camera.cpp src/core/campath.cpp src/core/hud.cpp \
             src/core/background.cpp src/core/playback.cpp src/core/control.cpp src/core/note.cpp \
-            src/core/killfeed.cpp src/core/killrules.cpp src/core/mute.cpp src/core/text.cpp
+            src/core/killfeed.cpp src/core/killrules.cpp src/core/mute.cpp src/core/text.cpp \
+            src/core/pathfile.cpp src/core/pathedit.cpp \
+            src/core/pathdraw.cpp src/core/overlay.cpp src/core/flight.cpp src/core/views.cpp
 PLATFORM := src/platform/macos/main.cpp src/platform/macos/rebind.cpp src/platform/macos/window.cpp \
             src/platform/macos/class_table.cpp \
             src/platform/unix/connection.cpp src/platform/unix/locked_file.cpp
@@ -17,7 +19,7 @@ RUST_TARGETS := aarch64-apple-darwin x86_64-apple-darwin
 
 all: build/fragfx build/libafx.dylib
 
-build/fragfx: $(RUST) $(foreach name,campath killrules text,src/core/$(name).cpp src/core/$(name).h) Makefile
+build/fragfx: $(RUST) $(foreach name,campath killrules pathfile text,src/core/$(name).cpp src/core/$(name).h) src/core/rotation.h Makefile
 	MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --locked --package fragfx $(RUST_TARGETS:%=--target %)
 	lipo -create $(RUST_TARGETS:%=build/cargo/%/release/fragfx) -output $@
 
@@ -37,11 +39,17 @@ build/soundtrack_test: tests/soundtrack_test.cpp src/core/soundtrack.cpp $(HEADE
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/soundtrack_test.cpp src/core/soundtrack.cpp -o $@
 
-build/campath_test: tests/campath_test.cpp src/core/campath.cpp $(HEADERS) Makefile
+CAMPATH := $(foreach name,campath pathfile pathedit text,src/core/$(name).cpp)
+build/campath_test: tests/campath_test.cpp $(CAMPATH) $(HEADERS) Makefile
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) tests/campath_test.cpp src/core/campath.cpp -o $@
+	$(CXX) $(CXXFLAGS) tests/campath_test.cpp $(CAMPATH) -o $@
 
-CONTROL := $(foreach name,control campath killrules text,src/core/$(name).cpp) src/platform/unix/connection.cpp
+FLIGHT := $(foreach name,flight views pathdraw campath pathfile text,src/core/$(name).cpp)
+build/flight_test: tests/flight_test.cpp $(FLIGHT) $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/flight_test.cpp $(FLIGHT) -o $@
+
+CONTROL := $(foreach name,control campath flight killrules pathfile text,src/core/$(name).cpp) src/platform/unix/connection.cpp
 build/control_test: tests/control_test.cpp $(CONTROL) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/control_test.cpp $(CONTROL) -o $@
@@ -67,7 +75,7 @@ build/fake_game: tests/fake_game.c Makefile
 PACKAGE := build/package/fragfx
 
 # Tests that need neither the game nor a window. All tests can run at the same time: make -j test
-CHECKS := check-core check-soundtrack check-campath check-control check-class-table check-clean check-note check-render check-encoder check-launcher
+CHECKS := check-core check-soundtrack check-campath check-flight check-control check-class-table check-clean check-note check-render check-encoder check-launcher
 check: $(CHECKS)
 
 check-core:
@@ -80,6 +88,8 @@ check-soundtrack: build/soundtrack_test
 	./build/soundtrack_test
 check-campath: build/campath_test
 	./build/campath_test
+check-flight: build/flight_test
+	./build/flight_test
 check-control: build/control_test
 	./build/control_test
 check-class-table: build/class_table_test.dylib

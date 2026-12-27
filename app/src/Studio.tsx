@@ -1,13 +1,12 @@
 import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { backend, type Match, type State } from './backend'
+import { Camera, select } from './Camera'
 import { KillFeed, Sounds } from './KillFeed'
-import { Check, Choice, HudChoice, Icon, Slider, SwapButton } from './parts'
-import { newStep, studio, studioDialogs, studioLatest, studioNow, studioWindow, useStudio, type Point, type StudioState } from './studio-state'
+import { Check, Choice, HudChoice, Icon, SwapButton } from './parts'
+import { newStep, noPath, studio, studioDialogs, studioNow, studioWindow, useStudio, type Point, type StudioState } from './studio-state'
 import { clock, playerOf, roundAt, Timeline, useView } from './Timeline'
-
-const nothing: Point[] = []
 
 export function Studio({ state, match, start, active }: { state: State; match: Match; /** Where to begin. */ start: number; active: boolean }) {
   const { pin } = state.settings.studio
@@ -66,20 +65,15 @@ function Before({ state, start }: { state: State; start: number }) {
 
 function Desk({ state, match, active }: { state: State; match: Match; active: boolean }) {
   const { tickrate } = match
-  const points = useStudio((s) => s.points) ?? nothing
+  const path = useStudio((s) => s.path) ?? noPath
+  const { points } = path
   const range = useStudio((s) => s.range) ?? null
   const camera = useStudio((s) => s.game.camera)
-  const [chosen, setChosen] = useState<number>()
   const [clipShows, setClipShows] = useState<'path' | 'player'>()
   const [told, setTold] = useState('')
   const view = useView(match)
-  const point = chosen === undefined ? undefined : points[chosen]
-  useEffect(() => { if (camera === 'off') setChosen(undefined) }, [camera])
 
-  const jump = useCallback((tick: number) => {
-    setChosen(undefined)
-    view.go(tick)
-  }, [view.go])
+  const jump = view.go
   const here = () => view.aimed() ?? studioNow()!.game.tick
   const toKill = (way: 1 | -1) => {
     const tick = here(), apart = tickrate / 20
@@ -87,18 +81,12 @@ function Desk({ state, match, active }: { state: State; match: Match; active: bo
     if (next) jump(next.tick)
   }
   const play = () => studio({ do: 'play', on: studioNow()!.game.paused })
-  const playPath = () => {
-    setChosen(undefined)
-    studio({ do: 'playPath', on: !(camera === 'path' && !studioNow()!.game.paused) })
-  }
-  const add = () => {
-    setChosen(undefined)
-    studio({ do: 'addPoint' })
-  }
+  const playPath = () => studio({ do: 'playPath', on: !(camera === 'path' && !studioNow()!.game.paused) })
+  const add = () => studio({ do: 'addPoint' })
+  const anySelected = points.some((p) => p.selected)
+  const selectNone = () => { if (anySelected) select(() => false) }
   const remove = () => {
-    if (chosen === undefined) return
-    setChosen(undefined)
-    studio({ do: 'setPoints', points: points.filter((_, at) => at !== chosen), step: newStep() })
+    if (anySelected) studio({ do: 'setPath', path: { ...path, points: points.filter((p) => !p.selected) }, step: newStep() })
   }
   const mark = (end: 0 | 1) => {
     const tick = here(), usual = Math.round(5 * tickrate), least = Math.round(tickrate / 2)
@@ -113,7 +101,6 @@ function Desk({ state, match, active }: { state: State; match: Match; active: bo
       if (at.matches('input:not([type=range], [type=radio], [type=checkbox]), select') || document.querySelector('[role=dialog]')) return
       if (e.metaKey && e.key === 'z' && !e.shiftKey) {
         e.preventDefault()
-        setChosen(undefined)
         return studio({ do: 'undo' })
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -121,7 +108,7 @@ function Desk({ state, match, active }: { state: State; match: Match; active: bo
       if (e.key.startsWith('Arrow') && at.matches('input')) return
       const small = Math.max(1, Math.round(tickrate / 10))
       const actions: Record<string, () => void> = {
-        ' ': play, i: () => mark(0), o: () => mark(1), k: add, l: playPath, v: () => studio({ do: 'record' }), Backspace: remove, Escape: () => setChosen(undefined),
+        ' ': play, i: () => mark(0), o: () => mark(1), k: add, l: playPath, v: () => studio({ do: 'record' }), Backspace: remove, Escape: selectNone,
         ArrowLeft: () => jump(here() - small), ArrowRight: () => jump(here() + small), ArrowUp: () => toKill(-1), ArrowDown: () => toKill(1),
         '+': () => view.zoom(0.7), '=': () => view.zoom(0.7), '-': () => view.zoom(1 / 0.7),
       }
@@ -147,17 +134,17 @@ function Desk({ state, match, active }: { state: State; match: Match; active: bo
           </div>
           <Record state={state} />
         </div>
-        <Timeline match={match} view={view} points={points} range={range} chosen={chosen} onChoose={setChosen} onJump={jump} />
+        <Timeline match={match} view={view} path={path} range={range} onJump={jump} />
         <ClipRow match={match} points={points} range={range} shows={clipShows} onShows={setClipShows} state={state} told={told} onTold={setTold} />
         <ul className="hints">
-          {[['Space', 'play'], ['I', 'O', 'clip start and end'], ['K', 'add point'], ['L', 'play path'], ['V', 'record'], ['⌫', 'delete point'], ['↑', '↓', 'kills'], ['⌘Z', 'undo']].map((hint) => (
+          {[['Space', 'play'], ['I', 'O', 'clip start and end'], ['K', 'add point'], ['L', 'play path'], ['V', 'record'], ['⇧', 'select more points'], ['⌫', 'delete points'], ['↑', '↓', 'kills'], ['⌘Z', 'undo']].map((hint) => (
             <li key={hint[0]}>{hint.slice(0, -1).map((k) => <kbd key={k}>{k}</kbd>)}{hint.at(-1)}</li>
           ))}
         </ul>
       </section>
       <GlassCard className="panel rounded-[22px]">
         <div className="scroll">
-          <Camera match={match} points={points} chosen={point && chosen} onRemove={remove} onAdd={add} onPlayPath={playPath} />
+          <Camera match={match} onRemove={remove} onAdd={add} onPlayPath={playPath} />
           <Look match={match} />
           <Check label="Keep this window above the game" value={state.settings.studio.pin} onChange={(pin) => studioWindow(true, pin)} />
         </div>
@@ -240,58 +227,6 @@ function ClipRow({ match, points, range, shows, onShows, state, told, onTold }: 
     </div>
   )
 }
-
-function Camera({ match, points, chosen, onRemove, onAdd, onPlayPath }: { match: Match; points: Point[]; chosen?: number; onRemove: () => void; onAdd: () => void; onPlayPath: () => void }) {
-  const camera = useStudio((s) => s.game.camera)
-  const fov = useStudio((s) => s.game.fov) ?? 90
-  const roll = useStudio((s) => s.game.angles[2]) ?? 0
-  const speed = useStudio((s) => s.game.speed) ?? 400
-  const plays = useStudio((s) => s.game.camera === 'path' && !s.game.paused)
-  const step = useRef({ id: 0, what: '', at: 0 })
-  const on = camera !== 'off'
-  const point = chosen === undefined ? undefined : points[chosen]
-  const edit = (what: string, change: (p: Point) => Point) => {
-    const now = performance.now(), s = step.current
-    if (s.what !== `${what} ${chosen}` || now - s.at > 1000) s.id = newStep()
-    s.what = `${what} ${chosen}`
-    s.at = now
-    studioLatest('points', { do: 'setPoints', points: points.map((p, at) => (at === chosen ? change(p) : p)), step: s.id })
-  }
-  const round = point && roundAt(match, point.tick)
-  return (
-    <>
-      <div className="switch">
-        <h2 id="free-camera">Free camera</h2>
-        <input type="checkbox" role="switch" data-control="camera" aria-labelledby="free-camera" checked={on} onChange={(e) => studio({ do: 'camera', on: e.target.checked })} />
-      </div>
-      <p>{on ? <>Click the game window, then fly with WASD and the mouse. <kbd>⌘Tab</kbd> brings you back here.</> : 'The game shows the player’s own view.'}</p>
-      <fieldset disabled={!on} className="plain">
-        <h3>{point ? `Point ${chosen! + 1} at ${clock((point.tick - (round?.start ?? 0)) / match.tickrate)}` : 'Camera now'}</h3>
-        <Slider live control="fov" label="Zoom (field of view)" value={point?.fov ?? fov} min={1} max={170} step={1} unit="°"
-          onChange={(value) => (point ? edit('fov', (p) => ({ ...p, fov: value })) : studioLatest('fov', { do: 'setCamera', setting: 'fov', value }))} />
-        <Slider live control="roll" label="Tilt" value={turn(point?.angles[2] ?? roll)} min={-180} max={180} step={1} unit="°"
-          onChange={(value) => (point ? edit('roll', (p) => ({ ...p, angles: [p.angles[0], p.angles[1], value] })) : studioLatest('roll', { do: 'setCamera', setting: 'roll', value }))} />
-        <Slider live control="speed" label="Flying speed" value={speed} min={10} max={5000} step={10} unit="" onChange={(value) => studioLatest('speed', { do: 'setCamera', setting: 'speed', value })} />
-      </fieldset>
-      <div className="switch">
-        <h2>Camera path</h2>
-        <span className="note">{points.length === 1 ? '1 point' : `${points.length} points`}</span>
-      </div>
-      <div className="pair">
-        <GlassButton size="md" data-control="add-point" onClick={onAdd}>Add point</GlassButton>
-        <GlassButton size="md" data-control="play-path" disabled={points.length < 2} onClick={onPlayPath}>{plays ? 'Stop path' : 'Play path'}</GlassButton>
-      </div>
-      <p className="links">
-        <button type="button" className="link" data-control="delete-point" disabled={!point} onClick={onRemove}>Delete point</button>
-        <button type="button" className="link" data-control="delete-all" disabled={!points.length} onClick={() => studio({ do: 'setPoints', points: [], step: newStep() })}>Delete all</button>
-        <button type="button" className="link" data-control="save-path" disabled={points.length < 2} onClick={studioDialogs.savePath}>Save path</button>
-        <button type="button" className="link" data-control="open-path" onClick={studioDialogs.openPath}>Open path</button>
-      </p>
-    </>
-  )
-}
-
-const turn = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180
 
 function Look({ match }: { match: Match }) {
   const hud = useStudio((s) => s.game.hud) || 'full'

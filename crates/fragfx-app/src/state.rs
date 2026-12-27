@@ -1,4 +1,5 @@
 //! What the app knows. The page gets a copy of it after each change and only draws it.
+use fragfx_core::campath::CameraPath;
 use fragfx_core::clips::{self, Made, Part, Planned};
 use fragfx_core::demo::Demo;
 use fragfx_core::display;
@@ -463,8 +464,8 @@ impl App {
         let studio = self.studio.shown();
         let [start, end] = studio.range.ok_or("Mark the start and the end of the clip first.")?;
         let view = match camera_path {
-            true if studio.points.len() < 2 => return Err("The camera path needs at least two points.".into()),
-            true => View::Path(studio.points),
+            true if studio.path.points.len() < 2 => return Err("The camera path needs at least two points.".into()),
+            true => View::Path(studio.path.unselected()),
             false => clips::view_of(&studio.game.watched).ok_or("The game does not show a player's view now.")?,
         };
         self.change(|a| {
@@ -488,7 +489,7 @@ impl App {
         let (demo, m) = self.lock().demo.clone().ok_or("no demo is open")?;
         let settings = self.lock().shown.settings.clips.clone();
         let player = clips::view_of(&game.watched).filter(|_| game.camera == "off");
-        let view = player.unwrap_or(View::Path(Vec::new()));
+        let view = player.unwrap_or(View::Path(CameraPath::default()));
         let clips: Vec<_> = self.lock().jobs.iter().flat_map(|j| &j.clips).map(|c| c.output.clone()).collect();
         let file = clips::recording(&m, &demo, game.tick, &view, &settings, &clips)?;
         self.studio.record(&file, settings.fps, settings.slow, &settings.preset, settings.quality())
@@ -812,7 +813,7 @@ fn show_made(a: &mut Inner, at: Option<usize>, list: Made) {
 /// Gives the clips that are not recorded yet what has changed in how clips look and sound.
 fn restyle(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
     let before = a.shown.settings.clips.clone();
-    settings.look(&View::Path(Vec::new()))?; // mistakes are also told when no clip waits
+    settings.look(&View::Path(CameraPath::default()))?; // mistakes are also told when no clip waits
     let mut changed = Vec::new();
     for at in 0..a.jobs.len() {
         let Some(mut list) = made(a, at) else { continue };
@@ -929,7 +930,7 @@ fn mark_next(a: &mut Inner, id: usize, job: &Job, done: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fragfx_core::campath::Point;
+    use fragfx_core::campath::{CameraView, Point};
     use fragfx_core::demo::samples::{Sample, Value::*};
 
     fn new() -> (tempfile::TempDir, Arc<App>) {
@@ -965,7 +966,7 @@ mod tests {
             demo.event(start, "round_start", &[]);
             for kill in 0..kills {
                 let values = [("userid", Number(3 - killer)), ("attacker", Number(killer)), ("weapon", Text("awp"))];
-                demo.event(start as i32 + 5000 + kill * 100, "player_death", &values);
+                demo.event(start + 5000 + kill * 100, "player_death", &values);
             }
             demo.event(start + 9000, "round_end", &[("winner", Number(killer + 1)), ("reason", Number(9))]);
         }
@@ -1228,21 +1229,23 @@ mod tests {
     #[test]
     fn a_range_with_the_camera_path_becomes_a_clip() {
         let (_folder, app) = with_match();
-        let point = |tick| Point { tick, position: [1.5, 0.1, -3.0], angles: [0.0; 3], fov: 90.0 };
+        let view = CameraView { position: [1.5, 0.1, -3.0], angles: [0.0; 3], fov: 90.0 };
+        let point = |tick: i32| Point { tick: tick.into(), view: view.clone(), selected: false };
+        let through = |points: &[Point]| CameraPath { points: points.to_vec(), ..CameraPath::default() };
         let path = |app: &App| match &app.lock().jobs[0].clips[0].view {
-            View::Path(points) => points.clone(),
+            View::Path(path) => path.points.clone(),
             View::Player(_) => vec![],
         };
         assert!(app.use_as_clip(true).unwrap_err().contains("Mark the start"));
         app.studio.set_range(Some([6000, 7000]));
-        app.studio.set_points(vec![point(6000)], 1).unwrap();
+        app.studio.set_path(&through(&[point(6000)]), 1).unwrap();
         assert!(app.use_as_clip(true).unwrap_err().contains("two points"));
         assert!(app.use_as_clip(false).unwrap_err().contains("player's view"));
         assert!(app.shown().jobs.is_empty());
 
-        app.studio.set_points(vec![point(6000), point(7000)], 2).unwrap();
+        app.studio.set_path(&through(&[point(6000), point(7000)]), 2).unwrap();
         app.use_as_clip(true).unwrap();
-        app.studio.set_points(vec![point(6000), point(6500)], 3).unwrap();
+        app.studio.set_path(&through(&[point(6000), point(6500)]), 3).unwrap();
         assert_eq!(path(&app), [point(6000), point(7000)]);
         app.use_as_clip(true).unwrap();
         app.make_clips(&[0]).unwrap();

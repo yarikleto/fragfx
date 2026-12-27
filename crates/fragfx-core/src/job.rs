@@ -1,5 +1,5 @@
 //! Job files: reading and checking them before the game starts.
-use crate::campath::{self, Point};
+use crate::campath::{self, CameraPath};
 use crate::demo::Demo;
 use crate::killrules::{self, Fake, Options};
 use crate::platform;
@@ -114,7 +114,7 @@ impl Look {
 pub enum View {
     /// The player with this account number.
     Player(u32),
-    Path(Vec<Point>),
+    Path(CameraPath),
 }
 
 /// The settings of a job or a clip, with the place that problems are reported for.
@@ -313,7 +313,7 @@ impl Job {
             });
             match &c.view {
                 View::Player(account) => clip["player"] = steam_id(*account).into(),
-                View::Path(points) => clip["camera"] = campath::to_json(points),
+                View::Path(path) => clip["camera"] = campath::to_json(path),
             }
             if c.slow != 1 {
                 clip["slow"] = c.slow.into();
@@ -404,11 +404,11 @@ impl Job {
         let view = match (settings.player("player")?, settings.values.get("camera")) {
             (Some(player), None) => View::Player(player),
             (None, Some(camera)) => {
-                let points = match camera {
-                    Value::Object(_) => campath::parse(camera.to_string().as_bytes(), campath::LEAST_TO_PLAY),
-                    _ => campath::load(&settings.path("camera")?),
+                let path = match camera {
+                    Value::Object(_) => campath::parse(camera.to_string().as_bytes(), campath::LEAST_TO_PLAY, None),
+                    _ => campath::load_for_job(&settings.path("camera")?),
                 };
-                View::Path(points.map_err(|e| format!("{place}camera: {e}"))?)
+                View::Path(path.map_err(|e| format!("{place}camera: {e}"))?)
             }
             _ => return Err(format!("{place}needs either player or camera")),
         };

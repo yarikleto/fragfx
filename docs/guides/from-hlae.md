@@ -21,7 +21,7 @@ You do not have to remember our names: press <kbd>⌘</kbd> <kbd>K</kbd> in the 
 
 ## Good to know
 
-- **Camera paths need two points**, and they are stored by demo tick. Path files are JSON, so HLAE's XML files cannot be loaded.
+- **Camera paths need two points**, not four. HLAE's XML files can be opened and saved, see [Camera paths](#camera-paths).
 - **Recording gives you a finished video** with sound, not separate files to put together.
 
 The [list of all HLAE commands](/commands/hlae/csgo) shows the status of each one.
@@ -56,6 +56,40 @@ Three things are different:
 | `penetrated`, `thrusmoke`, `attackerblind`, `assistedflash` | `set-wall`, `set-smoke`, `set-blind`, `set-flash` |
 | `lifetime 3`, `lifetimeMod 2` | `seconds 3`, `own-seconds 6` |
 | `localPlayer k7` | `mark key:7` |
+
+## Camera paths
+
+Studio and `afx_path load` open the XML files of `mirv_campath`. Open the demo first. The points are the same as in HLAE. Between them FragFX has its own curve, so a curved flight can look a little different. Straight flights are the same.
+
+| HLAE | FragFX |
+| --- | --- |
+| `mirv_campath enabled 1` | `afx_path play` |
+| `draw enabled 1`, `draw keyIndex 40` | `draw on`, `draw numbers 40` |
+| `edit interp position linear` | `smooth position line` |
+| `select #0 #2` | `select points 1 3`, because our points count from 1 |
+| `select current #2` | `select from now count 2` |
+| `edit start`, `edit start delta+1` | `move now`, `move +1` |
+| `edit duration 6` | `length 6` |
+| `edit position current`, `edit angles current` | `place here`, `angles here` |
+| `edit rotate 0 90 0` | `turn 0 90 0` |
+| `edit anchor #0 current` | `anchor 1 here` |
+| `offset current#0+1` | `offset now#1+1` |
+| `hold 1` | `hold on`, which is the default here |
+
+## Free camera
+
+The settings of `mirv_input cfg` are [settings of `afx_cam`](/commands/afx_cam#all-settings).
+
+| HLAE | FragFX |
+| --- | --- |
+| `cfg smooth enabled 1`, `cfg smooth halfTime 1` | `set smooth on`, `set smooth-time 1` |
+| `cfg msens 2`, `cfg ksens 2` | `set mouse 2`, `set keys 2` |
+| `cfg kForwardSpeed`, `cfg mYawSpeed` and the others | `set key-forward`, `set mouse-turn` and so on. Most are a part of the flying speed, not a speed of their own, so your numbers from HLAE do not fit |
+| `cfg mouseMoveSupport 1` | `set mouse-buttons on` |
+| `cfg rotLocalSpace 1` | `set turn-with-tilt on` |
+| `mem ...` | `views add`, `views show` and so on. The files of `mem` can be opened too |
+
+Two settings are not needed here. The camera always goes on from the picture on the screen (`offsetMode current`), and it always turns the short way (`rotShortestPath 1`).
 
 ## In progress
 

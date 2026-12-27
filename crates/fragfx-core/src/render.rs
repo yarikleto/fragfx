@@ -1,4 +1,5 @@
 //! Renders the clips of a job: runs the game, watches it, tries again after a crash and reports the result.
+use crate::campath;
 use crate::display;
 use crate::game;
 use crate::job::{Clip, Job, View, steam_id};
@@ -242,9 +243,9 @@ impl Run<'_> {
             let _ = writeln!(plan, "speed {speed}");
         }
         for c in self.clips {
-            let (account, points) = match &c.view {
-                View::Player(account) => (*account, &[][..]),
-                View::Path(points) => (0, &points[..]),
+            let (account, path) = match &c.view {
+                View::Player(account) => (*account, None),
+                View::Path(path) => (0, Some(path)),
             };
             let _ = writeln!(
                 plan,
@@ -282,10 +283,8 @@ impl Run<'_> {
             for (name, value) in &c.look.game_settings {
                 let _ = writeln!(plan, "set {name} {value}");
             }
-            for p in points {
-                // {:?} writes numbers so that reading them gives exactly the same values.
-                let numbers = p.position.iter().chain(&p.angles).chain([&p.fov]).map(|v| format!("{v:?}"));
-                let _ = writeln!(plan, "point {} {}", p.tick, numbers.collect::<Vec<_>>().join(" "));
+            if let Some(path) = path {
+                let _ = writeln!(plan, "path {}", campath::to_json(path));
             }
         }
         plan

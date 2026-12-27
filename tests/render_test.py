@@ -190,10 +190,29 @@ class RenderTest(unittest.TestCase):
         clips = [self.clip(1, player=None, camera="my path.json", hud="none"), self.clip(2, hud="killfeed")]
         r = self.render({"demo": "ok.dem", "clips": clips})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn(f"clip 1 1000 2280 0 none 1 {self.path('clip1.mp4')}\n"
-                      "point 59000 -1553.5 2324.6 61.4 9.5 -14.5 0.0 90.0\n"
-                      "point 59640 -1000.0 2300.0 100.123456789012 0.0 350.0 -12.25 45.0\n"
-                      f"clip 2 1000 2280 39734272 killfeed 1 {self.path('clip2.mp4')}\n", self.read("plan1"))
+        lines = self.read("plan1").splitlines()
+        self.assertEqual(lines[-3], f"clip 1 1000 2280 0 none 1 {self.path('clip1.mp4')}")
+        self.assertEqual(lines[-1], f"clip 2 1000 2280 39734272 killfeed 1 {self.path('clip2.mp4')}")
+        self.assertTrue(lines[-2].startswith("path "))
+        self.assertEqual(json.loads(lines[-2][5:]), {"points": [
+            {"tick": 59000, "position": [-1553.5, 2324.6, 61.4], "angles": [9.5, -14.5, 0], "fov": 90},
+            {"tick": 59640, "position": [-1000, 2300, 100.123456789012], "angles": [0, 350, -12.25], "fov": 45}]})
+
+    def test_settings_of_a_camera_path(self):
+        with open(GOOD_PATH, encoding="utf-8") as f:
+            path = json.load(f)
+        path["points"][0]["tick"] = 59000.25
+        path.update(smooth={"position": "line"}, hold=False, offset=-64)
+        self.assertEqual(self.render({"demo": "ok.dem", "clips": [self.clip(player=None, camera=path)]}).returncode, 0)
+        sent = json.loads(self.read("plan1").splitlines()[-1][5:])
+        self.assertEqual((sent["points"][0]["tick"], sent["smooth"]["position"], sent["smooth"]["fov"], sent["hold"], sent["offset"]),
+                         (59000.25, "line", "curve", False, -64))
+
+    def test_files_of_hlae_are_refused_with_advice(self):
+        self.write("path.xml", b"<?xml version='1.0'?>\n<campath><points/></campath>")
+        r = self.render({"demo": "ok.dem", "clips": [self.clip(player=None, camera="path.xml")]})
+        self.assertEqual((r.returncode, self.starts()), (2, 0))
+        self.assertIn("this is a path of HLAE; open it in Studio", r.stderr)
 
     def test_clean_clip(self):
         clean = self.clip(1, hud="crosshair", killfeed_player="76561198000000001", killfeed_keep=True, mute=["music", "radio"],
@@ -233,7 +252,7 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(self.render({"demo": "ok.dem", "clips": clips}).returncode, 0)
         lines = self.read("plan1").splitlines()
         first, second = (i for i, line in enumerate(lines) if line.startswith("clip"))
-        self.assertGreater(second - first, 2)
+        self.assertEqual(second - first, 2)
         self.assertEqual(lines[first + 1:second], lines[second + 1:])
 
     def test_mistake_in_a_path_inside_the_job(self):
@@ -255,7 +274,7 @@ class RenderTest(unittest.TestCase):
         problems = {
             "bad_cut": "not valid JSON", "bad_one_point": "at least two points", "bad_order": "point 2: ticks must increase",
             "bad_fov": "point 2: fov must be from", "bad_no_fov": "point 2: fov is missing", "bad_list": "list named points",
-            "bad_position": "point 1: position must be three numbers", "bad_tick": "point 1: tick must be a whole number",
+            "bad_position": "point 1: position must be three numbers", "bad_tick": "point 1: tick must be a number",
             "bad_nan": "not valid JSON", "bad_bool": "fov must be", "bad_unknown": "unknown setting: zoom",
         }
         bad = {name[:-5] for name in os.listdir(PATHS) if name.startswith("bad")}

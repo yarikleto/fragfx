@@ -8,10 +8,12 @@
 //   @path <json>                      sets the camera path, as in a path file
 //   @show <number>                    goes to this point of the path and pauses
 //   @play, @stop                      plays the path from its first point; back to the free camera
+//   @flight [<name> <value>] ...      sets how the camera flies; what is not named gets its usual value
+//   @views <json>                     sets the stored views, as in a file of views
 //   @watch <0|1> <0|1>                whether to tell the last kills, and the last sounds
 //   @record <fps> <slow> <preset> <file>
 // From the game, one JSON object each, with one of: hello, state, path, answer, recorded, key,
-// kills, sounds.
+// kills, sounds, flight, views.
 #pragma once
 #include <cstddef>
 

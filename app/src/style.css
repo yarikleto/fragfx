@@ -60,7 +60,7 @@ header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center
 .field textarea { font-family: ui-monospace, monospace; resize: vertical; }
 .field input::placeholder, .field textarea::placeholder { color: var(--text-3); }
 /* Select boxes lose their arrow with their system look. */
-.field select { padding-right: 30px; background: rgba(0, 0, 0, 0.28) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23b7c2d2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 10px center; }
+.field select, .numbers select { padding-right: 30px; background: rgba(0, 0, 0, 0.28) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23b7c2d2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 10px center; }
 .field .path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; } /* the end of a path says more than its start */
 .field .path:hover, .field select:hover { border-color: rgba(255, 255, 255, 0.25); }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text-2); }
@@ -176,6 +176,7 @@ summary { font-size: 13px; font-weight: 500; color: var(--brand-1); cursor: poin
 .lane { position: relative; display: grid; align-items: center; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
 .mark { position: absolute; max-width: 120px; padding-left: 6px; border-left: 2px solid currentColor; overflow: hidden; font-size: 12px; font-weight: 600; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; }
 .flight { position: absolute; height: 2px; background: rgba(255, 255, 255, 0.35); }
+.band { position: absolute; top: 3px; bottom: 3px; border: 1px solid var(--brand-2); border-radius: 4px; background: rgba(240, 163, 43, 0.15); }
 .key { position: absolute; width: 14px; height: 14px; margin-left: -7px; border-radius: 3px; background: #dfe7f2; transform: rotate(45deg); cursor: ew-resize; }
 .key[aria-pressed='true'] { background: var(--brand-2); box-shadow: 0 0 0 3px rgba(240, 163, 43, 0.3); }
 .range { position: absolute; top: 5px; bottom: 5px; border: 1px solid rgba(127, 178, 234, 0.7); border-radius: 6px; background: rgba(127, 178, 234, 0.2); }
@@ -198,6 +199,19 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
 [role='switch']:checked { background: #4c7fc4; }
 [role='switch']:checked::after { transform: translateX(16px); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.small { flex: none; padding: 5px 11px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255, 255, 255, 0.08); font-size: 13px; }
+.small:hover:not(:disabled) { background: rgba(255, 255, 255, 0.15); }
+.small:disabled { opacity: 0.4; }
+.numbers { display: grid; gap: 5px; min-width: 0; font-size: 13px; color: var(--text-2); }
+.numbers > div { display: flex; gap: 6px; align-items: center; }
+.numbers input, .numbers select, .setting input { flex: 1; width: 0; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 9px; background-color: rgba(0, 0, 0, 0.28); color: var(--text-1); font-size: 13px; -webkit-user-select: text; user-select: text; }
+.numbers select { -webkit-appearance: none; appearance: none; text-overflow: ellipsis; background-position: right 6px center; padding-right: 20px; }
+.shift { display: grid; gap: 10px; }
+.settings-list { display: grid; gap: 6px; margin-top: 8px; }
+.setting { display: flex; gap: 8px; justify-content: space-between; align-items: center; font-size: 13px; color: var(--text-2); }
+.setting input { flex: none; width: 64px; text-align: right; }
+.setting .changed { border-color: var(--brand-2); }
 .links { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
 .marked { border-radius: 10px; outline: 2px solid var(--brand-2); outline-offset: 4px; }
 

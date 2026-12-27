@@ -5,6 +5,7 @@
 #include "hud.h"
 #include "killfeed.h"
 #include "mute.h"
+#include "pathfile.h"
 #include "playback.h"
 #include "recorder.h"
 #include "text.h"
@@ -27,7 +28,7 @@ constexpr int kLateStarts = 3;        // a busy computer can have slower frames;
 struct Clip {
     int number = 0, start = 0, end = 0, slow = 1;
     unsigned account = 0; // the player whose view is shown, unless there is a camera path
-    std::vector<campath::Point> path;
+    campath::Path path;
     std::string hud, output;
     killfeed::Choice kills;
     struct Fake {
@@ -125,13 +126,9 @@ bool Load() {
             words >> name;
             std::getline(words >> std::ws, value);
             g_clips.back().settings.push_back({name, value});
-        } else if (key == "point") {
-            campath::Point p;
-            words >> p.tick;
-            for (double &v : p.view.position) words >> v;
-            for (double &v : p.view.angles) words >> v;
-            words >> p.view.fov;
-            g_clips.back().path.push_back(p);
+        } else if (key == "path") {
+            std::string error;
+            if (!pathfile::FromJson(text::After(line, 1), g_clips.back().path, error)) return false;
         }
     }
     return !g_demo.empty() && !g_clips.empty();
@@ -225,7 +222,7 @@ void StartClip() {
     g_nextFake = 0;
     if (!hud::Set(c.hud, error) || !killfeed::Set(kills, error) || !mute::Set(c.muted, error) || !SetForClip(c, error))
         return Fail(error);
-    if (!c.path.empty()) {
+    if (!c.path.points.empty()) {
         if (!camera::Play(c.path, error)) return Fail(error);
     } else {
         engine::Exec("spec_mode " + std::to_string(engine::kFirstPerson));
@@ -280,7 +277,7 @@ void OnTick() {
             return;
         }
         if (g_moved < 5) return;
-        if (Current().path.empty()) error = MissingPlayer(engine::kFirstSteamId + Current().account);
+        if (Current().path.points.empty()) error = MissingPlayer(engine::kFirstSteamId + Current().account);
         for (uint64_t player : {Current().kills.player, Current().kills.mark})
             if (error.empty() && player) error = MissingPlayer(player);
         if (error.empty()) error = RefusedSetting();
@@ -290,9 +287,9 @@ void OnTick() {
 
     case Step::Waiting:
         // spec_lock_to_accountid alone takes seconds to switch; ask directly until the view is right.
-        g_otherView = Current().path.empty() ? engine::GetWatchedPlayer() != engine::kFirstSteamId + Current().account
+        g_otherView = Current().path.points.empty() ? engine::GetWatchedPlayer() != engine::kFirstSteamId + Current().account
                                              : !camera::Playing();
-        if (g_otherView && Current().path.empty() && g_passes % 10 == 1)
+        if (g_otherView && Current().path.points.empty() && g_passes % 10 == 1)
             engine::Exec("spec_player_by_accountid " + std::to_string(Current().account));
         if (!g_otherView && !g_viewShown) {
             g_viewShown = true;
