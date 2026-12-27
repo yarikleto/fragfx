@@ -9,6 +9,7 @@
 #include "mute.h"
 #include "playback.h"
 #include "recorder.h"
+#include "text.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -17,6 +18,7 @@
 #include <cstring>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -35,7 +37,7 @@ struct Client {
     Clock::time_point moved = Clock::now();
     std::string state;
     Clock::time_point stateSent;
-    int pathVersion = -1;
+    int pathVersion = -1, flightVersion = -1, viewsVersion = -1;
     long pathFrom = 0;
     bool wantsKills = false, wantsSounds = false;
     std::string kills, sounds; // as they were sent last
@@ -86,11 +88,14 @@ std::string State() {
     const engine::Demo demo = engine::GetDemo();
     const camera::Status cam = camera::GetStatus();
     const killfeed::Choice &kills = killfeed::Now();
+    const engine::MatchClock match = engine::GetMatchClock();
+    const std::string drawing = std::string("{\"on\":") + YesNo(cam.drawing.on) + ",\"axes\":" + YesNo(cam.drawing.axes) + ",\"cameras\":" +
+                                YesNo(cam.drawing.cameras) + ",\"numbers\":" + Number(cam.drawing.numbers) + "}";
     const char *recording = recorder::IsRecording() ? "on" : recorder::IsIdle() ? "off" : "busy";
     return std::string("{\"state\":{\"playing\":") + YesNo(demo.playing && demo.inGame) + ",\"tick\":" + std::to_string(demo.tick) +
            ",\"total\":" + std::to_string(demo.totalTicks) + ",\"paused\":" + YesNo(demo.paused) +
            ",\"moving\":" + YesNo(playback::Busy()) + ",\"camera\":\"" + cam.mode + "\",\"position\":" + Numbers(cam.view.position) +
-           ",\"angles\":" + Numbers(cam.view.angles) + ",\"fov\":" + Number(cam.view.fov) + ",\"speed\":" + Number(cam.speed) +
+           ",\"angles\":" + Numbers(cam.view.angles) + ",\"fov\":" + Number(cam.view.fov) + ",\"speed\":" + Number(cam.speed) + ",\"start\":" + std::to_string(match.start) + ",\"rate\":" + Number(match.rate) + ",\"drawing\":" + drawing +
            ",\"watched\":\"" + std::to_string(engine::GetWatchedPlayer()) + "\",\"hud\":\"" + hud::Choice() +
            "\",\"kills\":\"" + std::to_string(kills.player) + "\",\"keep\":" + YesNo(kills.keep) +
            ",\"muted\":" + Join(mute::Now().kinds, Quote) + ",\"mutedNames\":" + Join(mute::Now().names, Quote) +
@@ -121,10 +126,25 @@ std::string SoundsMessage() {
     }) + "}";
 }
 
+std::string OneLine(std::string json) {
+    std::replace(json.begin(), json.end(), '\n', ' ');
+    return json;
+}
+
 std::string PathMessage(const Client &c) {
-    std::string points = campath::ToJson(camera::Path());
-    std::replace(points.begin(), points.end(), '\n', ' ');
-    return "{\"path\":" + points + ",\"from\":" + std::to_string(c.pathFrom) + "}";
+    return "{\"path\":" + OneLine(pathfile::ToJson(camera::Path())) + ",\"from\":" + std::to_string(c.pathFrom) + "}";
+}
+
+std::string FlightMessage() {
+    std::string all;
+    for (int i = 0; i < flight::kSettings; i++) {
+        const flight::Setting &s = flight::kTable[i];
+        const std::string limits = s.choices[0] ? "\"choices\":[" + Quote(s.choices[0]) + "," + Quote(s.choices[1]) + "]"
+                                                : "\"least\":" + Number(s.least) + ",\"most\":" + Number(s.most);
+        all += std::string(i ? "," : "") + "{\"name\":" + Quote(s.name) + ",\"value\":" + Quote(camera::Flight().Value(i)) +
+               ",\"usual\":" + YesNo(camera::Flight().IsUsual(i)) + "," + limits + "}";
+    }
+    return "{\"flight\":[" + all + "]}";
 }
 
 void Tell(Client &c, const std::string &message) { c.out += message + "\n"; }
@@ -145,15 +165,16 @@ std::string Special(Client &c, long number, const std::string &line) {
         std::string file = rest();
         if (file.empty() || file.find('"') != std::string::npos) return "this file name cannot be opened.";
         camera::SetPath({});
+        camera::SetViews({});
         playback::Open(file);
     } else if (verb == "@jump") {
         int tick = 0, playOn = 0;
         if (!(words >> tick >> playOn) || tick < 0) return "not a place in the demo.";
         playback::Jump(tick, playOn);
     } else if (verb == "@path") {
-        std::vector<campath::Point> points;
-        if (!campath::FromJson(rest(), points, error, 0)) return error;
-        camera::SetPath(std::move(points));
+        campath::Path path;
+        if (!pathfile::FromJson(rest(), path, error, 0)) return error;
+        camera::SetPath(std::move(path));
         c.pathVersion = -1;
         c.pathFrom = number;
     } else if (verb == "@show") {
@@ -164,6 +185,12 @@ std::string Special(Client &c, long number, const std::string &line) {
         return camera::PlayPath();
     } else if (verb == "@stop") {
         camera::StopPath();
+    } else if (verb == "@flight") {
+        return camera::SetFlight(text::Words(rest()));
+    } else if (verb == "@views") {
+        pathfile::Views views;
+        if (!pathfile::FromJson(rest(), views, error)) return error;
+        camera::SetViews(std::move(views));
     } else if (verb == "@watch") {
         int kills = 0, sounds = 0;
         words >> kills >> sounds;
@@ -213,6 +240,9 @@ void Report(Client &c, Clock::time_point now, const std::string &state) {
         c.pathVersion = camera::PathVersion();
         c.pathFrom = 0;
     }
+    if (std::exchange(c.flightVersion, camera::FlightVersion()) != camera::FlightVersion()) Tell(c, FlightMessage());
+    if (std::exchange(c.viewsVersion, camera::ViewsVersion()) != camera::ViewsVersion())
+        Tell(c, OneLine(pathfile::ToJson(camera::Views())));
     if (c.out.empty() && c.wantsKills)
         if (std::string kills = KillsMessage(); kills != c.kills) Tell(c, c.kills = kills);
     if (c.out.empty() && c.wantsSounds)

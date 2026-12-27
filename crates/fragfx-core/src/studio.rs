@@ -1,12 +1,12 @@
 //! Controls the running game. The other side, and what the lines between them look like, is in src/core/control.h.
-use crate::campath::{self, Point};
+use crate::campath::{self, CameraPath, Clock, Views};
 use crate::demo::Demo;
 use crate::job::{self, Look};
 use crate::killrules::{self, Options};
 use crate::platform::{self, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
@@ -17,6 +17,7 @@ const TRY_AGAIN: Duration = Duration::from_millis(500);
 /// The game reports at least once a second, unless it is loading or jumping.
 const SILENCE: Duration = Duration::from_millis(2500);
 const ANSWER: Duration = Duration::from_secs(5);
+const FLIGHT_FILE: &str = "camera.json";
 const MOST_UNDO: usize = 200;
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
@@ -33,6 +34,11 @@ pub struct GameState {
     pub angles: [f64; 3],
     pub fov: f64,
     pub speed: f64,
+    /// The server's tick at the start of the demo, or -1 while it is not known.
+    pub start: i64,
+    /// Ticks in a second, or 0 while it is not known.
+    pub rate: f64,
+    pub drawing: Drawing,
     /// SteamID64 of the player whose view is shown, or 0.
     pub watched: String,
     pub hud: String,
@@ -54,7 +60,23 @@ pub struct GameState {
     pub seconds: f64,
 }
 
+/// What is drawn of the camera path in the game.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct Drawing {
+    pub on: bool,
+    pub axes: bool,
+    pub cameras: bool,
+    /// The height of the numbers, or 0 for none.
+    pub numbers: f64,
+}
+
 impl GameState {
+    #[allow(clippy::cast_precision_loss)]
+    fn clock(&self) -> Option<Clock> {
+        let known = self.playing && self.start >= 0 && self.rate > 0.0;
+        known.then(|| Clock { zero: self.start as f64 / self.rate, rate: self.rate })
+    }
+
     /// What is seen and heard now, or None without the game.
     pub fn look(&self) -> Option<Look> {
         let seconds = |seconds: f64| Some(seconds).filter(|s| *s > 0.0);
@@ -104,7 +126,11 @@ pub struct Shown {
     pub right_demo: bool,
     pub cannot_open: bool,
     pub game: GameState,
-    pub points: Vec<Point>,
+    pub path: CameraPath,
+    /// Stored for the map of the demo.
+    pub views: Views,
+    /// How the free camera flies: a list with name, value and limits, as the game tells it.
+    pub flight: Value,
     pub range: Option<[i64; 2]>,
     pub can_undo: bool,
     pub recorded: Option<Recorded>,
@@ -115,7 +141,8 @@ pub struct Shown {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Kept {
-    points: Vec<Point>,
+    #[serde(flatten)]
+    path: CameraPath,
     range: Option<[i64; 2]>,
 }
 
@@ -136,12 +163,19 @@ struct Inner {
     move_line: u64,
     last_answer: u64,
     play_on: bool,
-    /// The path that the game has, once it is known.
-    game_points: Option<Vec<Point>>,
+    /// The path and the views that the game has, once they are known.
+    game_path: Option<CameraPath>,
+    game_views: Option<Views>,
+    /// What the game tells about these before it has answered is what it had before.
+    flight_line: u64,
+    views_line: u64,
+    /// The names and values of `Shown::flight` that are not the usual ones.
+    flight: BTreeMap<String, String>,
     /// The path here and the one in the game have been brought together since the game or the demo changed.
     settled: bool,
+    views_settled: bool,
     answers: HashMap<u64, Option<String>>,
-    past: Vec<Vec<Point>>,
+    past: Vec<CameraPath>,
     /// Changes with the same number are one step for undo.
     step: Option<u64>,
     open: Option<Open>,
@@ -153,7 +187,7 @@ type OnRecordKey = Box<dyn Fn() + Send + Sync>;
 
 pub struct Studio {
     address: PathBuf,
-    /// For the paths of the demos.
+    /// For the paths of the demos, the views of the maps and how the camera flies.
     folder: PathBuf,
     inner: Mutex<Inner>,
     answered: Condvar,
@@ -174,10 +208,12 @@ impl Studio {
         on_change: impl Fn(&Shown) + Send + Sync + 'static,
         on_record_key: impl Fn() + Send + Sync + 'static,
     ) -> Arc<Studio> {
+        let flight = std::fs::read(folder.join(FLIGHT_FILE)).unwrap_or_default();
+        let inner = Inner { flight: serde_json::from_slice(&flight).unwrap_or_default(), ..Inner::default() };
         let studio = Arc::new(Studio {
             address,
-            folder: folder.join("paths"),
-            inner: Mutex::default(),
+            folder: folder.into(),
+            inner: Mutex::new(inner),
             answered: Condvar::new(),
             on_change: Box::new(on_change),
             on_record_key: Box::new(on_record_key),
@@ -199,8 +235,11 @@ impl Studio {
         inner.shown.right_demo =
             inner.link_is_on() && inner.shown.game.playing && inner.shown.game.total == inner.ticks();
         if inner.shown != before {
-            if (&inner.shown.points, inner.shown.range) != (&before.points, before.range) {
+            if (&inner.shown.path, inner.shown.range) != (&before.path, before.range) {
                 self.keep(&inner);
+            }
+            if inner.shown.views != before.views {
+                self.keep_views(&inner);
             }
             (self.on_change)(&inner.shown);
         }
@@ -262,7 +301,10 @@ impl Studio {
         self.change(|s| {
             (s.heard, s.shown.busy) = (Some(Instant::now()), false);
             match kind {
-                "hello" if value == crate::VERSION => s.shown.link = Link::On,
+                "hello" if value == crate::VERSION => {
+                    s.shown.link = Link::On;
+                    s.send_flight();
+                }
                 "hello" => s.shown.link = Link::OtherVersion,
                 _ if !s.link_is_on() => {}
                 "state" => {
@@ -273,10 +315,9 @@ impl Studio {
                     }
                 }
                 "path" => {
-                    let points = Vec::<Point>::deserialize(&value["points"]);
                     let line = message.get("from").and_then(Value::as_u64).unwrap_or(0);
-                    if let Ok(points) = points {
-                        s.path_from_game(points, line);
+                    if let Ok(path) = CameraPath::deserialize(value) {
+                        s.path_from_game(path, line);
                     }
                 }
                 "answer" => {
@@ -284,6 +325,23 @@ impl Studio {
                     s.last_answer = value.as_u64().unwrap_or(0);
                     if let Some(answer) = s.answers.get_mut(&s.last_answer) {
                         *answer = Some(problem.unwrap_or_default());
+                    }
+                }
+                "flight" if s.last_answer >= s.flight_line => {
+                    s.shown.flight = value.clone();
+                    let flight = unusual(value);
+                    if flight != s.flight {
+                        self.keep_flight(&flight);
+                        s.flight = flight;
+                    }
+                }
+                "views" if s.last_answer >= s.views_line => {
+                    if let Ok(views) = Views::deserialize(value) {
+                        s.game_views = Some(views.clone());
+                        if s.views_settled {
+                            s.shown.views = views;
+                        }
+                        s.follow();
                     }
                 }
                 "kills" => s.shown.kills = value.clone(),
@@ -324,9 +382,10 @@ impl Studio {
                 return;
             }
             s.open = demo.map(|d| Open { demo: d.clone(), target: None });
-            (s.opening, s.settled, s.shown.cannot_open) = (false, false, false);
+            (s.opening, s.settled, s.views_settled, s.shown.cannot_open) = (false, false, false, false);
             let kept = demo.map_or_else(Kept::default, |d| self.kept(d));
-            (s.shown.points, s.shown.range) = (kept.points, kept.range);
+            (s.shown.path, s.shown.range) = (kept.path, kept.range);
+            s.shown.views = demo.map_or_else(Views::new, |d| self.kept_views(d));
             (s.past, s.step) = (Vec::new(), None);
             s.follow();
         });
@@ -455,27 +514,54 @@ impl Studio {
         self.ask(&format!("afx_mute {} \"{name}\"", if on { "add" } else { "remove" }))
     }
 
+    /// What is typed after `afx_path`.
+    pub fn path_command(&self, words: &str) -> Result<(), String> {
+        self.ask(&format!("afx_path {words}"))
+    }
+
+    /// What is typed after `afx_cam`.
+    pub fn camera_command(&self, words: &str) -> Result<(), String> {
+        self.ask(&format!("afx_cam {words}"))
+    }
+
+    pub fn save_views(&self, file: &Path) -> Result<(), String> {
+        let views = self.lock().shown.views.clone();
+        if views.is_empty() {
+            return Err("There are no stored views.".into());
+        }
+        campath::save_views(&views, file)
+    }
+
+    /// Adds the views of a file. One with the same name is replaced.
+    pub fn open_views(&self, file: &Path) -> Result<(), String> {
+        let views = campath::load_views(file)?;
+        self.change(|s| {
+            s.shown.views.extend(views);
+            if s.views_settled { s.send_views() } else { Ok(()) }
+        })
+    }
+
     pub fn add_point(&self) -> Result<(), String> {
         self.ask("afx_path add")
     }
 
     /// `step`: changes with the same number are undone together.
-    pub fn set_points(&self, points: Vec<Point>, step: u64) -> Result<(), String> {
-        let points = checked(&points)?;
+    pub fn set_path(&self, path: &CameraPath, step: u64) -> Result<(), String> {
+        let path = checked(path)?;
         self.change(|s| {
-            if s.step != Some(step) {
+            if s.step != Some(step) && s.differs(&path) {
                 s.remember();
                 s.step = Some(step);
             }
-            s.set_points(points)
+            s.set_path(path)
         })
     }
 
     pub fn undo(&self) -> Result<(), String> {
         self.change(|s| match s.past.pop() {
-            Some(points) => {
+            Some(path) => {
                 s.step = None;
-                s.set_points(points)
+                s.set_path(path)
             }
             None => Ok(()),
         })
@@ -491,17 +577,15 @@ impl Studio {
     }
 
     pub fn save_path(&self, file: &Path) -> Result<(), String> {
-        let points = self.lock().shown.points.clone();
-        let text = campath::to_json(&points).to_string();
-        campath::parse(text.as_bytes(), campath::LEAST_TO_PLAY)?;
-        crate::replace_file(file, &(text + "\n")).map_err(|e| format!("cannot write {}: {e}", file.display()))
+        let shown = self.shown();
+        campath::save(&shown.path, file, shown.clock())
     }
 
     pub fn open_path(&self, file: &Path) -> Result<(), String> {
-        let points = campath::load(file)?;
+        let path = campath::load(file, self.shown().clock())?;
         self.change(|s| {
             s.remember();
-            s.set_points(points)
+            s.set_path(path)
         })
     }
 
@@ -526,20 +610,37 @@ impl Studio {
 
     fn file(&self, demo: &Demo) -> PathBuf {
         let name = demo.path.file_stem().unwrap_or_default().to_string_lossy();
-        self.folder.join(format!("{name} {}.json", demo.ticks))
+        self.folder.join("paths").join(format!("{name} {}.json", demo.ticks))
     }
 
     fn kept(&self, demo: &Demo) -> Kept {
         let text = std::fs::read(self.file(demo)).unwrap_or_default();
         let kept: Kept = serde_json::from_slice(&text).unwrap_or_default();
-        Kept { points: checked(&kept.points).unwrap_or_default(), ..kept }
+        Kept { path: checked(&kept.path).unwrap_or_default(), ..kept }
     }
 
     fn keep(&self, inner: &Inner) {
         let Some(open) = &inner.open else { return };
-        let kept = json!(Kept { points: inner.shown.points.clone(), range: inner.shown.range });
-        let _ = std::fs::create_dir_all(&self.folder);
-        let _ = crate::replace_file(&self.file(&open.demo), &(kept.to_string() + "\n"));
+        let kept = json!(Kept { path: inner.shown.path.clone(), range: inner.shown.range });
+        write(&self.file(&open.demo), &kept);
+    }
+
+    fn views_file(&self, demo: &Demo) -> PathBuf {
+        self.folder.join("views").join(format!("{}.json", demo.map.replace(['/', '\\'], " ")))
+    }
+
+    fn kept_views(&self, demo: &Demo) -> Views {
+        let text = std::fs::read(self.views_file(demo)).unwrap_or_default();
+        campath::parse_views(&text).unwrap_or_default()
+    }
+
+    fn keep_views(&self, inner: &Inner) {
+        let Some(open) = &inner.open else { return };
+        write(&self.views_file(&open.demo), &campath::views_to_json(&inner.shown.views));
+    }
+
+    fn keep_flight(&self, flight: &BTreeMap<String, String>) {
+        write(&self.folder.join(FLIGHT_FILE), &json!(flight));
     }
 }
 
@@ -551,9 +652,29 @@ pub enum CameraSetting {
     Speed,
 }
 
-/// The points as the game would read them, or what is wrong with them.
-fn checked(points: &[Point]) -> Result<Vec<Point>, String> {
-    campath::parse(campath::to_json(points).to_string().as_bytes(), 0)
+/// The path as the game would read it, or what is wrong with it.
+fn checked(path: &CameraPath) -> Result<CameraPath, String> {
+    campath::parse(campath::to_json(path).to_string().as_bytes(), 0, None)
+}
+
+/// Without this file everything still works until the app ends.
+fn write(file: &Path, content: &Value) {
+    if let Some(folder) = file.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let _ = crate::replace_file(file, &format!("{content}\n"));
+}
+
+/// The names and values of the settings that the user has changed.
+fn unusual(flight: &Value) -> BTreeMap<String, String> {
+    let changed = flight.as_array().into_iter().flatten().filter(|s| s["usual"] == false);
+    changed.filter_map(|s| Some((s["name"].as_str()?.into(), s["value"].as_str()?.into()))).collect()
+}
+
+impl Shown {
+    fn clock(&self) -> Option<Clock> {
+        self.game.clock().filter(|_| self.right_demo)
+    }
 }
 
 impl Inner {
@@ -569,7 +690,9 @@ impl Inner {
         (self.connection, self.heard) = (None, None);
         (self.shown.link, self.shown.busy, self.shown.game) = (Link::None, false, GameState::default());
         (self.shown.kills, self.shown.sounds) = (Value::Null, Value::Null);
-        (self.opening, self.settled, self.game_points) = (false, false, None);
+        (self.opening, self.settled, self.game_path) = (false, false, None);
+        (self.views_settled, self.game_views, self.shown.flight) = (false, None, Value::Null);
+        (self.flight_line, self.views_line) = (0, 0);
         (self.next_line, self.path_line, self.move_line, self.last_answer) = (0, 0, 0, 0);
     }
 
@@ -605,7 +728,7 @@ impl Inner {
             return Ok(());
         }
         let command = format!("@open {}", open.demo.path.display());
-        (self.opening, self.settled) = (true, false);
+        (self.opening, self.settled, self.views_settled) = (true, false, false);
         self.move_to(&command)
     }
 
@@ -631,45 +754,76 @@ impl Inner {
     }
 
     fn settle(&mut self) {
-        if self.settled {
-            return;
+        if !self.settled
+            && let Some(path) = self.game_path.clone()
+        {
+            self.settled = true;
+            if path.points.is_empty() {
+                let _ = self.send_path();
+            } else {
+                self.take_path(path);
+            }
         }
-        let Some(points) = self.game_points.clone() else { return };
-        self.settled = true;
-        if points.is_empty() {
-            let _ = self.send_points();
-        } else if points != self.shown.points {
-            self.remember();
-            self.shown.points = points;
+        if !self.views_settled
+            && let Some(views) = self.game_views.clone()
+        {
+            self.views_settled = true;
+            if views.is_empty() {
+                let _ = self.send_views();
+            } else {
+                self.shown.views = views;
+            }
         }
     }
 
+    /// Whether more than the selection is different.
+    fn differs(&self, path: &CameraPath) -> bool {
+        path.unselected() != self.shown.path.unselected()
+    }
+
+    fn take_path(&mut self, path: CameraPath) {
+        if self.differs(&path) {
+            self.remember();
+        }
+        self.shown.path = path;
+    }
+
     fn remember(&mut self) {
-        self.past.push(self.shown.points.clone());
+        self.past.push(self.shown.path.clone());
         if self.past.len() > MOST_UNDO {
             self.past.remove(0);
         }
         self.step = None;
     }
 
-    fn set_points(&mut self, points: Vec<Point>) -> Result<(), String> {
-        self.shown.points = points;
+    fn set_path(&mut self, path: CameraPath) -> Result<(), String> {
+        self.shown.path = path;
         // Without the game the path waits here until its demo is loaded.
-        if self.link_is_on() { self.send_points() } else { Ok(()) }
+        if self.link_is_on() { self.send_path() } else { Ok(()) }
     }
 
-    fn send_points(&mut self) -> Result<(), String> {
-        let command = format!("@path {}", campath::to_json(&self.shown.points));
+    fn send_path(&mut self) -> Result<(), String> {
+        let command = format!("@path {}", campath::to_json(&self.shown.path));
         self.path_line = self.send(&command)?;
         Ok(())
     }
 
-    fn path_from_game(&mut self, points: Vec<Point>, line: u64) {
-        self.game_points = Some(points.clone());
+    fn send_views(&mut self) -> Result<(), String> {
+        let command = format!("@views {}", campath::views_to_json(&self.shown.views));
+        self.views_line = self.send(&command)?;
+        Ok(())
+    }
+
+    fn send_flight(&mut self) {
+        let words: String = self.flight.iter().map(|(name, value)| format!(" {name} {value}")).collect();
+        self.flight_line = self.send(&format!("@flight{words}")).unwrap_or_default();
+    }
+
+    fn path_from_game(&mut self, path: CameraPath, line: u64) {
+        self.game_path = Some(path.clone());
         let old_news = line != 0 && line < self.path_line;
-        if self.settled && !old_news && points != self.shown.points {
-            self.remember();
-            self.shown.points = points;
+        if self.settled && !old_news {
+            self.take_path(path);
         }
         self.follow();
     }
@@ -678,6 +832,7 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::campath::{CameraView, Point, Way};
     use std::io::{BufRead, BufReader};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -719,13 +874,17 @@ mod tests {
             stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             let state = json!({
                 "playing": false, "tick": 0, "total": 0, "paused": false, "moving": false, "camera": "off",
-                "position": [0, 0, 0], "angles": [0, 0, 0], "fov": 90, "speed": 400, "watched": "0", "hud": "full",
+                "position": [0, 0, 0], "angles": [0, 0, 0], "fov": 90, "speed": 400, "start": 1280, "rate": 128,
+                "drawing": {"on": false, "axes": false, "cameras": true, "numbers": 24}, "watched": "0", "hud": "full",
                 "kills": "0", "keep": false, "mark": "0", "killSeconds": 0, "ownKillSeconds": 0, "rules": [],
                 "numbers": "off", "muted": [], "mutedNames": [],
                 "recording": "off", "seconds": 0
             });
             let mut stand = Stand { listener, lines: BufReader::new(stream), state };
             stand.say(&json!({"hello": version}));
+            if version == crate::VERSION {
+                assert!(stand.next().starts_with("@flight"));
+            }
             stand
         }
         fn again(self) -> Stand {
@@ -734,7 +893,7 @@ mod tests {
             Stand::meet(listener, crate::VERSION)
         }
         fn path(&mut self, points: &[Point], from: u64) {
-            let mut message = json!({"path": campath::to_json(points)});
+            let mut message = json!({"path": campath::to_json(&through(points))});
             message["from"] = from.into();
             self.say(&message);
         }
@@ -782,10 +941,14 @@ mod tests {
     }
 
     fn point(tick: i32) -> Point {
-        Point { tick, position: [0.1, 2.0, 3.0], angles: [0.0, 90.0, 0.0], fov: 90.0 }
+        let view = CameraView { position: [0.1, 2.0, 3.0], angles: [0.0, 90.0, 0.0], fov: 90.0 };
+        Point { tick: tick.into(), view, selected: false }
     }
-    fn ticks(points: &[Point]) -> Vec<i32> {
-        points.iter().map(|p| p.tick).collect()
+    fn through(points: &[Point]) -> CameraPath {
+        CameraPath { points: points.to_vec(), ..CameraPath::default() }
+    }
+    fn ticks(path: &CameraPath) -> Vec<f64> {
+        path.points.iter().map(|p| p.tick).collect()
     }
 
     #[test]
@@ -857,22 +1020,22 @@ mod tests {
         assert!(game.next().starts_with("@path"));
         until(&studio, |s| s.right_demo);
         game.path(&[point(100)], 0);
-        until(&studio, |s| s.points.len() == 1);
+        until(&studio, |s| s.path.points.len() == 1);
         for (line, tick) in [(2, 110), (3, 120), (4, 130)] {
-            studio.set_points(vec![point(tick)], 1).unwrap();
+            studio.set_path(&through(&[point(tick)]), 1).unwrap();
             assert!(game.next().starts_with("@path"));
             game.path(&[point(tick - 10)], line - 1); // old news
         }
-        studio.set_points(vec![point(130), point(200)], 2).unwrap();
+        studio.set_path(&through(&[point(130), point(200)]), 2).unwrap();
         game.next();
-        assert!(studio.set_points(vec![point(5), point(5)], 3).unwrap_err().contains("ticks must increase"));
-        let mut seen = vec![ticks(&studio.shown().points)];
+        assert!(studio.set_path(&through(&[point(5), point(5)]), 3).unwrap_err().contains("ticks must increase"));
+        let mut seen = vec![ticks(&studio.shown().path)];
         while studio.shown().can_undo {
             studio.undo().unwrap();
             game.next();
-            seen.push(ticks(&studio.shown().points));
+            seen.push(ticks(&studio.shown().path));
         }
-        assert_eq!(seen, [vec![130, 200], vec![130], vec![100], vec![]]);
+        assert_eq!(seen, [vec![130.0, 200.0], vec![130.0], vec![100.0], vec![]]);
     }
 
     #[test]
@@ -880,14 +1043,14 @@ mod tests {
         let place = place();
         let first = place.studio();
         first.set_demo(Some(&place.demo));
-        first.set_points(vec![point(100), point(200)], 1).unwrap();
+        first.set_path(&through(&[point(100), point(200)]), 1).unwrap();
         first.set_range(Some([90, 210]));
         drop(first);
 
         let studio = place.studio();
         studio.set_demo(Some(&place.demo));
         let shown = studio.shown();
-        assert_eq!((ticks(&shown.points), shown.range, shown.can_undo), (vec![100, 200], Some([90, 210]), false));
+        assert_eq!((ticks(&shown.path), shown.range, shown.can_undo), (vec![100.0, 200.0], Some([90, 210]), false));
         let mut game = place.game();
         game.path(&[], 0);
         game.state(json!({"playing": true, "total": TICKS}));
@@ -897,16 +1060,115 @@ mod tests {
         let mut game = game.again();
         game.path(&[point(300)], 0);
         game.state(json!({"playing": true, "total": TICKS}));
-        assert!(until(&studio, |s| ticks(&s.points) == [300]).can_undo);
+        assert!(until(&studio, |s| ticks(&s.path) == [300.0]).can_undo);
         assert!(game.quiet());
 
         drop(game);
         until(&studio, |s| s.link == Link::None);
         studio.set_demo(None);
-        assert!(studio.shown().points.is_empty());
+        assert!(studio.shown().path.points.is_empty());
         std::fs::write(studio.file(&place.demo), "{\"points\": [{").unwrap();
         studio.set_demo(Some(&place.demo));
-        assert_eq!((studio.shown().points, studio.shown().range), (vec![], None));
+        assert_eq!((studio.shown().path, studio.shown().range), (CameraPath::default(), None));
+    }
+
+    #[test]
+    fn a_selection_is_shared_but_is_no_step() {
+        let place = place();
+        let studio = place.studio();
+        studio.set_demo(Some(&place.demo));
+        let mut game = place.game();
+        game.path(&[point(100), point(200)], 0);
+        game.state(json!({"playing": true, "total": TICKS}));
+        until(&studio, |s| s.path.points.len() == 2);
+        while studio.shown().can_undo {
+            studio.undo().unwrap();
+            game.next();
+        }
+        studio.set_path(&through(&[point(100), point(200)]), 1).unwrap();
+        game.next();
+        let mut chosen = through(&[point(100), Point { selected: true, ..point(200) }]);
+        studio.set_path(&chosen, 2).unwrap();
+        assert!(game.next().contains("\"selected\":true") && studio.shown().path.points[1].selected);
+        game.path(&[Point { selected: true, ..point(100) }, point(200)], 0);
+        until(&studio, |s| s.path.points[0].selected && !s.path.points[1].selected);
+        (chosen.smooth.fov, chosen.hold, chosen.offset) = (Way::Line, false, 12.5);
+        studio.set_path(&chosen, 3).unwrap();
+        assert!(game.next().contains("\"fov\":\"line\""));
+        studio.undo().unwrap();
+        let shown = studio.shown();
+        assert_eq!((shown.path.smooth.fov, shown.path.hold, shown.path.points[0].selected), (Way::Curve, true, true));
+        studio.undo().unwrap();
+        assert!(!studio.shown().can_undo && studio.shown().path.points.is_empty());
+    }
+
+    #[test]
+    fn paths_of_hlae_need_the_time_of_the_match() {
+        let place = place();
+        let studio = place.studio();
+        studio.set_demo(Some(&place.demo));
+        studio.set_path(&through(&[point(100), point(200)]), 1).unwrap();
+        let file = place.folder.path().join("path.xml");
+        assert!(studio.save_path(&file).unwrap_err().contains("open its demo") && !file.exists());
+        let mut game = place.game();
+        game.path(&[], 0);
+        game.state(json!({"playing": true, "total": TICKS}));
+        until(&studio, |s| s.right_demo);
+        studio.save_path(&file).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("<p t=\"10.78125\""));
+        studio.set_path(&CameraPath::default(), 2).unwrap();
+        studio.open_path(&file).unwrap();
+        let shown = studio.shown();
+        assert!((shown.path.points[1].tick - 200.0).abs() < 1e-3 && shown.path.points[0].view.position[0] == 0.1);
+        studio.save_path(&place.folder.path().join("path.json")).unwrap();
+        drop(game);
+        until(&studio, |s| s.link == Link::None);
+        assert!(studio.open_path(&file).is_err() && studio.open_path(&place.folder.path().join("path.json")).is_ok());
+    }
+
+    #[test]
+    fn camera_settings_and_views_survive() {
+        let place = place();
+        let setting = |value: &str, usual| json!({"name": "smooth", "value": value, "usual": usual});
+        let view = json!({"position": [1, 2, 3], "angles": [0, 0, 0], "fov": 90});
+        {
+            let studio = place.studio();
+            studio.set_demo(Some(&place.demo));
+            let mut game = place.game();
+            game.say(&json!({"flight": [setting("off", true)]}));
+            game.say(&json!({"views": {}}));
+            game.path(&[], 0);
+            game.state(json!({"playing": true, "total": TICKS}));
+            assert!(game.next().starts_with("@path"));
+            assert_eq!(game.next(), "@views {\"views\":{}}");
+            game.say(&json!({"flight": [setting("on", false)]}));
+            game.say(&json!({"views": {"A site": view}}));
+            until(&studio, |s| s.flight[0]["value"] == "on" && s.views.len() == 1);
+            studio.save_views(&place.folder.path().join("v.xml")).unwrap();
+        }
+        let studio = place.studio();
+        let (stream, _) = {
+            let listener = place.listener();
+            listener.accept().unwrap()
+        };
+        let mut lines = BufReader::new(stream);
+        lines.get_mut().write_all(format!("{}\n", json!({"hello": crate::VERSION})).as_bytes()).unwrap();
+        let mut line = String::new();
+        lines.read_line(&mut line).unwrap();
+        assert_eq!(line, "1 @flight smooth on\n");
+        lines.get_mut().write_all(format!("{}\n", json!({"flight": [setting("off", true)]})).as_bytes()).unwrap();
+        lines.get_mut().write_all(b"{\"answer\":1,\"problem\":null}\n{\"key\":\"record\"}\n").unwrap();
+        until(&studio, |_| place.keys.load(Ordering::Relaxed) == 1);
+        assert!(studio.shown().flight.is_null());
+
+        studio.set_demo(Some(&place.demo));
+        assert_eq!(studio.shown().views["A site"].position, [1.0, 2.0, 3.0]);
+        let elsewhere = Demo { map: "workshop/1/de_other".into(), path: "/other.dem".into(), ..place.demo.clone() };
+        studio.set_demo(Some(&elsewhere));
+        assert!(studio.shown().views.is_empty());
+        studio.open_views(&place.folder.path().join("v.xml")).unwrap();
+        assert_eq!(studio.shown().views.len(), 1);
+        assert!(place.folder.path().join("views/workshop 1 de_other.json").exists());
     }
 
     #[test]
@@ -914,12 +1176,12 @@ mod tests {
         let place = place();
         let studio = place.studio();
         studio.set_demo(Some(&place.demo));
-        studio.set_points(vec![point(100)], 1).unwrap();
+        studio.set_path(&through(&[point(100)]), 1).unwrap();
         let mut game = place.game();
         game.path(&[point(7)], 0);
         game.state(json!({"playing": true, "total": 77}));
         let shown = until(&studio, |s| s.game.playing);
-        assert_eq!((shown.right_demo, ticks(&shown.points)), (false, vec![100]));
+        assert_eq!((shown.right_demo, ticks(&shown.path)), (false, vec![100.0]));
         assert!(game.quiet());
     }
 
@@ -1065,8 +1327,8 @@ mod tests {
         let asked = thread::spawn(move || studio.record(Path::new("/a b.mov"), 60, 5, "h264", Some(12)));
         let mut line = String::new();
         game.lines.read_line(&mut line).unwrap();
-        assert_eq!(line, "1 @record 60 5 h264 12 /a b.mov\n");
-        game.say(&json!({"answer": 1, "problem": "ffmpeg not found."}));
+        assert_eq!(line, "2 @record 60 5 h264 12 /a b.mov\n");
+        game.say(&json!({"answer": 2, "problem": "ffmpeg not found."}));
         assert_eq!(asked.join().unwrap(), Err("ffmpeg not found.".into()));
     }
 }

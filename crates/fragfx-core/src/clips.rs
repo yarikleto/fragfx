@@ -269,7 +269,7 @@ impl Made {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::campath::Point;
+    use crate::campath::{CameraPath, CameraView, Point, Smooth, Way};
     use crate::matches::{Player, Round, Side};
 
     const RATE: i64 = 128;
@@ -430,7 +430,7 @@ mod tests {
         everybody.update(&quiet, &mut look, &player).unwrap();
         assert_eq!((look.kills_of, look.keep_kills, look.mute.len()), (None, true, 2));
 
-        let mut camera = before.look(&View::Path(Vec::new())).unwrap();
+        let mut camera = before.look(&View::Path(CameraPath::default())).unwrap();
         assert_eq!((camera.kills_of, camera.keep_kills), (None, false));
         let wrong = ClipSettings { game_settings: "r_drawviewmodel 0\nfov".into(), ..before.clone() };
         assert!(wrong.update(&before, &mut camera, &player).unwrap_err().contains("line 2"));
@@ -444,11 +444,15 @@ mod tests {
         let chosen = ClipSettings { folder: Some(folder.path().into()), slow: 2, ..ClipSettings::default() };
         let point = |tick, x| Point {
             tick,
-            position: [x, 1.0 / 3.0, -1e-7],
-            angles: [0.1, 359.99999999999994, -12.0],
-            fov: 45.3,
+            view: CameraView { position: [x, 1.0 / 3.0, -1e-7], angles: [0.1, 359.99999999999994, -12.0], fov: 45.3 },
+            selected: false,
         };
-        let points = vec![point(6000, 0.1 + 0.2), point(7000, 1234.5678901234567)];
+        let points = CameraPath {
+            points: vec![point(6000.1 + 0.2, 0.1 + 0.2), point(7000.0, 1234.5678901234567)],
+            smooth: Smooth { angles: Way::Line, ..Smooth::default() },
+            hold: false,
+            offset: -0.3,
+        };
         let part = |view| Part { start: 0, end: 7000, view, look: Look { hud: "none", ..Look::default() } };
 
         let mut made = Made::new(&demo, &chosen).unwrap();

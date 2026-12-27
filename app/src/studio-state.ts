@@ -4,7 +4,15 @@ import { listen } from '@tauri-apps/api/event'
 import { useSyncExternalStore } from 'react'
 import type { Hud, Sound } from './backend'
 
-export type Point = { tick: number; position: [number, number, number]; angles: [number, number, number]; fov: number }
+export type StoredView = { position: [number, number, number]; angles: [number, number, number]; fov: number }
+/** The tick can lie between two. */
+export type Point = StoredView & { tick: number; selected?: boolean }
+export type Part = 'position' | 'angles' | 'fov'
+/** What is missing is as usual: curved, hold, no offset. */
+export type CameraPath = { points: Point[]; smooth?: Partial<Record<Part, 'curve' | 'line'>>; hold?: boolean; /** In ticks. */ offset?: number }
+export const noPath: CameraPath = { points: [] }
+/** One of afx_cam set. Those with choices are no numbers. */
+export type FlightSetting = { name: string; value: string; usual: boolean; least?: number; most?: number; choices?: [string, string] }
 export type Range = [number, number]
 /** Names and values, as the page of afx_killfeed describes them. */
 export type KillOptions = [string, string][]
@@ -22,9 +30,11 @@ export type StudioState = {
     paused: boolean
     moving: boolean
     camera: 'off' | 'free' | 'path' | ''
+    position: [number, number, number]
     angles: [number, number, number]
     fov: number
     speed: number
+    drawing?: { on: boolean; axes: boolean; cameras: boolean; /** Their height, 0 for none. */ numbers: number }
     watched: string
     hud: Hud | ''
     /** SteamID64 of the only player whose kills are shown, or 0. */
@@ -42,7 +52,9 @@ export type StudioState = {
     recording: string
     seconds: number
   }
-  points: Point[]
+  path: CameraPath
+  views: Record<string, StoredView>
+  flight: FlightSetting[] | null
   range: Range | null
   canUndo: boolean
   recorded: { file: string; seconds: number; problem: string | null } | null
@@ -68,7 +80,8 @@ type Action =
   | { do: 'muteSound'; name: string; on: boolean }
   | { do: 'watch'; kills: boolean; sounds: boolean }
   | { do: 'addPoint' | 'undo' | 'record' }
-  | { do: 'setPoints'; points: Point[]; step: number }
+  | { do: 'setPath'; path: CameraPath; step: number }
+  | { do: 'pathCommand' | 'cameraCommand'; words: string }
   | { do: 'showPoint'; position: number }
   | { do: 'setRange'; range: Range | null }
   | { do: 'useAsClip'; camera_path: boolean }
@@ -81,8 +94,8 @@ function keepSame<T extends object>(old: T, now: T, parts: (keyof T)[]) {
 const show = (state: StudioState) => {
   // Parts that stayed the same must stay the same object, or everything would be drawn again.
   if (current) {
-    keepSame(current, state, ['points', 'range', 'recorded', 'kills', 'sounds'])
-    keepSame(current.game, state.game, ['muted', 'mutedNames', 'rules'])
+    keepSame(current, state, ['path', 'views', 'flight', 'range', 'recorded', 'kills', 'sounds'])
+    keepSame(current.game, state.game, ['muted', 'mutedNames', 'rules', 'position', 'angles'])
   }
   current = state
   readers.forEach((tell) => tell())
@@ -122,8 +135,8 @@ export async function studioLatest(key: string, action: Action) {
 }
 
 export const studioDialogs = {
-  savePath: () => invoke('save_path'),
-  openPath: () => invoke('open_path'),
+  save: (kind: 'path' | 'views', hlae: boolean) => invoke('save_camera_file', { kind, hlae }),
+  open: (kind: 'path' | 'views') => invoke('open_camera_file', { kind }),
   showRecording: () => invoke('show_recording'),
 }
 export const studioWindow = (on: boolean, pin: boolean) => invoke('studio_window', { on, pin })

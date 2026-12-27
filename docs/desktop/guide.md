@@ -76,6 +76,25 @@ The time is the time of the round, as the clock in the game would count it from 
 
 **Zoom**, **Tilt** and **Flying speed** change the camera at once. A small number for zoom shows things larger.
 
+#### Make it fly as you like
+
+Open **How it flies**. FragFX remembers what you choose, also for the next start.
+
+| Setting | What it does |
+| --- | --- |
+| Smooth flying | The camera starts and stops softly, as if it were heavy. **Half of the way takes** says how soft |
+| Mouse | How strongly the mouse turns the camera |
+| Fly with the mouse buttons | Hold the left button and move the mouse to fly forward, back and sideways. The right button is for up and down |
+| Turn along with a tilted camera | When the camera is tilted, the mouse turns it along its own picture, not along the ground |
+| Mouse wheel | Changes the speed or the zoom |
+| Every key and direction | The strength of each single key and of the mouse. [What the values mean](/commands/afx_cam#all-settings) |
+
+**All as usual** brings everything back. Below it you can type an exact position and direction. A field that you leave empty stays as it is.
+
+#### Keep good views
+
+Open **Stored views**, type a name and click **Store this view**. Click the name later to go there again, or use only its **Place**, **Direction** or **Zoom**. FragFX keeps the views for each map, so they are there in the next demo on the same map.
+
 ### Make a camera flight
 
 You choose a few views, called points, and the camera flies smoothly through them.
@@ -90,10 +109,40 @@ You choose a few views, called points, and the camera flies smoothly through the
 | Change its zoom or tilt | Click it and move the sliders. The game shows the change |
 | Give it another view | Click it, fly to the new view and press <kbd>K</kbd> |
 | Make the camera arrive earlier or later | Drag the point |
-| Delete it | Click it and press <kbd>⌫</kbd> |
+| Select several points | Drag over them on the timeline, or click them with <kbd>⇧</kbd> held down |
+| Move several points | Select them and drag one of them |
+| Delete points | Select them and press <kbd>⌫</kbd> |
 | Take back a change | <kbd>⌘</kbd> <kbd>Z</kbd>, as often as you like |
 
 FragFX remembers the flight of every demo, also when you quit the app or the game crashes. **Save path** and **Open path** are for flights that you want to use elsewhere, such as in a [job file](/guides/render-jobs#camera-path-files).
+
+**Open path** also opens the XML files of HLAE, and **Save for HLAE** writes one. [What is different](/guides/from-hlae#camera-paths)
+
+#### See the flight in the game
+
+Open **In the game** and check **Draw the path**. You see the flight as a line with a small camera and a number at every point, also behind walls. Selected points are orange. The line is hidden while the path plays, and it is never in a recording.
+
+#### Change the whole flight
+
+Open **Arrange**. Its controls change the selected points, or the whole flight if none is selected.
+
+| You want to | Do this |
+| --- | --- |
+| Let it begin at the yellow line | **Start here** |
+| Let it come earlier or later | Type the seconds at **Move in time**. A negative number is earlier |
+| Make it faster or slower | Type a new **Length** |
+| Bring it to the camera | **Move to the camera** |
+| Look in one direction all the time | Fly there and click **Look as now** |
+| Use one zoom for all points | **Zoom as now** |
+| Turn it | Type degrees at **Turn around the middle**. The second field turns sideways |
+| Use the same flight in another place | Fly to the view with which it should begin, and click **Fit** |
+| Use the same flight for another moment | Go there and click **Point 1 is now**. **Take the shift back** returns to the first moment |
+
+#### Straight or curved
+
+Open **Movement**. **Curved** flies softly through the points, **Straight** goes from point to point in a line. You can choose it for the position, the direction and the zoom on their own.
+
+If you uncheck **Stay at the first and last point**, you see the player's view before and after the flight.
 
 ### Kill feed and sounds
 
@@ -240,5 +289,6 @@ In the folder `~/Library/Application Support/FragFX`:
 
 - `settings.json` has your settings, your last demos and the lists that are not finished. The [CLI](/cli/) uses the game folder from it too.
 - `paths` has the camera flight and the marked part of each demo.
+- `views` has the stored views of each map, and `camera.json` how the camera flies.
 - `game.log` has the game's messages from the last start, or from the last rendering that failed. It helps when you report a problem.
 :::

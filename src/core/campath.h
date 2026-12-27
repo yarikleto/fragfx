@@ -1,4 +1,4 @@
-// Camera paths: smooth movement through stored views, and their files. No game or platform dependencies.
+// Camera paths: smooth movement through stored views. fragfx-core uses the same code, so nothing here may need the game.
 #pragma once
 #include <cstddef>
 #include <string>
@@ -13,22 +13,30 @@ struct View {
 };
 
 struct Point {
-    int tick = 0;
+    double tick = 0; // of the demo, can lie between two
     View view;
+    bool selected = false;
+};
+
+enum Part { kPosition, kAngles, kFov, kParts };
+constexpr const char *kPartNames[kParts] = {"position", "angles", "fov"};
+
+struct Path {
+    std::vector<Point> points;
+    bool straight[kParts] = {};
+    bool hold = true;  // stay at the first and last point outside the path
+    double offset = 0; // how many ticks the points have been shifted, so that it can be taken back
 };
 
 constexpr size_t kMinPoints = 2;
 constexpr double kMinFov = 1, kMaxFov = 170;
 
-// The view at a demo tick, which may lie between two ticks. Before the first and after the last point it is
-// that point's view. Needs at least one point, sorted by tick.
-View Evaluate(const std::vector<Point> &points, double tick);
+// Before the first and after the last point it is that point's view. Needs at least one point, sorted by tick.
+View Evaluate(const Path &path, double tick);
+bool Reaches(const Path &path, double tick); // false where the path leaves the view to the game
 
-// Empty if the points can be played, otherwise the problem. fragfx-core uses the same code.
+// Empty if everything is right, otherwise the problem.
+std::string Check(const View &view);
 std::string Check(const std::vector<Point> &points, size_t least = kMinPoints);
-
-// Numbers are written so that reading them gives exactly the same values.
-std::string ToJson(const std::vector<Point> &points);
-bool FromJson(const std::string &text, std::vector<Point> &points, std::string &error, size_t least = kMinPoints);
 
 } // namespace campath

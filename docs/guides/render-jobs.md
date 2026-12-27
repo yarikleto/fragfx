@@ -163,9 +163,19 @@ If you do not want that, switch off **Fit the display to large videos** in the a
 ] }
 ```
 
-- At least two points, with ticks that increase from point to point.
+- At least two points, with ticks that increase from point to point. A tick can lie between two, such as 59000.5.
 - `angles` are pitch (down is positive), yaw and roll, from -360 to 360 degrees.
 - `fov` is from 1 to 170.
+
+These settings can stand next to `points`. You can leave them out:
+
+| Setting | Meaning |
+| --- | --- |
+| `smooth` | Straight lines instead of a curve, for `position`, `angles` or `fov`: `"smooth": { "position": "line" }` |
+| `hold` | `false`: before the first and after the last point, the clip shows the view of the game instead of staying there |
+| `offset` | By how many ticks the path [was shifted](/commands/afx_path#shift-the-whole-path). The points have their new times already, so this changes nothing in a clip |
+
+A job file cannot use an XML file from HLAE directly. Open it in [Studio](/desktop/guide#make-a-camera-flight) or with [`afx_path load`](/commands/afx_path#files-from-hlae), and save it as `.json`.
 
 A clip can also hold the points itself. Write them where the file name would be:
 

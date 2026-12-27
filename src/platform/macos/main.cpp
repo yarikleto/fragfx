@@ -6,6 +6,7 @@
 #include "../../core/engine.h"
 #include "../../core/jobs.h"
 #include "../../core/mute.h"
+#include "../../core/overlay.h"
 #include "../../core/playback.h"
 #include "../../core/recorder.h"
 #include "../../core/stats.h"
@@ -65,6 +66,7 @@ int HookPollEvent(void *event) {
 void HookSwapWindow(void *window) {
     stats::frames++;
     recorder::OnFrame(window);
+    overlay::OnFrame(window);
     g_swapWindow(window);
 }
 

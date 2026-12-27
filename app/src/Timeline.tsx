@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Match } from './backend'
-import { newStep, studio, studioLatest, studioNow, useStudio, type Point, type Range } from './studio-state'
+import { newStep, studio, studioLatest, studioNow, useStudio, type CameraPath, type Point, type Range } from './studio-state'
 
 export const roundAt = (match: Match, tick: number) => match.rounds.findLast((r) => r.start <= tick) ?? match.rounds[0]
 export const playerOf = (match: Match, steamId?: string) => (steamId ? match.players.find((p) => p.steamId === steamId) : undefined)
@@ -45,20 +45,19 @@ export function useView(match: Match) {
   return { from, span, aim, aimed, show, go, zoom, pan }
 }
 
-export function Timeline({ match, view, points, range, chosen, onChoose, onJump }: {
+export function Timeline({ match, view, path, range, onJump }: {
   match: Match
   view: View
-  points: Point[]
+  path: CameraPath
   range: Range | null
-  chosen?: number
-  onChoose: (point?: number) => void
   onJump: (tick: number) => void
 }) {
   const { from, span } = view
   const { tickrate } = match
   const lanes = useRef<HTMLDivElement>(null)
   /** What is being dragged, until the game has it. */
-  const [drafts, setDrafts] = useState<{ playhead?: number; points?: Point[]; range?: Range }>({})
+  const [drafts, setDrafts] = useState<{ playhead?: number; points?: Point[]; range?: Range; band?: Range }>({})
+  const { points } = path
   const shownPoints = drafts.points ?? points
   const shownRange = drafts.range ?? range
   const x = (tick: number) => `${((tick - from) / span) * 100}%`
@@ -108,22 +107,51 @@ export function Timeline({ match, view, points, range, chosen, onChoose, onJump 
     })
     setDrafts({ playhead: tick })
   }
+  const setPoints = (next: Point[], step: number) => ({ do: 'setPath', path: { ...path, points: next }, step }) as const
+  const only = (at: number) => points.map((p, i) => ({ ...p, selected: i === at }))
+  /** Moves the point, and with it all selected ones if it is one of them. With Shift it is only added or taken out. */
   const dragPoint = (e: ReactPointerEvent, at: number) => {
-    const point = points[at], others = points.filter((_, i) => i !== at), step = newStep()
-    let place = at
+    const step = newStep()
+    if (e.shiftKey) {
+      e.stopPropagation()
+      return void studio(setPoints(points.map((p, i) => (i === at ? { ...p, selected: !p.selected } : p)), step))
+    }
+    const together = points[at].selected && points.filter((p) => p.selected).length > 1
+    const start = together ? points : only(at)
+    const others = start.filter((p) => !p.selected), taken = start.filter((p) => p.selected)
     drag(e, (tick) => {
-      let free = Math.max(1, tick)
-      while (others.some((p) => p.tick === free)) free++
-      const next = [...others, { ...point, tick: free }].sort((a, b) => a.tick - b.tick)
-      place = next.findIndex((p) => p.tick === free)
+      let by = Math.max(tick - points[at].tick, 1 - taken[0].tick)
+      const meets = (p: Point) => others.some((o) => Math.abs(o.tick - p.tick - by) < 0.5)
+      while (taken.some(meets)) by++
+      const next = [...others, ...taken.map((p) => ({ ...p, tick: p.tick + by }))].sort((a, b) => a.tick - b.tick)
       setDrafts({ points: next })
-      onChoose(place)
-      studioLatest('points', { do: 'setPoints', points: next, step })
+      studioLatest('path', setPoints(next, step))
     }, async (moved) => {
-      onChoose(place)
-      const shown = studio({ do: 'showPoint', position: place })
-      if (moved) await shown.catch(() => {})
+      if (!moved) {
+        await studio(setPoints(only(at), step))
+        studio({ do: 'showPoint', position: at })
+      } else if (!together) {
+        const now = studioNow()!.path.points.findIndex((p) => p.selected)
+        await studio({ do: 'showPoint', position: now }).catch(() => {})
+      }
       setDrafts({})
+    })
+  }
+  /** Over the empty part of the path: a drag selects, a click moves the playhead and ends the selection. */
+  const dragBand = (e: ReactPointerEvent) => {
+    let band: Range | undefined
+    const more = e.shiftKey, start = drag(e, (to) => {
+      band = [Math.min(start!, to), Math.max(start!, to)]
+      setDrafts({ band })
+    }, () => {
+      setDrafts({})
+      if (!band) {
+        if (points.some((p) => p.selected)) studio(setPoints(only(-1), newStep()))
+        if (start !== undefined) onJump(start)
+        return
+      }
+      const [from, to] = band
+      studio(setPoints(points.map((p) => ({ ...p, selected: (more && p.selected) || (p.tick >= from && p.tick <= to) })), newStep()))
     })
   }
   const dragRange = (e: ReactPointerEvent, end: 0 | 1) => {
@@ -161,17 +189,18 @@ export function Timeline({ match, view, points, range, chosen, onChoose, onJump 
               onPointerDown={(e) => e.stopPropagation()} onClick={() => onJump(k.tick)}>{match.players[k.killer].name}</button>
           ))}
         </div>
-        <div className="lane">
+        <div className="lane" onPointerDown={dragBand}>
+          {drafts.band && <div className="band" style={{ left: x(drafts.band[0]), right: `calc(100% - ${x(drafts.band[1])})` }} />}
           {shownPoints.length > 1 && <div className="flight" style={{ left: x(shownPoints[0].tick), right: `calc(100% - ${x(shownPoints.at(-1)!.tick)})` }} />}
           {shownPoints.map((p, at) => (
-            <button key={at} type="button" className="key" aria-pressed={at === chosen} aria-label={`Point ${at + 1}`} style={{ left: x(p.tick) }}
+            <button key={at} type="button" className="key" aria-pressed={!!p.selected} aria-label={`Point ${at + 1}`} style={{ left: x(p.tick) }}
               onPointerDown={(e) => dragPoint(e, at)}
               onKeyDown={(e) => {
                 if (e.key !== 'Enter' && e.key !== ' ') return
                 e.preventDefault()
                 e.stopPropagation()
-                onChoose(at)
-                studio({ do: 'showPoint', position: at })
+                if (e.shiftKey) return void studio(setPoints(points.map((q, i) => (i === at ? { ...q, selected: !q.selected } : q)), newStep()))
+                studio(setPoints(only(at), newStep())).then(() => studio({ do: 'showPoint', position: at }))
               }} />
           ))}
         </div>

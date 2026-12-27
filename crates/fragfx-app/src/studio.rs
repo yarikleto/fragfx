@@ -1,6 +1,6 @@
 //! What the page can do in Studio.
 use crate::state::App;
-use fragfx_core::campath::Point;
+use fragfx_core::campath::CameraPath;
 use fragfx_core::killrules::Options;
 use fragfx_core::settings::StudioWindow;
 use fragfx_core::studio::{CameraSetting, Shown};
@@ -16,32 +16,92 @@ const SMALLEST_IN_STUDIO: LogicalSize<f64> = LogicalSize::new(760.0, 360.0);
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase")]
 pub enum Action {
-    Open { tick: i64 },
-    Play { on: bool },
-    Jump { tick: i64 },
-    Camera { on: bool },
-    SetCamera { setting: CameraSetting, value: f64 },
-    Hud { choice: String },
-    KillsOf { player: Option<String> },
-    KeepKills { on: bool },
-    MarkKillsOf { player: Option<String> },
-    KillSeconds { own: bool, seconds: Option<f64> },
-    KillNumbers { choice: String },
-    SetKillRule { position: Option<usize>, rule: Options },
-    MoveKillRule { from: usize, to: usize },
-    RemoveKillRule { position: Option<usize> },
-    ShowFakeKill { kill: Options },
-    Mute { sounds: Vec<String> },
-    MuteSound { name: String, on: bool },
-    Watch { kills: bool, sounds: bool },
+    Open {
+        tick: i64,
+    },
+    Play {
+        on: bool,
+    },
+    Jump {
+        tick: i64,
+    },
+    Camera {
+        on: bool,
+    },
+    SetCamera {
+        setting: CameraSetting,
+        value: f64,
+    },
+    Hud {
+        choice: String,
+    },
+    KillsOf {
+        player: Option<String>,
+    },
+    KeepKills {
+        on: bool,
+    },
+    MarkKillsOf {
+        player: Option<String>,
+    },
+    KillSeconds {
+        own: bool,
+        seconds: Option<f64>,
+    },
+    KillNumbers {
+        choice: String,
+    },
+    SetKillRule {
+        position: Option<usize>,
+        rule: Options,
+    },
+    MoveKillRule {
+        from: usize,
+        to: usize,
+    },
+    RemoveKillRule {
+        position: Option<usize>,
+    },
+    ShowFakeKill {
+        kill: Options,
+    },
+    Mute {
+        sounds: Vec<String>,
+    },
+    MuteSound {
+        name: String,
+        on: bool,
+    },
+    Watch {
+        kills: bool,
+        sounds: bool,
+    },
     AddPoint,
-    SetPoints { points: Vec<Point>, step: u64 },
-    ShowPoint { position: usize },
-    PlayPath { on: bool },
+    SetPath {
+        path: CameraPath,
+        step: u64,
+    },
+    /// What is typed after afx_path or afx_cam.
+    PathCommand {
+        words: String,
+    },
+    CameraCommand {
+        words: String,
+    },
+    ShowPoint {
+        position: usize,
+    },
+    PlayPath {
+        on: bool,
+    },
     Undo,
-    SetRange { range: Option<[i64; 2]> },
+    SetRange {
+        range: Option<[i64; 2]>,
+    },
     Record,
-    UseAsClip { camera_path: bool },
+    UseAsClip {
+        camera_path: bool,
+    },
 }
 
 #[tauri::command]
@@ -73,7 +133,9 @@ pub fn studio(app: State<Arc<App>>, action: Action) -> bool {
         Action::MuteSound { name, on } => studio.mute_sound(&name, on),
         Action::Watch { kills, sounds } => studio.watch(kills, sounds),
         Action::AddPoint => studio.add_point(),
-        Action::SetPoints { points, step } => studio.set_points(points, step),
+        Action::SetPath { path, step } => studio.set_path(&path, step),
+        Action::PathCommand { words } => studio.path_command(&words),
+        Action::CameraCommand { words } => studio.camera_command(&words),
         Action::ShowPoint { position } => studio.show_point(position),
         Action::PlayPath { on } => studio.play_path(on),
         Action::Undo => studio.undo(),
@@ -89,19 +151,44 @@ pub fn studio(app: State<Arc<App>>, action: Action) -> bool {
     worked
 }
 
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum FileKind {
+    Path,
+    Views,
+}
+
+impl FileKind {
+    fn name(self) -> &'static str {
+        match self {
+            FileKind::Path => "Camera path",
+            FileKind::Views => "Camera views",
+        }
+    }
+}
+
+/// `hlae`: in the format of HLAE.
 #[tauri::command(async)]
-pub fn save_path(app: State<Arc<App>>, window: WebviewWindow) {
-    let dialog = window.dialog().file().set_parent(&window).add_filter("Camera paths", &["json"]);
-    if let Some(file) = dialog.set_file_name("camera path.json").blocking_save_file().and_then(crate::path) {
-        app.show_if_failed(app.studio.save_path(&file));
+pub fn save_camera_file(app: State<Arc<App>>, window: WebviewWindow, kind: FileKind, hlae: bool) {
+    let ending = if hlae { "xml" } else { "json" };
+    let name = format!("{}.{ending}", kind.name().to_lowercase());
+    let dialog = window.dialog().file().set_parent(&window).add_filter(kind.name(), &[ending]);
+    if let Some(file) = dialog.set_file_name(name).blocking_save_file().and_then(crate::path) {
+        app.show_if_failed(match kind {
+            FileKind::Path => app.studio.save_path(&file),
+            FileKind::Views => app.studio.save_views(&file),
+        });
     }
 }
 
 #[tauri::command(async)]
-pub fn open_path(app: State<Arc<App>>, window: WebviewWindow) {
-    let dialog = window.dialog().file().set_parent(&window).add_filter("Camera paths", &["json"]);
+pub fn open_camera_file(app: State<Arc<App>>, window: WebviewWindow, kind: FileKind) {
+    let dialog = window.dialog().file().set_parent(&window).add_filter(kind.name(), &["json", "xml"]);
     if let Some(file) = dialog.blocking_pick_file().and_then(crate::path) {
-        app.show_if_failed(app.studio.open_path(&file));
+        app.show_if_failed(match kind {
+            FileKind::Path => app.studio.open_path(&file),
+            FileKind::Views => app.studio.open_views(&file),
+        });
     }
 }
 

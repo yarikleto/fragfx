@@ -291,8 +291,8 @@ fn main() {
             open,
             studio::studio_state,
             studio::studio,
-            studio::save_path,
-            studio::open_path,
+            studio::save_camera_file,
+            studio::open_camera_file,
             studio::show_recording,
             studio::studio_window
         ])

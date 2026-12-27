@@ -28,8 +28,8 @@ using Function = std::string (*)(const sdk::CCommand &); // returns the problem
 const struct { const char *name, *help; Function run; } kCommands[] = {
     {"afx_version", "Shows the FragFX version and hook status.", CmdVersion},
     {"afx_record", "Records video: afx_record start <file> [fps] [h264|prores] [slow] [crf], afx_record stop.", recorder::Command},
-    {"afx_cam", "Free camera: afx_cam on|off, afx_cam speed|fov|roll <number>.", camera::Command},
-    {"afx_path", "Camera path: afx_path add|list|clear|play|stop, afx_path remove <number>, afx_path save|load <file>.",
+    {"afx_cam", "Free camera: afx_cam on|off, afx_cam speed|fov|roll <number>, afx_cam position <x>|* <y>|* <z>|*, afx_cam angles <pitch>|* <yaw>|* <roll>|*, afx_cam set <name> <value>|default, afx_cam set default, afx_cam set, afx_cam views add|remove <name>, afx_cam views show <name> [position] [angles] [fov], afx_cam views list|clear, afx_cam views save|load <file>.", camera::Command},
+    {"afx_path", "Camera path: afx_path add|list|clear|play|stop, afx_path remove <number>, afx_path save|load <file>, afx_path draw on|off, afx_path draw axes|cameras on|off, afx_path draw numbers <size>|off, afx_path smooth position|angles|fov line|curve, afx_path hold on|off, afx_path select all|none|invert, afx_path select [add] points <number> [number], afx_path select [add] from <time> to <time>, afx_path select [add] from <time> count <number>, afx_path move <time>|+<seconds>|-<seconds>, afx_path length <seconds>, afx_path place|angles|fov here, afx_path place <x>|* <y>|* <z>|*, afx_path angles <pitch>|* <yaw>|* <roll>|*, afx_path fov <degrees>, afx_path turn <pitch> <yaw> <roll>, afx_path anchor <number>|<view> here|<view>, afx_path offset now[#<number>][+|-<seconds>], afx_path offset +<seconds>|-<seconds>, afx_path offset none. A time is a tick, or now, now+2.5 or now-1 with seconds.",
      camera::PathCommand},
     {"afx_hud", "Chooses the visible HUD: afx_hud full|crosshair|killfeed|none.", hud::Command},
     {"afx_killfeed",

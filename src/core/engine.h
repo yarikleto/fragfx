@@ -28,7 +28,14 @@ struct Demo {
 Demo GetDemo();
 // Keeps the movement in a demo smooth when frames take long. False if this game version does not allow it.
 bool AllowSlowFrames(bool on);
-double GetExactTick(); // where the picture being drawn is between two demo ticks; whole ticks if unknown
+
+struct MatchClock {
+    int start = -1;  // the server's tick at the start of the demo, or -1 while it is not known
+    double rate = 0; // ticks in a second
+};
+MatchClock GetMatchClock();
+// The demo tick that the picture being drawn shows. After a jump the game is a few ticks behind the one it reports.
+double GetPictureTick(); // once for every frame
 
 using killrules::kFirstSteamId;
 struct Player {

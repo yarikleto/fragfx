@@ -18,13 +18,20 @@ export function commands(): Plugin {
       check(ours.map((u) => u.command), controls)
 
       const byApp = Object.values(controls as Record<string, { hlae?: string[] }>).flatMap((c) => c.hlae ?? [])
-      const known = (available: string) => ours.find((u) => u.command === available || u.command.startsWith(`${available} `))?.command
+      const known = (available: string) =>
+        (ours.find((u) => u.command === available || u.command.startsWith(`${available} `)) ?? ours.find((u) => fits(u.command, available)))?.command
       const hlae = readHlaeCommands().csgo as { name: string; summary?: string; usage: { args: string; text: string; available?: string }[] }[]
       const found = hlae.flatMap((c) => c.usage.filter((u) => u.available).map((u) => ({ command: `${c.name} ${u.args}`.trim(), available: known(u.available!) })))
       const missing = hlae.filter((c) => !c.usage.some((u) => u.available) && !byApp.includes(c.name)).map((c) => ({ name: c.name, text: c.summary ?? c.usage[0]?.text ?? '' }))
       return `export default ${JSON.stringify({ ours, hlae: found, missing })}`
     },
   }
+}
+
+/** Whether the counterpart is this command with values filled in, or one of its choices. */
+function fits(command: string, available: string) {
+  const parts = command.replace('[add] ', '').split(' ')
+  return available.split(' ').every((word, at) => parts[at]?.startsWith('<') || parts[at]?.split('|').includes(word))
 }
 
 function check(all: string[], controls: Record<string, { does: readonly string[] }>) {
