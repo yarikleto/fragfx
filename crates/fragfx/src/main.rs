@@ -173,6 +173,11 @@ fn describe(clip: &ClipReport) -> String {
         Some(video) => format!("{} ({:?} s)", clip.output.display(), video.duration),
         None => clip.error.clone().unwrap_or_default(),
     };
+    match clip.layers.len() {
+        0 => {}
+        1 => text += " and 1 layer",
+        more => text += &format!(" and {more} layers"),
+    }
     if let Some(warning) = &clip.warning {
         text += &format!(" [warning: {warning}]");
     }

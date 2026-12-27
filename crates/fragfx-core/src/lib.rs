@@ -6,6 +6,7 @@ pub mod display;
 pub mod game;
 pub mod job;
 pub mod killrules;
+pub mod layers;
 pub mod leftovers;
 pub mod matches;
 mod platform;

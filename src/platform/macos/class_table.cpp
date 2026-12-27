@@ -4,6 +4,8 @@
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <string>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -57,6 +59,15 @@ namespace platform {
 bool InSameFile(const void *a, const void *b) {
     Dl_info first, second;
     return dladdr(a, &first) && dladdr(b, &second) && first.dli_fbase == second.dli_fbase;
+}
+
+bool ReplaceEntry(void **entry, void *replacement, void **original) {
+    if (!InSameFile(entry, *entry)) return false;
+    const uintptr_t page = uintptr_t(sysconf(_SC_PAGESIZE)), first = uintptr_t(entry) & ~(page - 1);
+    if (mprotect(reinterpret_cast<void *>(first), uintptr_t(entry + 1) - first, PROT_READ | PROT_WRITE)) return false;
+    *original = *entry;
+    *entry = replacement;
+    return true;
 }
 
 void **FindClassTable(const char *file, const char *name, long offset) {

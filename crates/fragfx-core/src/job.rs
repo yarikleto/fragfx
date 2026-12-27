@@ -2,6 +2,7 @@
 use crate::campath::{self, CameraPath};
 use crate::demo::Demo;
 use crate::killrules::{self, Fake, Options};
+use crate::layers::{self, Layer, LayerFile};
 use crate::platform;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -26,6 +27,7 @@ const OWN_SETTINGS: &[&str] = &[
     "snd_mute_losefocus",
     "voice_enable",
 ];
+const LAYERS: &str = "layers";
 const LONGEST_VALUE: usize = 200;
 const LARGEST_JOB: u64 = 16 << 20; // bytes; so that a video that was opened by mistake is not read into memory
 const MOST_FPS: i64 = 2000; // that the game renders for each second of the match
@@ -56,6 +58,18 @@ pub struct Clip {
     pub output: PathBuf,
 }
 
+impl Clip {
+    /// The files of its layers.
+    pub fn layers(&self) -> Vec<LayerFile> {
+        layers::files(&self.look.layers, &self.output)
+    }
+
+    /// The video and everything that belongs to it.
+    pub fn files(&self) -> Vec<PathBuf> {
+        layers::all_files(&self.look.layers, &self.output)
+    }
+}
+
 /// What is seen and heard in a clip besides the match itself.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Look {
@@ -74,6 +88,7 @@ pub struct Look {
     pub mute: Vec<&'static str>,
     /// Names of sounds, or parts of them.
     pub mute_sounds: Vec<String>,
+    pub layers: Vec<Layer>,
     pub game_settings: GameSettings,
 }
 
@@ -93,6 +108,7 @@ impl Default for Look {
             fakes: Vec::new(),
             mute: Vec::new(),
             mute_sounds: Vec::new(),
+            layers: Vec::new(),
             game_settings: Vec::new(),
         }
     }
@@ -104,8 +120,8 @@ impl Look {
         if self.hud != "none" {
             return self;
         }
-        let Look { hud, mute, mute_sounds, game_settings, .. } = self;
-        Look { hud, mute, mute_sounds, game_settings, ..Look::default() }
+        let Look { hud, mute, mute_sounds, layers, game_settings, .. } = self;
+        Look { hud, mute, mute_sounds, layers, game_settings, ..Look::default() }
     }
 }
 
@@ -196,6 +212,11 @@ impl Settings<'_> {
         entries.collect()
     }
 
+    fn layers(&self) -> Result<Option<Vec<Layer>>, String> {
+        let layers = self.values.get(LAYERS).map(layers::from_json).transpose();
+        layers.map_err(|e| format!("{}{LAYERS}{}{e}", self.place, if e.starts_with("must") { " " } else { ", " }))
+    }
+
     fn game_settings(&self, key: &str) -> Result<GameSettings, String> {
         let Some(value) = self.values.get(key) else { return Ok(Vec::new()) };
         let example = "must be names and values in curly brackets, like {\"viewmodel_fov\": 68}";
@@ -260,7 +281,7 @@ impl Job {
     fn check(json: &Value, folder: &Path) -> Result<Job, String> {
         let values = json.as_object().ok_or("the job must be a JSON object")?;
         let settings = Settings { values, place: String::new(), folder };
-        settings.only(&["demo", "width", "height", "fps", "preset", "crf", "encoder_speed", "clips"])?;
+        settings.only(&["demo", "width", "height", "fps", "preset", "crf", "encoder_speed", LAYERS, "clips"])?;
         let preset = settings.choice("preset", &PRESETS.map(|p| p.0))?;
         if let Some(key) = ["crf", "encoder_speed"].iter().find(|k| preset != "h264" && values.contains_key(**k)) {
             return Err(format!("{key} is only for the preset h264; {preset} always has the same quality"));
@@ -279,14 +300,17 @@ impl Job {
             demo: Demo::read(settings.path("demo")?)?,
             clips: Vec::new(),
         };
+        let usual_layers = settings.layers()?.unwrap_or_default();
         let clips = values.get("clips").and_then(Value::as_array).filter(|c| !c.is_empty());
         let mut outputs = HashSet::new();
         for (i, clip) in clips.ok_or("clips must be a list with at least one clip")?.iter().enumerate() {
             let place = format!("clip {}: ", i + 1);
             let values = clip.as_object().ok_or_else(|| format!("{place}must be a JSON object"))?;
-            let clip = job.read_clip(i + 1, &Settings { values, place, folder })?;
-            if !outputs.insert(same_file(&clip.output)) {
-                return Err(format!("clip {}: output {} is used twice", clip.number, clip.output.display()));
+            let settings = Settings { values, place, folder };
+            let mut clip = job.read_clip(i + 1, &settings)?;
+            clip.look.layers = settings.layers()?.unwrap_or_else(|| usual_layers.clone());
+            if let Some(twice) = clip.files().iter().find(|file| !outputs.insert(same_file(file))) {
+                return Err(format!("clip {}: output {} is used twice", clip.number, twice.display()));
             }
             job.clips.push(clip);
         }
@@ -295,10 +319,12 @@ impl Job {
 
     /// Fails if a clip has been recorded already. Videos are never overwritten.
     pub fn check_outputs(self) -> Result<Job, String> {
-        match self.clips.iter().find(|c| c.output.exists()) {
-            Some(c) => Err(format!("clip {}: output {} already exists", c.number, c.output.display())),
-            None => Ok(self),
+        for clip in &self.clips {
+            if let Some(file) = clip.files().iter().find(|file| file.exists()) {
+                return Err(format!("clip {}: output {} already exists", clip.number, file.display()));
+            }
         }
+        Ok(self)
     }
 
     /// Writes a job file that gives this job again. A job that would be refused is not written.
@@ -350,6 +376,9 @@ impl Job {
             if !c.look.mute_sounds.is_empty() {
                 clip["mute_sounds"] = json!(c.look.mute_sounds);
             }
+            if !c.look.layers.is_empty() {
+                clip[LAYERS] = layers::to_json(&c.look.layers);
+            }
             if !c.look.game_settings.is_empty() {
                 let settings = c.look.game_settings.iter().map(|(name, value)| (name.clone(), value.clone().into()));
                 clip["game_settings"] = Value::Object(settings.collect());
@@ -392,6 +421,7 @@ impl Job {
             "killfeed_fakes",
             "mute",
             "mute_sounds",
+            LAYERS,
             "game_settings",
             "slow",
             "output",
@@ -435,6 +465,7 @@ impl Job {
             fakes,
             mute: settings.sounds("mute")?,
             mute_sounds: settings.sound_names("mute_sounds")?,
+            layers: Vec::new(), // see Job::check
             game_settings: settings.game_settings("game_settings")?,
         };
         if look.clone().fitting() != look {
@@ -581,6 +612,7 @@ pub(crate) mod tests {
                 {"tick": 1500, "killer": "key:4", "victim": "#5", "weapon": "awp", "headshot": true},
             ],
             "mute_sounds": ["weapons/ak47", "*music*"],
+            "layers": ["players", {"kind": "depth", "name": "far away", "far": 5000}],
             "game_settings": {"viewmodel_fov": 68, "cl_crosshairsize": "2.5"},
         });
         let old = json!({"start": 1000, "end": 2000, "player": "76561198000000000", "output": "b.mp4"});
@@ -597,6 +629,7 @@ pub(crate) mod tests {
         assert_eq!(killrules::words(&look.kill_rules[1]), "killer=\"#3\" killer-name=\"The One\" seconds=\"4\"");
         assert_eq!(look.fakes.iter().map(|f| f.tick).collect::<Vec<_>>(), [1500, 1900]);
         assert_eq!(look.mute_sounds, ["weapons/ak47", "*music*"]);
+        assert_eq!(layers::words(&look.layers[1]), "depth far=\"5000\" name=\"far away\"");
         assert_eq!(job.clips[1].look, Look::default());
         job.save(&file).unwrap();
         let again = Job::load(&file).unwrap();

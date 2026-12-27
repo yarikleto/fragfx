@@ -59,6 +59,7 @@ If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the sam
 | `preset` | Video format | `h264` or `prores` | `h264` |
 | `crf` | Quality of `h264`: a small number gives a better picture and a larger file | 1 to 51 | 16 |
 | `encoder_speed` | How much time `h264` takes to make the file smaller. The picture hardly changes | `ultrafast`, `superfast`, `veryfast`, `faster`, `fast`, `medium`, `slow`, `slower`, `veryslow` | `fast` |
+| `layers` | [Layers](#layers) for all clips that have none of their own | A list | None |
 | `clips` | The clips to record | At least one | Required |
 
 ### Clip settings
@@ -74,6 +75,7 @@ If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the sam
 | `killfeed_mark`, `killfeed_seconds`, `killfeed_own_seconds`, `killfeed_rules`, `killfeed_fakes` | See [Change the kill feed](#change-the-kill-feed). |
 | `mute` | A list of kinds of sounds to leave out: `radio`, `announcer`, `music`, `voice`, as in [`afx_mute`](/commands/afx_mute). |
 | `mute_sounds` | A list of single sounds to leave out, by a part of their names: `["weapons/awp/"]`. See [how to find a name](/commands/afx_mute#single-sounds). |
+| `layers` | [Layers](#layers): parts of the picture that get files of their own. |
 | `game_settings` | [Settings of the game](#game-settings) for this clip. |
 | `slow` | How many times slower than the match the video plays: a whole number from 1 (default) to 10. `fps` times `slow` can be at most 2000. |
 | `output` | The video file: `.mp4` for `h264`, `.mov` for `prores`. Names must not contain quotes. The CLI refuses a file that exists already; the app keeps it and shows the clip as finished. |
@@ -127,6 +129,24 @@ A clip can hide and change kills, and show some that did not happen:
 | `killfeed_fakes` | A list of [made-up kills](/commands/afx_killfeed#make-up-a-kill). Each needs a `tick` between `start` and `end`, a `victim` and a `weapon`. |
 
 FragFX checks all of this before the game starts and tells you which clip and which rule has a mistake. The next clip begins with the usual kill feed and all sounds.
+
+### Layers
+
+A layer is a part of the picture in a file of its own, such as only the players or only the map. With them you can put a name behind a player in your editing program. [`afx_layer`](/commands/afx_layer) shows all kinds and what they are for.
+
+```json
+{ "start": 59000, "end": 60280, "output": "ace.mp4",
+  "player": "76561198000000000",
+  "layers": ["world", "players", { "kind": "depth", "far": 5000 }] }
+```
+
+This clip has four files next to each other: `ace.mp4`, `ace world.mp4`, `ace players.mov` and `ace depth.mov`. All have the same number of pictures.
+
+Write the name of a kind, or curly brackets with a `kind`, a `name` if you want another one, and the [settings from `afx_layer`](/commands/afx_layer#settings). For `on` and `off` you can also write `true` and `false`.
+
+`layers` can also stand beside `clips`. Then it is for all clips, except those with a list of their own. `"layers": []` gives a clip none.
+
+A clip is finished only when all its files are there. If something goes wrong, none of them stays.
 
 ### Game settings
 

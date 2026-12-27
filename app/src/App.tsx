@@ -120,7 +120,7 @@ export function App() {
         </div>
       </header>
       {/* Stays while Export is shown, so that nothing chosen is lost. */}
-      {match && <MatchView key={match.demo} match={match.data} name={state.demo!.name} settings={state.settings.clips} clips={clips.length} filesOver={filesOver} inert={panel} hidden={at !== 'match'} onExport={() => setPlace('export')} onStudio={openInStudio} />}
+      {match && <MatchView key={match.demo} match={match.data} name={state.demo!.name} settings={state.settings.clips} clips={clips.length} drawings={state.drawings} filesOver={filesOver} inert={panel} hidden={at !== 'match'} onExport={() => setPlace('export')} onStudio={openInStudio} />}
       {at === 'studio' && match && <Studio key={match.demo} state={state} match={match.data} start={before(moment ?? firstKill)} active={!panel && !palette} />}
       {at !== 'export' && !state.demo && <Welcome state={state} filesOver={filesOver} inert={panel} />}
       {at === 'export' && <Export state={state} filesOver={filesOver} inert={panel} onMatch={() => setPlace('match')} />}

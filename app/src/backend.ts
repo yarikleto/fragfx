@@ -2,6 +2,7 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
+import type { Layer } from './Layers'
 
 export type Settings = {
   game_dir: string | null
@@ -21,6 +22,7 @@ export type ClipSettings = {
   hud: Hud
   own_kills: boolean
   keep_kills: boolean
+  layers: Layer[]
   mute: Sound[]
   game_settings: string
   slow: number
@@ -46,6 +48,7 @@ export type Clip = {
   state: 'waiting' | 'now' | 'ready' | 'failed'
   share: number
   note: string | null
+  layers: Layer[]
 }
 /** made: the app has made this list from a demo. */
 export type Job = { id: number; made: boolean; name: string; map: string; preset: Preset; width: number; height: number; fps: number; clips: Clip[] }
@@ -63,6 +66,8 @@ export type State = {
   /** The demo that is being read. */
   reading: string | null
   clipFolder: string
+  /** How many times the game draws each picture of the clips that are made now. */
+  drawings: number
   problem: string | null
 }
 

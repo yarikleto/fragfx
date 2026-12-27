@@ -25,9 +25,10 @@ fragfx launch -windowed -w 1920 -h 1080
 
 ### After a crash
 
-If CS:GO crashes while you record with [`afx_record`](/commands/afx_record), start it again with `fragfx launch` or `fragfx render`, or open [the desktop app](/desktop/guide#if-the-game-crashes). FragFX then does two things:
+If CS:GO crashes while you record with [`afx_record`](/commands/afx_record), start it again with `fragfx launch` or `fragfx render`, or open [the desktop app](/desktop/guide#if-the-game-crashes). FragFX then does this:
 
 - It saves what was recorded until the crash as a new video next to the old name, for example `clip (recovered).mp4`, and prints where it is. This video has no sound.
+- It does the same with [layers](/commands/afx_layer), for example `clip players (recovered).mov`.
 - It removes the temporary files of that recording.
 
 Sometimes the picture is damaged too. Then FragFX tells you that the recording is lost.
@@ -51,7 +52,7 @@ fragfx render job.json
 
 ### Result
 
-The result file has a `status` for the job and for every clip, with the number of frames, the resolution, the duration, and an `error` or a `warning` if there was one.
+The result file has a `status` for the job and for every clip, with the number of frames, the resolution, the duration, and an `error` or a `warning` if there was one. If a clip has [layers](/guides/render-jobs#layers), its `layers` list the `name` and the `file` of each.
 
 | Exit code | Meaning |
 | --- | --- |

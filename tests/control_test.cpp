@@ -5,6 +5,7 @@
 #include "../src/core/engine.h"
 #include "../src/core/hud.h"
 #include "../src/core/killfeed.h"
+#include "../src/core/layering.h"
 #include "../src/core/mute.h"
 #include "../src/core/playback.h"
 #include "../src/core/recorder.h"
@@ -52,6 +53,12 @@ static std::deque<Seen> g_last;
 bool Watch() { return g_supported; }
 const std::deque<Seen> &Last() { return g_last; }
 } // namespace killfeed
+static layers::List g_layers;
+namespace layering {
+const layers::List &Now() { return g_layers; }
+bool Set(const layers::List &list, std::string &) { return g_layers = list, true; }
+const std::string &Shown() { static std::string shown = "none"; return shown; }
+} // namespace layering
 namespace mute {
 const Choice &Now() { static Choice choice{{"radio", "music"}, {"weapons/awp"}}; return choice; }
 static bool g_listens = false;
@@ -89,6 +96,7 @@ void Cancel() {}
 void Stop() {
     g_result.ok = g_idle = true;
     g_result.file = "/video.mov";
+    g_result.saved = {{"", "/video.mov"}, {"hud", "/video hud.mov"}};
 }
 const Result &Last() { return g_result; }
 } // namespace recorder
@@ -228,6 +236,11 @@ int main(int argc, char **argv) {
                                             Has(own, "\"answer\":25,\"problem\":\"smooth must be"));
     Expect("sets the stored views", g_views.size() == 1 && g_map == "de_b" && Has(own, ", \"map\": \"de_b\"}") && Has(own, "{ \"views\": {   \"A site\": { \"position\": [1, 2, 3]") && Has(own, "\"answer\":26,\"problem\":\""));
     Expect("tells everybody once", Has(Say(b, ""), "\"flight\":[") && !Has(Say(b, "", 100), "\"flight\":["));
+    own = Say(a, "28 @layers world|depth name=\"far away\" far=5000 as=exr|hud\n");
+    Expect("sets and tells the layers", g_layers.size() == 3 && Has(own, "\"layers\":[{\"kind\":\"world\"},{\"kind\":\"depth\",\"name\":\"far away\",\"far\":\"5000\",\"as\":\"exr\"},{\"kind\":\"hud\"}],"
+                                                                  "\"shownLayer\":\"none\",\"drawings\":4"));
+    Expect("refuses wrong layers", Has(Say(a, "29 @layers world|smoke\n"), "\"answer\":29,\"problem\":\"unknown kind of layer 'smoke'") && g_layers.size() == 3);
+    Expect("removes all layers", Has(Say(a, "29 @layers\n"), "\"layers\":[],\"shownLayer\":\"none\",\"drawings\":1") && g_layers.empty());
     Expect("tells about the record key", control::RecordKey() && Has(Say(a, ""), "{\"key\":\"record\"}"));
 
     g_done.clear();
@@ -235,7 +248,7 @@ int main(int argc, char **argv) {
     Expect("records", g_done == "record /my videos/x.mp4 300 h264 20;" && !g_idle);
     close(a);
     Run(60);
-    Expect("ends the recording of somebody who left", g_idle && Has(Say(b, ""), "{\"recorded\":{\"file\":\"/video.mov\""));
+    Expect("ends the recording of somebody who left", g_idle && Has(Say(b, ""), "{\"recorded\":{\"file\":\"/video.mov\",\"seconds\":0.0000,\"problem\":null,\"layers\":[\"/video hud.mov\"]}}"));
 
     int silent = Connect();
     int small = 1024;

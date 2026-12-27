@@ -70,6 +70,7 @@ export default defineConfig({
         text: 'Guides',
         items: [
           { text: 'Your First Recording', link: '/guides/first-recording' },
+          { text: 'A Name Behind a Player', link: '/guides/name-behind-a-player' },
           { text: 'Render Many Clips', link: '/guides/render-jobs' },
           { text: 'Coming from HLAE', link: '/guides/from-hlae' },
           { text: 'HLAE on macOS and Linux', link: '/guides/hlae-on-macos-and-linux' },

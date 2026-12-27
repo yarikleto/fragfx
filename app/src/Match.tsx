@@ -2,15 +2,17 @@ import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { backend, type ClipSettings, type Match, type Moment, type Planned } from './backend'
+import { Layers } from './Layers'
 import { Choice, HudChoice, Icon, Slider } from './parts'
 
 type Filter = 'multi' | 'headshots' | 'awp' | 'all'
 
-export function MatchView({ match, name, settings, clips, filesOver, inert, hidden, onExport, onStudio }: {
+export function MatchView({ match, name, settings, clips, drawings, filesOver, inert, hidden, onExport, onStudio }: {
   match: Match
   name: string
   settings: ClipSettings
   clips: number
+  drawings: number
   filesOver: boolean
   inert: boolean
   hidden: boolean
@@ -78,6 +80,10 @@ export function MatchView({ match, name, settings, clips, filesOver, inert, hidd
           <Slider label="After the last kill" value={after} min={0.5} max={10} step={0.5} unit="s" onChange={(after) => change({ after })} />
           <div data-control="speed-of-clip"><Choice label="Speed" value={slow} onChange={(slow) => change({ slow })} options={[[1, 'Normal'], [2, '2x slower'], [5, '5x slower']]} /></div>
           <HudChoice value={settings.hud} onChange={(hud) => change({ hud })} />
+          <details className="more">
+            <summary>Layers{settings.layers.length > 0 && ` (${settings.layers.length})`}</summary>
+            <Layers layers={settings.layers} drawings={drawings} onChange={(layers) => change({ layers })} />
+          </details>
           <Deaths planned={planned} />
           <GlassButton size="lg" material="tinted" className="wide main-action" disabled={!planned.length} onClick={make}>
             {planned.length > 1 ? `Make ${planned.length} clips` : 'Make clip'}

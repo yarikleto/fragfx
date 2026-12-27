@@ -1,4 +1,5 @@
 //! What the app remembers. The command uses the game folder from here too.
+use crate::layers::Layer;
 use crate::platform;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -38,6 +39,7 @@ pub struct ClipSettings {
     pub own_kills: bool,
     /// Kills stay until the end of the clip.
     pub keep_kills: bool,
+    pub layers: Vec<Layer>,
     pub mute: Vec<String>,
     /// Lines with a name and a value.
     pub game_settings: String,
@@ -60,6 +62,7 @@ impl Default for ClipSettings {
             hud: "killfeed".into(),
             own_kills: true,
             keep_kills: true,
+            layers: Vec::new(),
             mute: Vec::new(),
             game_settings: String::new(),
             slow: 1,

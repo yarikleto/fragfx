@@ -2,6 +2,7 @@ import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
 import { useEffect, useRef, useState } from 'react'
 import { backend, useVideo, type Clip, type ClipSettings, type Job, type State } from './backend'
+import { labelOf } from './Layers'
 import { Check, Choice, Icon, MutedSounds, PathField, PictureSize, SwapButton, TextField } from './parts'
 
 const huds = { full: 'full HUD', killfeed: 'kill feed only', crosshair: 'kill feed and crosshair', none: 'no HUD' }
@@ -145,7 +146,7 @@ function Row({ job, clip, rendering, playing, onPlay }: { job: Job; clip: Clip; 
       </div>
       <div className="what">
         <strong title={clip.output}>{clip.name}</strong>
-        <span>{clip.camera ? 'Camera path' : 'Player’s view'}, {huds[clip.hud]}{clip.slow > 1 && `, ${clip.slow}x slower`}</span>
+        <span>{clip.camera ? 'Camera path' : 'Player’s view'}, {huds[clip.hud]}{clip.slow > 1 && `, ${clip.slow}x slower`}{clip.layers.length > 0 && `, layers: ${clip.layers.map(labelOf).join(', ')}`}</span>
         {state === 'now' && <div className="progress" role="progressbar" aria-label={`Recording ${clip.name}`} aria-valuenow={Math.round(clip.share * 100)}><i style={{ width: `${clip.share * 100}%` }} /></div>}
       </div>
       <span className="number">{clip.seconds.toFixed(1)} s</span>

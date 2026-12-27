@@ -84,6 +84,27 @@ bool Wait(pid_t pid, const std::string &log, std::string &error) {
     return false;
 }
 
+// ffmpeg would change the shades of gray by up to 3 steps if it had to work out their range.
+constexpr const char *kToVideo = "out_color_matrix=bt709:out_range=tv", *kAsItIs = "in_range=pc:out_range=pc";
+struct Form {
+    const char *input, *output, *profile, *scaling, *padding;
+};
+const Form &FormOf(Preset preset) {
+    static const Form kForms[] = {{"bgra", "yuv420p", "", kToVideo, ""},
+                                  {"bgra", "yuv422p10le", "3", kToVideo, ""},
+                                  {"rgba64le", "yuva444p10le", "4", kToVideo, ":color=black@0"},
+                                  {"gray10le", "yuv444p10le", "4", kAsItIs, ""},
+                                  {"grayf32le", "", "", "", ""}};
+    return kForms[int(preset)];
+}
+
+// ffmpeg counts the pictures at a percent sign.
+std::string Escaped(const std::string &path) {
+    std::string escaped;
+    for (char c : path) escaped += c == '%' ? "%%" : std::string(1, c);
+    return escaped;
+}
+
 } // namespace
 
 std::string Ffmpeg() {
@@ -102,20 +123,24 @@ bool VideoPipe::Open(const std::string &ffmpeg, const std::string &out, const st
     fcntl(fds[1], F_SETFD, FD_CLOEXEC);
     signal(SIGPIPE, SIG_IGN); // a dead encoder is reported by write() instead of killing the game
 
+    const Form &form = FormOf(preset);
     std::vector<std::string> args = {
         ffmpeg, "-hide_banner", "-loglevel", "error", "-nostats", "-n",
-        "-f", "rawvideo", "-pixel_format", "bgra",
+        "-f", "rawvideo", "-pixel_format", form.input,
         "-video_size", std::to_string(width) + "x" + std::to_string(height),
-        "-framerate", std::to_string(fps), "-i", "pipe:0",
-        "-vf", std::string("vflip,pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv,format=") +
-                   (preset == Preset::H264 ? "yuv420p" : "yuv422p10le") +
-                   ",setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"};
-    if (preset == Preset::H264)
-        args.insert(args.end(), {"-c:v", "libx264", "-preset", quality.speed, "-crf", std::to_string(quality.crf)});
-    else
-        args.insert(args.end(), {"-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0"});
-    args.insert(args.end(), {"-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-                             "-color_range", "tv", "-f", "mov", out});
+        "-framerate", std::to_string(fps), "-i", "pipe:0", "-vf"};
+    if (preset == Preset::Exr) {
+        args.insert(args.end(), {"vflip", "-c:v", "exr", "-format", "float", "-compression", "zip16", "-f", "image2", Escaped(out) + "/%06d.exr"});
+    } else {
+        args.push_back("vflip,pad=ceil(iw/2)*2:ceil(ih/2)*2" + std::string(form.padding) + ",scale=" + form.scaling +
+                       ",format=" + form.output + ",setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709");
+        if (preset == Preset::H264)
+            args.insert(args.end(), {"-c:v", "libx264", "-preset", quality.speed, "-crf", std::to_string(quality.crf)});
+        else
+            args.insert(args.end(), {"-c:v", "prores_ks", "-profile:v", form.profile, "-vendor", "apl0"});
+        args.insert(args.end(), {"-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                                 "-color_range", "tv", "-f", "mov", out});
+    }
 
     log_ = logPath;
     bool ok = Spawn(args, fds[0], logPath, pid_, error);

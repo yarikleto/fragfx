@@ -28,6 +28,7 @@ A demo is a recording of a match, a file that ends with `.dem`.
    | Before the first kill, After the last kill | How many seconds the clip shows before and after |
    | Speed | **2x slower** and **5x slower** give you smooth slow motion. The video is already slow, so do not slow it down again in your editor. The sound is slower and deeper too |
    | HUD | Everything the game shows on the screen, only the list of kills, the list with the crosshair (**Crosshair**), or a clean picture |
+   | Layers | Parts of the picture as files of their own next to the video, such as only the players. See [Layers](#layers) |
 
 5. Click **Make clips**. They wait for you in **Export**, and you can choose more.
 
@@ -179,15 +180,39 @@ Open **Single sounds** and play the demo. The last sounds appear with the names 
 
 To mute more at once, type a part of the name, such as `weapons/awp`, and press <kbd>Return</kbd>. The cross next to a name takes it back.
 
+### Layers
+
+A layer is a part of the picture as a file of its own: only the players, or only the map without them. In your editing program you put the layers on top of each other and place something in between, for example a name that stands **behind** a player: [see every step](/guides/name-behind-a-player). The usual video is always recorded too.
+
+1. Open **Layers** on the right and check what you need. For a name behind a player, that is **Map** and **Players**.
+2. Click the eye next to a layer. The game's window now shows only this layer. A pattern of gray squares means that nothing is there: this part will be transparent. **All layers** shows them beside each other, and **Usual picture** brings back the game.
+3. Record, or click **Use as clip**. The files are next to the video and have its name, followed by the name of the layer: `r07_kolt.mov` and `r07_kolt players.mov`.
+
+| Layer | What it shows |
+| --- | --- |
+| No HUD | The usual picture without the HUD. The HUD is everything the game shows on top, such as the health and the list of kills |
+| Map | The map without players and weapons. Shadows of players stay |
+| Players | Players and weapons, cut out, with the bright outlines that you see through walls |
+| HUD | The HUD, cut out |
+| Mask | Players and weapons white, everything else black |
+| Distance | Near is dark and far is bright. Editing programs use it for fog or for a blurred background |
+| Distance, map only; Distance, players only | The same for one part of the picture |
+
+The button next to the eye opens the settings of a layer. You can leave out the weapon in the hands, choose a green background for a program that cannot read transparency, set which distances are black and white, or give the file another name. **Add another one with other settings** gives you the same layer twice, for example with two distances. You can have up to 8 layers.
+
+Under the list you see how many times the game draws each picture. The more often, the longer a recording takes. **Players** and **HUD** also make [large files](/commands/afx_layer#speed-and-size).
+
+FragFX keeps the layers of Studio for the next start. The ones in **Match** are apart from them: they are for the clips that you make there from then on. **Export** shows the layers of each clip.
+
 ### Record what you see
 
-Click **Record** or press <kbd>V</kbd>, and again to stop. The game looks slow meanwhile. That is normal: it saves every single picture, and the video plays smoothly. Then **Show in Finder** shows the file.
+Click **Record** or press <kbd>V</kbd>, and again to stop. The game looks slow meanwhile. That is normal: it saves every single picture, and the video plays smoothly. Then **Show in Finder** shows the file, and those of its [layers](#layers).
 
 The format, the frame rate and the folder are the ones from **Export**, and the speed is the one from **Match**. The video is as large as the game's window.
 
 #### If the game crashes
 
-FragFX keeps what it had recorded until then. After a few seconds, a message at the bottom of the window tells you where the video is: in the same folder, with **(recovered)** at the end of its name. It has no sound. If the app was closed too, you get the message when you open it again.
+FragFX keeps what it had recorded until then. After a few seconds, a message at the bottom of the window tells you where the video is: in the same folder, with **(recovered)** at the end of its name. It has no sound. Layers are saved in the same way. If the app was closed too, you get the message when you open it again.
 
 If the message says that the recording is lost, record that part again.
 

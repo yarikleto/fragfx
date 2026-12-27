@@ -1,7 +1,7 @@
-//! Takes the version from Makefile, and compiles the rules for camera paths and kills that the game library also uses.
+//! Takes the version from Makefile, and compiles the rules for camera paths, kills and layers that the game library also uses.
 use std::fs;
 
-const SHARED: [&str; 4] = ["campath", "killrules", "pathfile", "text"];
+const SHARED: [&str; 5] = ["campath", "killrules", "layers", "pathfile", "text"];
 
 fn main() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -17,7 +17,7 @@ fn main() {
         .cpp(true)
         .std("c++17")
         .include(&core)
-        .files(["src/campath.cpp", "src/killrules.cpp"])
+        .files(["src/campath.cpp", "src/killrules.cpp", "src/layers.cpp"])
         .files(SHARED.map(|name| format!("{core}/{name}.cpp")))
         .compile("shared");
     let sources = SHARED.iter().flat_map(|name| [format!("src/core/{name}.cpp"), format!("src/core/{name}.h")]);
@@ -26,6 +26,7 @@ fn main() {
         "src/core/rotation.h",
         "crates/fragfx-core/src/campath.cpp",
         "crates/fragfx-core/src/killrules.cpp",
+        "crates/fragfx-core/src/layers.cpp",
     ];
     for file in sources.chain(own.map(String::from)) {
         println!("cargo:rerun-if-changed={root}/{file}");

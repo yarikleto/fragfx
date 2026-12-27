@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useSyncExternalStore } from 'react'
 import type { Hud, Sound } from './backend'
+import type { Layer } from './Layers'
 
 export type StoredView = { position: [number, number, number]; angles: [number, number, number]; fov: number }
 /** The tick can lie between two. */
@@ -49,6 +50,10 @@ export type StudioState = {
     numbers: 'on' | 'only' | 'off' | ''
     muted: Sound[]
     mutedNames: string[]
+    layers: Layer[]
+    /** The name of a layer, all or none. */
+    shownLayer: string
+    drawings: number
     recording: string
     seconds: number
   }
@@ -57,7 +62,7 @@ export type StudioState = {
   flight: FlightSetting[] | null
   range: Range | null
   canUndo: boolean
-  recorded: { file: string; seconds: number; problem: string | null } | null
+  recorded: { file: string; seconds: number; problem: string | null; /** Their files. */ layers: string[] } | null
   /** Only while they are watched. */
   kills: SeenKill[] | null
   sounds: HeardSound[] | null
@@ -67,6 +72,8 @@ type Action =
   | { do: 'play' | 'camera' | 'playPath'; on: boolean }
   | { do: 'setCamera'; setting: 'fov' | 'roll' | 'speed'; value: number }
   | { do: 'hud'; choice: Hud }
+  | { do: 'setLayers'; layers: Layer[] }
+  | { do: 'showLayer'; name: string }
   | { do: 'killsOf'; player: string | null }
   | { do: 'keepKills'; on: boolean }
   | { do: 'markKillsOf'; player: string | null }
@@ -95,7 +102,7 @@ const show = (state: StudioState) => {
   // Parts that stayed the same must stay the same object, or everything would be drawn again.
   if (current) {
     keepSame(current, state, ['path', 'views', 'flight', 'range', 'recorded', 'kills', 'sounds'])
-    keepSame(current.game, state.game, ['muted', 'mutedNames', 'rules', 'position', 'angles'])
+    keepSame(current.game, state.game, ['muted', 'mutedNames', 'rules', 'layers', 'position', 'angles'])
   }
   current = state
   readers.forEach((tell) => tell())

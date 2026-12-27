@@ -36,7 +36,7 @@ static bool CanLock(const std::string &path) {
 }
 
 static note::Files Files(const std::string &video, bool keep) {
-    return {keep ? video : "", video + ".part-video", video + ".part", {video + ".part-log", video + ".wav", video + ".part-sound"}};
+    return {{{keep ? video : "", video + ".part-video", video + ".part"}}, {video + ".part-log", video + ".wav", video + ".part-sound"}};
 }
 
 // Behaves like a game that records, until it is killed.
@@ -77,6 +77,13 @@ int main(int argc, char **argv) {
     waitpid(game, nullptr, 0);
     Check("not locked after a crash", CanLock(path));
     unlink(path.c_str());
+
+    note::Files layers = Files("/v/a.mp4", true);
+    layers.pictures.push_back({"/v/a far", "/v/a far.part-video", "/v/a far.part"});
+    note::Write(layers);
+    std::ifstream second(OnlyFile(folder));
+    const std::string all((std::istreambuf_iterator<char>(second)), {});
+    Check("lists the layers after the video", all.find("muxed /v/a.mp4.part\nvideo /v/a far\npicture /v/a far.part-video\nmuxed /v/a far.part\nother ") != std::string::npos);
 
     note::Write(Files("/v/clip.mp4", false));
     std::ifstream job(OnlyFile(folder));

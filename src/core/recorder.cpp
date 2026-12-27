@@ -3,8 +3,12 @@
 #include "console.h"
 #include "encoder.h"
 #include "engine.h"
-#include "note.h"
+#include "layering.h"
+#include "layerpictures.h"
+#include "opengl.h"
+#include "passes.h"
 #include "soundtrack.h"
+#include "take.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -12,28 +16,20 @@
 #include <cstring>
 #include <dlfcn.h>
 #include <mutex>
-#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
-#ifdef __APPLE__
-#include <OpenGL/gl.h>
-#include <OpenGL/glext.h>
-#else
-#define GL_GLEXT_PROTOTYPES
-#include <GL/gl.h>
-#include <GL/glext.h>
-#endif
 
 namespace {
 
-constexpr int kMostFps = 2000;
+constexpr int kMostFps = 2000, kMostFramesWithoutLayers = 30;
 
 enum class State { Idle, Arming, Ready, Starting, Recording, Failed, Finishing };
 std::atomic<State> g_state{State::Idle};
 
 std::mutex g_mutex; // guards everything below while the frame hook may run
-encoder::VideoPipe g_pipe;
-std::vector<char> g_pixels;
+take::Take g_take;
+layers::List g_layers; // that are recorded besides the usual video
+int g_framesWithoutLayers = 0;
 int g_width = 0, g_height = 0;
 int g_fps = 60, g_gameFps = 60; // frames for each second of the video, and of the match
 std::atomic<unsigned long long> g_frames{0};
@@ -42,21 +38,15 @@ bool g_hold = false, g_playDemo = false;
 std::atomic<int> g_demoTick{0};
 recorder::Result g_last;
 std::vector<long> g_soundAtFrame; // samples in the game's WAV at each recorded frame
-encoder::Preset g_preset = encoder::Preset::H264;
-encoder::Quality g_quality;
-std::string g_error, g_ffmpeg, g_out, g_part, g_muxed, g_log, g_wav, g_sound, g_oldFramerate;
-
-bool Exists(const std::string &p) {
-    struct stat st;
-    return stat(p.c_str(), &st) == 0;
-}
+std::string g_error, g_wav, g_sound, g_oldFramerate;
 
 bool EndsWith(const std::string &s, const char *suffix) {
     size_t n = strlen(suffix);
     return s.size() >= n && !strcasecmp(s.c_str() + s.size() - n, suffix);
 }
 
-void ReadBackBuffer() {
+encoder::Picture ReadBackBuffer() {
+    const auto pixels = std::make_shared<std::vector<char>>(size_t(g_width) * g_height * 4);
     GLint fbo = 0, packBuffer = 0, readBuffer = 0;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING_EXT, &fbo);
     glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer);
@@ -69,46 +59,39 @@ void ReadBackBuffer() {
     glPixelStorei(GL_PACK_ROW_LENGTH, 0);
     glPixelStorei(GL_PACK_SKIP_ROWS, 0);
     glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
-    glReadPixels(0, 0, g_width, g_height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, g_pixels.data());
+    glReadPixels(0, 0, g_width, g_height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels->data());
     glReadBuffer(readBuffer);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, packBuffer);
     glBindFramebufferEXT(GL_READ_FRAMEBUFFER_EXT, fbo);
     glPopClientAttrib();
+    return {{pixels, pixels->data()}, pixels->size()};
 }
 
-void RemoveTemporaryFiles() {
-    for (auto *p : {&g_part, &g_muxed, &g_log, &g_wav, &g_sound})
+void RemoveSound() {
+    for (auto *p : {&g_wav, &g_sound})
         if (!p->empty()) unlink(p->c_str());
-    note::Remove();
 }
 
-// Completes the file from whatever was recorded. The WAV must no longer be written to.
+// Completes the files from whatever was recorded. The WAV must no longer be written to.
 void Finish() {
-    std::string error = g_error;
-    bool ok = error.empty() && g_pipe.Close(error);
-    if (ok && !g_frames) ok = false, error = "no frames were rendered";
-    double seconds = double(g_frames) / g_fps;
-    bool sound = ok && soundtrack::SampleCount(g_wav) > 0;
-    if (sound) ok = soundtrack::Align(g_wav, g_soundAtFrame, g_gameFps, g_sound, error);
-    if (ok) ok = encoder::Mux(g_ffmpeg, g_part, sound ? g_sound : "", g_muxed, g_log, seconds, g_gameFps / g_fps, g_preset,
-                              error);
-    if (ok && Exists(g_out)) ok = false, error = g_out + " was created by something else meanwhile";
-    if (ok && rename(g_muxed.c_str(), g_out.c_str())) ok = false, error = strerror(errno);
-    if (ok) console::Print("afx_record: saved %s (%llu frames, %.3f s, %dx%d, %d fps%s)\n", g_out.c_str(), g_frames.load(), seconds,
-                           g_width, g_height, g_fps, sound ? "" : ", no sound: the demo was paused");
-    else {
-        std::string ignored;
-        g_pipe.Close(ignored);
-        console::Print("afx_record: recording failed: %s\n", error.c_str());
-    }
-    RemoveTemporaryFiles();
-    g_last.ok = ok;
-    g_last.error = ok ? "" : error;
-    g_last.file = g_out;
-    g_last.seconds = seconds;
-    g_last.frames = g_frames;
+    const bool sound = g_take.Frames() && soundtrack::SampleCount(g_wav) > 0;
+    std::string error;
+    if (sound && !soundtrack::Align(g_wav, g_soundAtFrame, g_gameFps, g_sound, error) && g_error.empty()) g_error = error;
+    const take::Outcome outcome = g_take.Finish(g_error, sound && error.empty() ? g_sound : "");
+    RemoveSound();
+    g_last.ok = outcome.error.empty();
+    g_last.error = outcome.error;
+    g_last.file = g_take.Video();
+    g_last.seconds = g_take.Seconds();
+    g_last.frames = g_take.Frames();
     g_last.width = g_width;
     g_last.height = g_height;
+    g_last.saved = outcome.saved;
+    if (g_last.ok) console::Print("afx_record: saved %s (%llu frames, %.3f s, %dx%d, %d fps%s)\n", g_last.file.c_str(), g_last.frames, g_last.seconds,
+                                  g_width, g_height, g_fps, sound ? "" : ", no sound: the demo was paused");
+    else console::Print("afx_record: recording failed: %s\n", outcome.error.c_str());
+    for (const take::File &file : outcome.saved)
+        if (!file.layer.empty() || !g_last.ok) console::Print("afx_record: %s %s\n", file.layer.empty() ? "saved until then:" : "and the layer", file.path.c_str());
     g_state = State::Idle;
 }
 
@@ -165,7 +148,6 @@ bool Begin(const std::string &file, const Settings &settings, bool hold, std::st
     std::string out = file, ext = prores ? ".mov" : ".mp4";
     if (!EndsWith(out, ".mov") && !EndsWith(out, ".mp4")) out += ext;
     if (!EndsWith(out, ext.c_str())) return fail(preset + " files must end in " + ext + ".");
-    if (Exists(out)) return fail(out + " already exists.");
     std::string dir = out.substr(0, out.rfind('/'));
     if (access(dir.c_str(), W_OK)) return fail("cannot write to folder " + dir + ".");
     std::string ffmpeg = encoder::Ffmpeg();
@@ -176,30 +158,32 @@ bool Begin(const std::string &file, const Settings &settings, bool hold, std::st
         return fail("cannot read host_framerate; unsupported game version?");
     char cwd[4096];
     if (!getcwd(cwd, sizeof cwd)) return fail("getcwd failed.");
+    layers::List recorded;
+    for (const layers::Layer &layer : layering::Now())
+        if (layer.record) recorded.push_back(layer);
+    take::Settings files;
+    files.ffmpeg = ffmpeg, files.fps = fps, files.slow = slow, files.allOrNothing = hold;
+    files.preset = prores ? encoder::Preset::ProRes : encoder::Preset::H264;
+    if (crf) files.quality.crf = crf;
+    if (!speed.empty()) files.quality.speed = speed;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        g_ffmpeg = ffmpeg;
-        g_out = out;
-        g_part = out + ".part-video";
-        g_muxed = out + ".part";
-        g_log = out + ".part-log";
+        if (!g_take.Prepare(out, recorded, files, error)) return false;
+        g_layers = recorded;
+        g_framesWithoutLayers = 0;
         g_sound = out + ".part-sound";
         // The engine chooses the folder and the upper-case extension.
         g_wav = std::string(cwd) + "/csgo/afx_rec_" + std::to_string(getpid()) + ".WAV";
         g_fps = fps;
         g_gameFps = fps * slow;
-        g_preset = prores ? encoder::Preset::ProRes : encoder::Preset::H264;
-        g_quality = {};
-        if (crf) g_quality.crf = crf;
-        if (!speed.empty()) g_quality.speed = speed;
-        g_frames = 0;
         g_soundAtFrame.clear();
         g_armingTicks = 0;
         g_hold = hold;
         g_playDemo = false;
         g_last = Result();
         g_error.clear();
-        RemoveTemporaryFiles();
+        g_take.RemoveTemporary();
+        RemoveSound();
     }
     engine::Exec("host_framerate " + std::to_string(fps * slow));
     if (!engine::AllowSlowFrames(true))
@@ -215,7 +199,12 @@ bool Ready() { return g_state == State::Ready; }
 bool IsIdle() { return g_state == State::Idle; }
 const Result &Last() { return g_last; }
 bool IsRecording() { return g_state == State::Recording; }
-double Seconds() { return double(g_frames) / g_fps; }
+bool IsStarted() { return g_state == State::Starting || g_state == State::Recording; }
+const layers::List &Layers() {
+    static const layers::List none;
+    return IsIdle() ? none : g_layers;
+}
+double Seconds() { return g_frames / double(g_fps); }
 void PlayDemoAtStart() { g_playDemo = true; }
 void SetDemoTick(int tick) { g_demoTick = tick; }
 double FrameSeconds() { return g_state == State::Idle ? 0 : 1.0 / g_gameFps; }
@@ -223,7 +212,8 @@ double FrameSeconds() { return g_state == State::Idle ? 0 : 1.0 / g_gameFps; }
 void Trigger() {
     if (g_state != State::Ready) return;
     g_state = State::Starting;
-    note::Write({g_hold ? "" : g_out, g_part, g_muxed, {g_log, g_wav, g_sound}});
+    g_frames = 0;
+    g_take.Announce({g_wav, g_sound});
     engine::Exec("startmovie afx_rec_" + std::to_string(getpid()) + " wav");
     engine::Exec("afx_record _begin");
 }
@@ -280,20 +270,25 @@ void OnFrame(void *window) {
     static auto drawableSize = reinterpret_cast<SizeFn>(dlsym(RTLD_DEFAULT, "SDL_GL_GetDrawableSize"));
     int w = 0, h = 0;
     if (drawableSize) drawableSize(window, &w, &h);
-    if (!g_pipe.IsOpen()) {
+    const passes::Frame *drawn = g_layers.empty() ? nullptr : passes::Latest();
+    if (!g_layers.empty() && !drawn) { // the first frames may come before the game draws on its main thread
+        if (!g_take.IsOpen() && ++g_framesWithoutLayers < kMostFramesWithoutLayers) return;
+        g_error = "the game did not draw the layers";
+    } else if (!g_take.IsOpen()) {
         g_width = w;
         g_height = h;
         if (w <= 0 || h <= 0) g_error = "unknown window size";
+        else if (drawn && (drawn->width != w || drawn->height != h)) g_error = "the game draws in another size than the window has";
         else {
-            g_pixels.resize(size_t(w) * h * 4);
-            g_pipe.Open(g_ffmpeg, g_part, g_log, w, h, g_fps, g_preset, g_quality, g_error);
+            g_take.Open(w, h, g_error);
         }
-    } else if (w != g_width || h != g_height) {
+    } else if (w != g_width || h != g_height || (drawn && (drawn->width != w || drawn->height != h))) {
         g_error = "the game's resolution changed";
     }
     if (g_error.empty()) {
-        ReadBackBuffer();
-        if (g_pipe.Write(g_pixels.data(), g_pixels.size(), g_error)) {
+        std::vector<encoder::Picture> pictures = {ReadBackBuffer()};
+        for (const layers::Layer &layer : g_layers) pictures.push_back(layerpictures::ForFile(layer, *drawn));
+        if (g_take.WriteFrame(pictures, g_error)) {
             if (!g_frames++) g_last.firstTick = g_demoTick;
             g_last.lastTick = g_demoTick;
             g_soundAtFrame.push_back(std::max(0L, soundtrack::SampleCount(g_wav)));

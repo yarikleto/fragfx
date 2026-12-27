@@ -4,6 +4,7 @@ use crate::display;
 use crate::game;
 use crate::job::{Clip, Job, View, steam_id};
 use crate::killrules;
+use crate::layers::{self, LayerFile};
 use crate::leftovers;
 use crate::settings;
 use crate::setup::{CONTROL, Setup};
@@ -58,6 +59,8 @@ pub struct ClipReport {
     pub status: Status,
     #[serde(flatten)]
     pub video: Option<Video>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<LayerFile>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -140,7 +143,8 @@ fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str) -> Cl
         other => {
             let error = if let Some(Outcome::Failed(error)) = other { error } else { problem.into() };
             let (clip, output) = (clip.number, clip.output.clone());
-            return ClipReport { clip, output, status: Status::Failed, video: None, error: Some(error), warning: None };
+            let (status, layers) = (Status::Failed, Vec::new());
+            return ClipReport { clip, output, status, video: None, layers, error: Some(error), warning: None };
         }
     };
     let [frames, width, height, first_tick, last_tick] = numbers;
@@ -161,6 +165,7 @@ fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str) -> Cl
         output: clip.output.clone(),
         status: Status::Finished,
         video: Some(Video { frames, width, height, first_tick, last_tick, duration }),
+        layers: clip.layers(),
         error: None,
         warning: (!warnings.is_empty()).then(|| warnings.join("; ")),
     }
@@ -279,6 +284,9 @@ impl Run<'_> {
             }
             for name in &c.look.mute_sounds {
                 let _ = writeln!(plan, "mutename {name}");
+            }
+            for layer in &c.look.layers {
+                let _ = writeln!(plan, "layer {}", layers::words(layer));
             }
             for (name, value) in &c.look.game_settings {
                 let _ = writeln!(plan, "set {name} {value}");

@@ -161,6 +161,8 @@ const icons = {
   close: <path d="M4 4l8 8M12 4l-8 8" />,
   folder: <path d="M1.8 12.5v-9h4l1.5 1.8h6.9v7.2z" />,
   grip: <path d="M6 3.5v.01M10 3.5v.01M6 8v.01M10 8v.01M6 12.5v.01M10 12.5v.01" strokeWidth="2" />,
+  eye: <><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" /><circle cx="8" cy="8" r="2" /></>,
+  settings: <><path d="M2 5h6M12 5h2M2 11h2M8 11h6" /><circle cx="10" cy="5" r="1.8" /><circle cx="6" cy="11" r="1.8" /></>,
   headshot: <><circle cx="8" cy="8" r="4.2" /><path d="M8 1v4M8 11v4M1 8h4M11 8h4" /></>,
 } satisfies Record<string, ReactNode>
 

@@ -32,6 +32,10 @@ export const controls = {
   'save-path': { title: 'Save the camera path to a file', place: 'studio', does: ['afx_path save <file>'] },
   'open-path': { title: 'Open a camera path from a file', place: 'studio', does: ['afx_path load <file>'] },
   hud: { title: 'HUD: full, kill feed, crosshair or none', place: 'studio', does: ['afx_hud full', 'afx_hud killfeed', 'afx_hud crosshair', 'afx_hud none', 'afx_hud'] },
+  layers: {
+    title: 'Layers: map, players, HUD, mask or distance as files of their own', place: 'studio',
+    does: ['afx_layer add <kind> [name]', 'afx_layer remove <name>|all', 'afx_layer list', 'afx_layer move <name> <place>', 'afx_layer show <name>|all|none', 'afx_layer set <name> <setting> <value>'],
+  },
   'kills-of': { title: 'Kill feed with the kills of one player', place: 'studio', does: ['afx_killfeed player <player>', 'afx_killfeed all', 'afx_killfeed'] },
   'keep-kills': { title: 'Kills stay in the kill feed', place: 'studio', does: ['afx_killfeed keep on|off'] },
   'mark-kills': { title: 'Red frame for the kills of a player', place: 'studio', does: ['afx_killfeed mark <player>|none'] },

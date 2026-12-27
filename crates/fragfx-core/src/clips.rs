@@ -1,6 +1,7 @@
 //! Turns chosen kills into the clips of a job.
 use crate::demo::Demo;
 use crate::job::{self, Clip, Job, Look, View};
+use crate::layers::{self, Layer};
 use crate::matches::{Kill, Match};
 use crate::platform;
 use crate::settings::ClipSettings;
@@ -105,11 +106,14 @@ impl ClipSettings {
     pub fn look(&self, view: &View) -> Result<Look, String> {
         let mut look = Look { hud: job::hud(&self.hud)?, mute: self.sounds()?, ..Look::default() };
         look.game_settings = job::game_settings(&self.game_settings)?;
+        layers::check(&self.layers).map_err(|e| format!("Layers, {e}."))?;
+        look.layers = self.layers.clone();
         self.choose_kills(&mut look, view);
         Ok(look)
     }
 
-    /// Passes what has changed since `before` on to a clip that was made earlier. The HUD is chosen for each clip.
+    /// Passes what has changed since `before` on to a clip that was made earlier. The HUD and the layers are
+    /// chosen for each clip.
     pub fn update(&self, before: &ClipSettings, look: &mut Look, view: &View) -> Result<(), String> {
         if (self.own_kills, self.keep_kills) != (before.own_kills, before.keep_kills) {
             self.choose_kills(look, view);
@@ -161,18 +165,20 @@ fn name_of_part(m: &Match, tick: i64, view: &View) -> String {
     format!("r{round:02}_{what}")
 }
 
-/// A free name for a video that is recorded by hand, with its folder. `clips` have their names already.
+/// A free name for a video that is recorded by hand with these layers, with its folder. `known`: files of clips.
 pub fn recording(
     m: &Match,
     demo: &Demo,
     tick: i64,
     view: &View,
+    layers: &[Layer],
     settings: &ClipSettings,
-    clips: &[PathBuf],
+    known: &[PathBuf],
 ) -> Result<PathBuf, String> {
     let folder = made_folder(demo, settings)?;
     let ending = job::ending(job::preset(&settings.preset)?);
-    Ok(free(&folder, &name_of_part(m, tick, view), ending, |p| p.exists() || clips.iter().any(|c| c == p)))
+    let taken = |file: &PathBuf| file.exists() || known.contains(file);
+    Ok(free(&folder, &name_of_part(m, tick, view), ending, |p| layers::all_files(layers, p).iter().any(taken)))
 }
 
 fn made_folder(demo: &Demo, settings: &ClipSettings) -> Result<PathBuf, String> {
@@ -258,9 +264,10 @@ impl Made {
         // Not file_stem: a player's name can have a dot in it.
         let name = clip.output.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let name = job::without_ending(&name);
-        let taken =
-            |p: &Path| p.exists() || self.job.clips.iter().any(|c| job::same_file(&c.output) == job::same_file(p));
-        clip.output = free(folder, name, job::ending(self.job.preset), taken);
+        let known: Vec<_> = self.job.clips.iter().flat_map(Clip::files).map(|file| job::same_file(&file)).collect();
+        let taken = |file: &PathBuf| file.exists() || known.contains(&job::same_file(file));
+        let ending = job::ending(self.job.preset);
+        clip.output = free(folder, name, ending, |p| layers::all_files(&clip.look.layers, p).iter().any(taken));
         clip.number = self.job.clips.iter().map(|c| c.number).max().unwrap_or(0) + 1;
         self.job.clips.push(clip);
     }
@@ -470,11 +477,22 @@ mod tests {
         assert_eq!(names, ["r01_camera.mov", "r01_kolt.mov"]);
 
         let path = View::Path(points);
-        let video = recording(&m, &demo, 115 * RATE, &path, &chosen, &[]).unwrap();
+        let video = recording(&m, &demo, 115 * RATE, &path, &[], &chosen, &[]).unwrap();
         assert_eq!(video, folder.path().join("my demo/r02_camera.mov"));
         std::fs::write(&video, "").unwrap();
         let waiting = [folder.path().join("my demo/r02_camera 2.mov")];
-        let next = |clips| recording(&m, &demo, 115 * RATE, &path, &chosen, clips).unwrap();
+        let next = |clips| recording(&m, &demo, 115 * RATE, &path, &[], &chosen, clips).unwrap();
         assert!(next(&[]).ends_with("r02_camera 2.mov") && next(&waiting).ends_with("r02_camera 3.mov"));
+
+        let hud = Layer { kind: "hud".into(), settings: Vec::new() };
+        std::fs::write(folder.path().join("my demo/r02_camera 2 hud.mov"), "").unwrap();
+        let next = recording(&m, &demo, 115 * RATE, &path, std::slice::from_ref(&hud), &chosen, &[]).unwrap();
+        assert!(next.ends_with("r02_camera 3.mov"));
+        let with_hud = || Part { look: Look { layers: vec![hud.clone()], ..Look::default() }, ..part(path.clone()) };
+        std::fs::write(folder.path().join("my demo/r01_camera 2 hud.mov"), "").unwrap();
+        made.add_part(&m, with_hud(), &chosen).unwrap();
+        made.add_part(&m, with_hud(), &chosen).unwrap();
+        let names: Vec<_> = made.job.clips.iter().map(|c| c.output.file_name().unwrap().to_str().unwrap()).collect();
+        assert_eq!(names[2..], ["r01_camera 3.mov", "r01_camera 4.mov"]);
     }
 }

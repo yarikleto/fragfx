@@ -10,6 +10,7 @@ FragFX commands start with `afx_` instead of `mirv_`. They cover similar needs, 
 | --- | --- | --- |
 | Start the game from a window | HLAE.exe, Launch CS:GO | [The desktop app](/desktop/) |
 | Record a video | `mirv_streams record` | [`afx_record`](/commands/afx_record) |
+| Record players, map, HUD or depth apart | `mirv_streams add` | [`afx_layer`](/commands/afx_layer) |
 | Make a camera path | `mirv_campath` | [Studio in the app](/desktop/guide#make-a-camera-flight), or [`afx_path`](/commands/afx_path) |
 | Fly freely through a demo | `mirv_input camera` | [Studio in the app](/desktop/guide#fly-the-camera), or [`afx_cam`](/commands/afx_cam) |
 | Hide, change, mark or make up kills | `mirv_deathmsg` | [The app](/desktop/guide#kill-feed-and-sounds), or [`afx_killfeed`](/commands/afx_killfeed) |
@@ -22,7 +23,7 @@ You do not have to remember our names: press <kbd>⌘</kbd> <kbd>K</kbd> in the 
 ## Good to know
 
 - **Camera paths need two points**, not four. HLAE's XML files can be opened and saved, see [Camera paths](#camera-paths).
-- **Recording gives you a finished video** with sound, not separate files to put together.
+- **Recording gives you a finished video** with sound. [Layers](/commands/afx_layer) are finished videos too, with transparency where you need it, so there are no two streams to combine.
 
 The [list of all HLAE commands](/commands/hlae/csgo) shows the status of each one.
 
@@ -56,6 +57,24 @@ Three things are different:
 | `penetrated`, `thrusmoke`, `attackerblind`, `assistedflash` | `set-wall`, `set-smoke`, `set-blind`, `set-flash` |
 | `lifetime 3`, `lifetimeMod 2` | `seconds 3`, `own-seconds 6` |
 | `localPlayer k7` | `mark key:7` |
+
+## Streams
+
+A stream of `mirv_streams` is a [layer](/commands/afx_layer) here. The usual video is always recorded as well.
+
+| HLAE | FragFX |
+| --- | --- |
+| `add matteWorld name` | `afx_layer add world name` |
+| `add matteEntity name`, `add matte name` | `add players name`. The file is transparent already |
+| `add alphaMatte name` | `add mask name` |
+| `add hudBlack name`, `add hudWhite name` | `add hud name`, transparent. Or `set name background black` |
+| `add depth name`, `depthWorld`, `depthEntity` | `add depth name`, `world-depth`, `players-depth` |
+| `edit name depthVal 7`, `depthValMax 1000` | `set name near 7`, `set name far 1000` |
+| `edit name drawZMode log` | `set name curve log` |
+| `edit name captureType depthF` | `set name as exr` |
+| `edit name drawHud 1`, `drawViewModel 0` | `set name hud on`, `set name weapon off` |
+| `edit name record 0` | `set name record off` |
+| `preview name`, `previewEnd` | `show name`, `show none` |
 
 ## Camera paths
 
@@ -95,7 +114,7 @@ Two settings are not needed here. The camera always goes on from the picture on 
 
 These well-known HLAE features are still to come:
 
-- Several streams in one recording, such as depth, matte or world-only passes
+- Streams in which you choose for each material what is drawn, and in which color
 - AGR export for Blender
 - Counter-Strike 2, Counter-Strike 1.6 and other games
 
