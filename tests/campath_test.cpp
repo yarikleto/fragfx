@@ -262,6 +262,35 @@ static void Edit() {
     Expect("knows its verbs", pathedit::Knows("anchor") && !pathedit::Knows("draw"));
 }
 
+static void StraightDown() {
+    for (double pitch : {90.0, -90.0})
+        for (double yaw : {40.0, 123.4, -170.0}) {
+            const std::string name = "pitch " + std::to_string(int(pitch)) + ", yaw " + std::to_string(int(yaw));
+            const View view{{0, 0, 0}, {pitch, yaw, 0}, 90};
+            Path path;
+            path.points = {{100, view}, {200, view}, {300, view}};
+            for (bool straight : {false, true}) {
+                path.straight[kAngles] = straight;
+                Expect((name + ": stays between the points").c_str(), Same(Evaluate(path, 150), view, 1e-6));
+            }
+            std::string said;
+            const bool turned = pathedit::Run(path, {"turn", "0", "90", "0"}, {0, 128, {}}, said).empty();
+            Expect((name + ": turns").c_str(), turned && Same(path.points[1].view, View{{0, 0, 0}, {pitch, yaw + 90, 0}, 90}, 1e-6));
+            const View wanted{{5, 6, 7}, {pitch, yaw - 30, 0}, 90};
+            const bool fits = pathedit::Run(path, {"anchor", "1", "here"}, {0, 128, wanted}, said).empty();
+            Expect((name + ": fits another view").c_str(), fits && Same(path.points[2].view, wanted, 1e-6));
+        }
+}
+
+static void Limits() {
+    Path path;
+    path.points = {{100, {{0, 0, 0}, {0, 0, 0}, 90}}};
+    std::string said;
+    for (const char *far : {"99999999999", "+1e308"})
+        Expect((std::string("refuses to move to ") + far).c_str(), !pathedit::Run(path, {"move", far}, {0, 128, {}}, said).empty() && path.points[0].tick == 100);
+    Expect("no-break bytes do not end a word", text::Words("add \xd0\xa0\xd0\xb0 b").size() == 3);
+}
+
 int main() {
     // Unevenly spaced in time, with a direction change across north and roll.
     Path path = Through({At(1000, 0, 0, 0, 0, 350, 0, 90), At(1100, 100, 50, 10, 20, 10, 15, 60),
@@ -352,5 +381,7 @@ int main() {
     ViewFiles();
     Select();
     Edit();
+    StraightDown();
+    Limits();
     return g_failed != 0;
 }

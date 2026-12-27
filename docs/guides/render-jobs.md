@@ -172,7 +172,7 @@ These settings can stand next to `points`. You can leave them out:
 | Setting | Meaning |
 | --- | --- |
 | `smooth` | Straight lines instead of a curve, for `position`, `angles` or `fov`: `"smooth": { "position": "line" }` |
-| `hold` | `false`: before the first and after the last point, the clip shows the view of the game instead of staying there |
+| `hold` | What the game does before the first and after the last point. A clip always stays at the nearest point, so this changes nothing in it |
 | `offset` | By how many ticks the path [was shifted](/commands/afx_path#shift-the-whole-path). The points have their new times already, so this changes nothing in a clip |
 
 A job file cannot use an XML file from HLAE directly. Open it in [Studio](/desktop/guide#make-a-camera-flight) or with [`afx_path load`](/commands/afx_path#files-from-hlae), and save it as `.json`.

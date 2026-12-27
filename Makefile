@@ -49,6 +49,11 @@ build/flight_test: tests/flight_test.cpp $(FLIGHT) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/flight_test.cpp $(FLIGHT) -o $@
 
+CAMERA := $(foreach name,camera campath flight pathdraw pathedit pathfile text views,src/core/$(name).cpp)
+build/camera_test: tests/camera_test.cpp $(CAMERA) $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/camera_test.cpp $(CAMERA) -o $@
+
 CONTROL := $(foreach name,control campath flight killrules pathfile text,src/core/$(name).cpp) src/platform/unix/connection.cpp
 build/control_test: tests/control_test.cpp $(CONTROL) $(HEADERS) Makefile
 	@mkdir -p build
@@ -75,7 +80,7 @@ build/fake_game: tests/fake_game.c Makefile
 PACKAGE := build/package/fragfx
 
 # Tests that need neither the game nor a window. All tests can run at the same time: make -j test
-CHECKS := check-core check-soundtrack check-campath check-flight check-control check-class-table check-clean check-note check-render check-encoder check-launcher
+CHECKS := check-core check-soundtrack check-campath check-flight check-camera check-control check-class-table check-clean check-note check-render check-encoder check-launcher
 check: $(CHECKS)
 
 check-core:
@@ -90,6 +95,8 @@ check-campath: build/campath_test
 	./build/campath_test
 check-flight: build/flight_test
 	./build/flight_test
+check-camera: build/camera_test
+	./build/camera_test
 check-control: build/control_test
 	./build/control_test
 check-class-table: build/class_table_test.dylib

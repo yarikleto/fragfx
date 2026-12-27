@@ -26,6 +26,7 @@ struct Demo {
     int tick = 0, totalTicks = 0;
 };
 Demo GetDemo();
+std::string GetMap(); // without the folder of a workshop map; empty while none is loaded
 // Keeps the movement in a demo smooth when frames take long. False if this game version does not allow it.
 bool AllowSlowFrames(bool on);
 

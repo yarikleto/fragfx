@@ -284,7 +284,9 @@ impl Run<'_> {
                 let _ = writeln!(plan, "set {name} {value}");
             }
             if let Some(path) = path {
-                let _ = writeln!(plan, "path {}", campath::to_json(path));
+                // Such a clip has no player to return to before and after the path.
+                let path = campath::CameraPath { hold: true, ..path.clone() };
+                let _ = writeln!(plan, "path {}", campath::to_json(&path));
             }
         }
         plan

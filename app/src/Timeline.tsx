@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Match } from './backend'
-import { newStep, studio, studioLatest, studioNow, useStudio, type CameraPath, type Point, type Range } from './studio-state'
+import { newStep, studio, studioFinish, studioLatest, studioNow, useStudio, type CameraPath, type Point, type Range } from './studio-state'
 
 export const roundAt = (match: Match, tick: number) => match.rounds.findLast((r) => r.start <= tick) ?? match.rounds[0]
 export const playerOf = (match: Match, steamId?: string) => (steamId ? match.players.find((p) => p.steamId === steamId) : undefined)
@@ -118,21 +118,22 @@ export function Timeline({ match, view, path, range, onJump }: {
     }
     const together = points[at].selected && points.filter((p) => p.selected).length > 1
     const start = together ? points : only(at)
+    let next = start
     const others = start.filter((p) => !p.selected), taken = start.filter((p) => p.selected)
     drag(e, (tick) => {
       let by = Math.max(tick - points[at].tick, 1 - taken[0].tick)
       const meets = (p: Point) => others.some((o) => Math.abs(o.tick - p.tick - by) < 0.5)
       while (taken.some(meets)) by++
-      const next = [...others, ...taken.map((p) => ({ ...p, tick: p.tick + by }))].sort((a, b) => a.tick - b.tick)
+      next = [...others, ...taken.map((p) => ({ ...p, tick: p.tick + by }))].sort((a, b) => a.tick - b.tick)
       setDrafts({ points: next })
       studioLatest('path', setPoints(next, step))
     }, async (moved) => {
       if (!moved) {
         await studio(setPoints(only(at), step))
         studio({ do: 'showPoint', position: at })
-      } else if (!together) {
-        const now = studioNow()!.path.points.findIndex((p) => p.selected)
-        await studio({ do: 'showPoint', position: now }).catch(() => {})
+      } else {
+        await studioFinish('path', setPoints(next, step)).catch(() => {})
+        if (!together) await studio({ do: 'showPoint', position: next.findIndex((p) => p.selected) }).catch(() => {})
       }
       setDrafts({})
     })

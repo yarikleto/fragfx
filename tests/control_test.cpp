@@ -25,6 +25,7 @@ static engine::Demo g_demo;
 static campath::Path g_path;
 static flight::Camera g_flight;
 static pathfile::Views g_views;
+static std::string g_map = "de_a";
 static int g_flightVersion = 0, g_viewsVersion = 0;
 static int g_version = 0;
 static std::string g_done;
@@ -94,13 +95,15 @@ const Result &Last() { return g_result; }
 namespace camera {
 const campath::Path &Path() { return g_path; }
 int PathVersion() { return g_version; }
+int PathDemo() { return 12800; }
+const std::string &Map() { return g_map; }
 void SetPath(campath::Path path) { g_path = path, g_version++; }
 const flight::Camera &Flight() { return g_flight; }
 int FlightVersion() { return g_flightVersion; }
 std::string SetFlight(const std::vector<std::string> &settings) { return g_flightVersion++, g_flight.Set(settings[0], settings[1]); }
 const pathfile::Views &Views() { return g_views; }
 int ViewsVersion() { return g_viewsVersion; }
-void SetViews(pathfile::Views views) { g_views = views, g_viewsVersion++; }
+void SetViews(const std::string &map, pathfile::Views views) { g_map = map, g_views = views, g_viewsVersion++; }
 std::string PlayPath() { return "a path needs at least two points."; }
 void ShowPoint(size_t index) { g_done += "show " + std::to_string(index) + ";"; }
 void StopPath() {}
@@ -200,7 +203,7 @@ int main(int argc, char **argv) {
     Expect("kills and sounds are not told without being asked", !Has(Say(a, "", 100), "\"kills\":[") && !Has(Say(b, ""), "\"sounds\":[") && !mute::g_listens);
     Expect("says that another game version has no kills", Has(Say(a, "18 @watch 1 0\n"), "\"answer\":18,\"problem\":\"the kill feed"));
     killfeed::g_supported = true;
-    const std::string watched = Say(a, "19 @watch 1 1\n");
+    const std::string watched = Say(a, "19 @watch 1 1\n", 200);
     Expect("tells the last kills", Has(watched, "{\"kills\":[{\"id\":7,\"tick\":1234,\"killer\":{\"number\":3,\"player\":\"76561198000000001\",\"name\":\"a \\\"b\\\"\"},"
                                                 "\"victim\":{\"number\":4,\"player\":\"0\",\"name\":\"bot\"},\"helper\":null,\"weapon\":\"ak47\",\"icons\":[\"headshot\"],\"shown\":false,\"rule\":2}]}"));
     Expect("tells the last sounds", Has(watched, "{\"sounds\":[{\"name\":\"weapons/ak47/ak47_01.wav\",\"muted\":true}]}") && mute::g_listens);
@@ -212,18 +215,18 @@ int main(int argc, char **argv) {
 
     Say(b, "");
     std::string own = Say(a, "21 @path { \"points\": [ { \"tick\": 5, \"position\": [0.1, 2, 3], \"angles\": [0, 0, 0], \"fov\": 90 } ] }\n");
-    Expect("sets a path with one point", g_path.points.size() == 1 && Has(own, "\"position\": [0.1, 2, 3]") && Has(own, "\"from\":21}"));
-    Expect("tells everybody else too", Has(Say(b, ""), "\"from\":0}"));
+    Expect("sets a path with one point", g_path.points.size() == 1 && Has(own, "\"position\": [0.1, 2, 3]") && Has(own, "\"from\":21,\"demo\":12800}"));
+    Expect("tells everybody else too", Has(Say(b, ""), "\"from\":0,\"demo\":12800}"));
     Expect("refuses a damaged path", Has(Say(a, "22 @path {\n"), "\"answer\":22,\"problem\":\"not valid JSON\"") && g_path.points.size() == 1);
     own = Say(a, "23 @path {\"points\": [{\"tick\": 5.5, \"position\": [0, 0, 0], \"angles\": [0, 0, 0], \"fov\": 90, \"selected\": true}], \"hold\": false, \"smooth\": {\"fov\": \"line\"}}\n");
     Expect("keeps the settings of a path", g_path.points[0].tick == 5.5 && !g_path.hold && g_path.straight[campath::kFov] && Has(own, "\"selected\": true") &&
                                                Has(own, "\"smooth\": { \"fov\": \"line\" }, \"hold\": false"));
-    own = Say(a, "24 @flight smooth on\n25 @flight smooth maybe\n26 @views {\"views\": {\"A \\\"site\": 1}}\n"
-                 "27 @views {\"views\": {\"A site\": {\"position\": [1, 2, 3], \"angles\": [0, 0, 0], \"fov\": 90}}}\n");
+    own = Say(a, "24 @flight smooth on\n25 @flight smooth maybe\n26 @views de_b {\"views\": {\"A \\\"site\": 1}}\n"
+                 "27 @views de_b {\"views\": {\"A site\": {\"position\": [1, 2, 3], \"angles\": [0, 0, 0], \"fov\": 90}}}\n");
     Expect("sets how the camera flies", Has(own, "{\"flight\":[{\"name\":\"smooth\",\"value\":\"on\",\"usual\":false,\"choices\":[\"off\",\"on\"]},"
                                                  "{\"name\":\"smooth-move\",\"value\":\"0.5\",\"usual\":true,\"least\":0.0000,\"most\":10.0000}") &&
                                             Has(own, "\"answer\":25,\"problem\":\"smooth must be"));
-    Expect("sets the stored views", g_views.size() == 1 && Has(own, "{ \"views\": {   \"A site\": { \"position\": [1, 2, 3]") && Has(own, "\"answer\":26,\"problem\":\""));
+    Expect("sets the stored views", g_views.size() == 1 && g_map == "de_b" && Has(own, ", \"map\": \"de_b\"}") && Has(own, "{ \"views\": {   \"A site\": { \"position\": [1, 2, 3]") && Has(own, "\"answer\":26,\"problem\":\""));
     Expect("tells everybody once", Has(Say(b, ""), "\"flight\":[") && !Has(Say(b, "", 100), "\"flight\":["));
     Expect("tells about the record key", control::RecordKey() && Has(Say(a, ""), "{\"key\":\"record\"}"));
 

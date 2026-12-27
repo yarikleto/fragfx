@@ -132,7 +132,13 @@ std::string OneLine(std::string json) {
 }
 
 std::string PathMessage(const Client &c) {
-    return "{\"path\":" + OneLine(pathfile::ToJson(camera::Path())) + ",\"from\":" + std::to_string(c.pathFrom) + "}";
+    return "{\"path\":" + OneLine(pathfile::ToJson(camera::Path())) + ",\"from\":" + std::to_string(c.pathFrom) +
+           ",\"demo\":" + std::to_string(camera::PathDemo()) + "}";
+}
+
+std::string ViewsMessage() {
+    std::string json = OneLine(pathfile::ToJson(camera::Views()));
+    return json.insert(json.rfind('}'), ", \"map\": " + Quote(camera::Map()));
 }
 
 std::string FlightMessage() {
@@ -165,7 +171,6 @@ std::string Special(Client &c, long number, const std::string &line) {
         std::string file = rest();
         if (file.empty() || file.find('"') != std::string::npos) return "this file name cannot be opened.";
         camera::SetPath({});
-        camera::SetViews({});
         playback::Open(file);
     } else if (verb == "@jump") {
         int tick = 0, playOn = 0;
@@ -188,9 +193,11 @@ std::string Special(Client &c, long number, const std::string &line) {
     } else if (verb == "@flight") {
         return camera::SetFlight(text::Words(rest()));
     } else if (verb == "@views") {
+        std::string map;
         pathfile::Views views;
+        words >> map;
         if (!pathfile::FromJson(rest(), views, error)) return error;
-        camera::SetViews(std::move(views));
+        camera::SetViews(map, std::move(views));
     } else if (verb == "@watch") {
         int kills = 0, sounds = 0;
         words >> kills >> sounds;
@@ -242,7 +249,7 @@ void Report(Client &c, Clock::time_point now, const std::string &state) {
     }
     if (std::exchange(c.flightVersion, camera::FlightVersion()) != camera::FlightVersion()) Tell(c, FlightMessage());
     if (std::exchange(c.viewsVersion, camera::ViewsVersion()) != camera::ViewsVersion())
-        Tell(c, OneLine(pathfile::ToJson(camera::Views())));
+        Tell(c, ViewsMessage());
     if (c.out.empty() && c.wantsKills)
         if (std::string kills = KillsMessage(); kills != c.kills) Tell(c, c.kills = kills);
     if (c.out.empty() && c.wantsSounds)

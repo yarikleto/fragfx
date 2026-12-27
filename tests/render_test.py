@@ -205,7 +205,7 @@ class RenderTest(unittest.TestCase):
         path.update(smooth={"position": "line"}, hold=False, offset=-64)
         self.assertEqual(self.render({"demo": "ok.dem", "clips": [self.clip(player=None, camera=path)]}).returncode, 0)
         sent = json.loads(self.read("plan1").splitlines()[-1][5:])
-        self.assertEqual((sent["points"][0]["tick"], sent["smooth"]["position"], sent["smooth"]["fov"], sent["hold"], sent["offset"]),
+        self.assertEqual((sent["points"][0]["tick"], sent["smooth"]["position"], sent["smooth"]["fov"], "hold" in sent, sent["offset"]),
                          (59000.25, "line", "curve", False, -64))
 
     def test_files_of_hlae_are_refused_with_advice(self):

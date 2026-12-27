@@ -35,6 +35,7 @@ Result Run(pathfile::Views &views, const std::vector<std::string> &words, const 
         if (views.size() >= kMost && !views.count(name)) return r.problem = "there are too many views.", r;
         View view = shown;
         for (double &angle : view.angles) angle = std::remainder(angle, 360);
+        if (const std::string problem = campath::Check(view); !problem.empty()) return r.problem = problem + ".", r;
         r.said = (views.count(name) ? "replaced " : "stored ") + Line(name, view);
         views[name] = view;
         r.changed = true;

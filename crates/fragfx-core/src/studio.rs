@@ -163,9 +163,10 @@ struct Inner {
     move_line: u64,
     last_answer: u64,
     play_on: bool,
-    /// The path and the views that the game has, once they are known.
-    game_path: Option<CameraPath>,
-    game_views: Option<Views>,
+    /// The path that the game has, once it is known, and the length of the demo in which it was changed last, or 0.
+    game_path: Option<(CameraPath, i64)>,
+    /// The views that the game has for its map, once they are known, and the name of this map.
+    game_views: Option<(String, Views)>,
     /// What the game tells about these before it has answered is what it had before.
     flight_line: u64,
     views_line: u64,
@@ -310,14 +311,16 @@ impl Studio {
                 "state" => {
                     if let Ok(mut state) = GameState::deserialize(value) {
                         state.moving |= s.last_answer < s.move_line;
+                        s.settled &= !state.playing || state.total == s.ticks();
                         s.shown.game = state;
                         s.follow();
                     }
                 }
                 "path" => {
                     let line = message.get("from").and_then(Value::as_u64).unwrap_or(0);
+                    let demo = message.get("demo").and_then(Value::as_i64).unwrap_or(0);
                     if let Ok(path) = CameraPath::deserialize(value) {
-                        s.path_from_game(path, line);
+                        s.path_from_game(path, line, demo);
                     }
                 }
                 "answer" => {
@@ -337,7 +340,9 @@ impl Studio {
                 }
                 "views" if s.last_answer >= s.views_line => {
                     if let Ok(views) = Views::deserialize(value) {
-                        s.game_views = Some(views.clone());
+                        let map = message.get("map").and_then(Value::as_str).unwrap_or_default();
+                        s.views_settled &= s.is_our_map(map);
+                        s.game_views = Some((map.into(), views.clone()));
                         if s.views_settled {
                             s.shown.views = views;
                         }
@@ -614,9 +619,10 @@ impl Studio {
     }
 
     fn kept(&self, demo: &Demo) -> Kept {
-        let text = std::fs::read(self.file(demo)).unwrap_or_default();
-        let kept: Kept = serde_json::from_slice(&text).unwrap_or_default();
-        Kept { path: checked(&kept.path).unwrap_or_default(), ..kept }
+        read(&self.file(demo), |text| {
+            let kept: Kept = serde_json::from_slice(text).ok()?;
+            Some(Kept { path: checked(&kept.path).ok()?, ..kept })
+        })
     }
 
     fn keep(&self, inner: &Inner) {
@@ -630,8 +636,7 @@ impl Studio {
     }
 
     fn kept_views(&self, demo: &Demo) -> Views {
-        let text = std::fs::read(self.views_file(demo)).unwrap_or_default();
-        campath::parse_views(&text).unwrap_or_default()
+        read(&self.views_file(demo), |text| campath::parse_views(text).ok())
     }
 
     fn keep_views(&self, inner: &Inner) {
@@ -657,6 +662,20 @@ fn checked(path: &CameraPath) -> Result<CameraPath, String> {
     campath::parse(campath::to_json(path).to_string().as_bytes(), 0, None)
 }
 
+/// Without the folder of a workshop map, as the game tells it.
+fn short_map(demo: &Demo) -> &str {
+    demo.map.rsplit(['/', '\\']).next().unwrap_or_default()
+}
+
+/// A file that cannot be read is kept beside the new one that will take its place.
+fn read<T: Default>(file: &Path, understand: impl FnOnce(&[u8]) -> Option<T>) -> T {
+    let Ok(text) = std::fs::read(file) else { return T::default() };
+    understand(&text).unwrap_or_else(|| {
+        let _ = std::fs::rename(file, file.with_extension("unreadable.json"));
+        T::default()
+    })
+}
+
 /// Without this file everything still works until the app ends.
 fn write(file: &Path, content: &Value) {
     if let Some(folder) = file.parent() {
@@ -680,6 +699,10 @@ impl Shown {
 impl Inner {
     fn link_is_on(&self) -> bool {
         self.shown.link == Link::On
+    }
+
+    fn is_our_map(&self, map: &str) -> bool {
+        self.open.as_ref().is_some_and(|o| short_map(&o.demo) == map)
     }
 
     fn ticks(&self) -> i64 {
@@ -755,23 +778,24 @@ impl Inner {
 
     fn settle(&mut self) {
         if !self.settled
-            && let Some(path) = self.game_path.clone()
+            && let Some((path, demo)) = self.game_path.clone()
         {
             self.settled = true;
-            if path.points.is_empty() {
+            let of_another_demo = demo != 0 && demo != self.ticks();
+            if path.points.is_empty() || of_another_demo && !self.shown.path.points.is_empty() {
                 let _ = self.send_path();
             } else {
                 self.take_path(path);
             }
         }
         if !self.views_settled
-            && let Some(views) = self.game_views.clone()
+            && let Some((map, views)) = self.game_views.clone()
+            && self.is_our_map(&map)
         {
             self.views_settled = true;
-            if views.is_empty() {
+            self.shown.views.extend(views.clone());
+            if self.shown.views != views {
                 let _ = self.send_views();
-            } else {
-                self.shown.views = views;
             }
         }
     }
@@ -809,7 +833,8 @@ impl Inner {
     }
 
     fn send_views(&mut self) -> Result<(), String> {
-        let command = format!("@views {}", campath::views_to_json(&self.shown.views));
+        let map = self.open.as_ref().map_or("", |o| short_map(&o.demo));
+        let command = format!("@views {map} {}", campath::views_to_json(&self.shown.views));
         self.views_line = self.send(&command)?;
         Ok(())
     }
@@ -819,10 +844,12 @@ impl Inner {
         self.flight_line = self.send(&format!("@flight{words}")).unwrap_or_default();
     }
 
-    fn path_from_game(&mut self, path: CameraPath, line: u64) {
-        self.game_path = Some(path.clone());
+    /// `line`: our line that this path comes from, or 0. `demo`: the length of the demo that it was changed in, or 0.
+    fn path_from_game(&mut self, path: CameraPath, line: u64, demo: i64) {
+        self.game_path = Some((path.clone(), demo));
         let old_news = line != 0 && line < self.path_line;
-        if self.settled && !old_news {
+        let of_another_demo = line == 0 && demo != 0 && demo != self.ticks();
+        if self.settled && !old_news && !of_another_demo {
             self.take_path(path);
         }
         self.follow();
@@ -1136,13 +1163,12 @@ mod tests {
             studio.set_demo(Some(&place.demo));
             let mut game = place.game();
             game.say(&json!({"flight": [setting("off", true)]}));
-            game.say(&json!({"views": {}}));
+            game.say(&json!({"views": {}, "map": place.demo.map}));
             game.path(&[], 0);
             game.state(json!({"playing": true, "total": TICKS}));
             assert!(game.next().starts_with("@path"));
-            assert_eq!(game.next(), "@views {\"views\":{}}");
             game.say(&json!({"flight": [setting("on", false)]}));
-            game.say(&json!({"views": {"A site": view}}));
+            game.say(&json!({"views": {"A site": view}, "map": place.demo.map}));
             until(&studio, |s| s.flight[0]["value"] == "on" && s.views.len() == 1);
             studio.save_views(&place.folder.path().join("v.xml")).unwrap();
         }
@@ -1183,6 +1209,58 @@ mod tests {
         let shown = until(&studio, |s| s.game.playing);
         assert_eq!((shown.right_demo, ticks(&shown.path)), (false, vec![100.0]));
         assert!(game.quiet());
+    }
+
+    #[test]
+    fn a_demo_opened_in_the_console_takes_nothing_from_this_one() {
+        let place = place();
+        let studio = place.studio();
+        let map = short_map(&place.demo).to_string();
+        let view = json!({"position": [1, 2, 3], "angles": [0, 0, 0], "fov": 90});
+        let mine = studio.views_file(&place.demo);
+        write(&mine, &json!({"views": {"Mine": view}}));
+        studio.set_demo(Some(&place.demo));
+        studio.set_path(&through(&[point(100)]), 1).unwrap();
+        let mut game = place.game();
+        let foreign = |game: &mut Stand, tick| {
+            let path = campath::to_json(&through(&[point(tick)]));
+            game.say(&json!({"path": path, "from": 0, "demo": 77}));
+        };
+        game.say(&json!({"views": {"Theirs": view}, "map": "de_other"}));
+        foreign(&mut game, 7);
+        game.state(json!({"playing": true, "total": TICKS}));
+        assert!(game.next().starts_with("@path") && ticks(&studio.shown().path) == [100.0]);
+        game.say(&json!({"views": {"Theirs": view}, "map": map}));
+        assert!(game.next().starts_with(&format!("@views {map} {{")));
+        assert!(studio.shown().views.keys().eq(["Mine", "Theirs"]));
+
+        game.say(&json!({"views": {"Elsewhere": view}, "map": "de_other"}));
+        foreign(&mut game, 8);
+        game.state(json!({"total": 77}));
+        foreign(&mut game, 9);
+        until(&studio, |s| s.game.total == 77);
+        game.state(json!({"tick": 5}));
+        let shown = until(&studio, |s| s.game.tick == 5);
+        assert_eq!((ticks(&shown.path), shown.views.len()), (vec![100.0], 2));
+        game.state(json!({"total": TICKS}));
+        assert!(game.next().starts_with("@path"));
+        assert_eq!(ticks(&studio.shown().path), [100.0]);
+        assert!(std::fs::read_to_string(&mine).unwrap().contains("Mine"));
+    }
+
+    #[test]
+    fn files_that_cannot_be_read_are_kept() {
+        let place = place();
+        let studio = place.studio();
+        let [path, views] = [studio.file(&place.demo), studio.views_file(&place.demo)];
+        let far = json!({"position": [1e9, 0, 0], "angles": [0, 0, 0], "fov": 90});
+        write(&views, &json!({"views": {"Far": far}}));
+        write(&path, &json!({"points": [{"tick": -5}]}));
+        studio.set_demo(Some(&place.demo));
+        assert!(studio.shown().views.is_empty() && studio.shown().path.points.is_empty());
+        for file in [path, views] {
+            assert!(!file.exists() && file.with_extension("unreadable.json").exists());
+        }
     }
 
     #[test]

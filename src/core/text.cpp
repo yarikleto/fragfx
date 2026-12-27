@@ -1,4 +1,5 @@
 #include "text.h"
+#include <cstring>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -11,7 +12,7 @@ std::vector<std::string> Words(const std::string &line) {
     std::vector<std::string> words;
     bool inWord = false, quoted = false;
     for (char c : line) {
-        if (!quoted && isspace(static_cast<unsigned char>(c))) {
+        if (!quoted && strchr(" \t\r\n", c)) {
             inWord = false;
             continue;
         }
