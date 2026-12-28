@@ -1,4 +1,4 @@
-VERSION  := 0.13.0
+VERSION  := 0.14.0
 GAME_DIR ?= $(HOME)/Library/Application Support/Steam/steamapps/common/csgo legacy
 CXXFLAGS := -arch x86_64 -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden \
             -mmacosx-version-min=11.0 -DGL_SILENCE_DEPRECATION -DAFX_VERSION='"$(VERSION)"'
