@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -55,7 +56,7 @@ public:
     Files() = default;
     Files(const std::string &preset, const std::vector<std::string> &folders);
     std::string Find(const std::string &name) const;
-    std::string FileOfEffect(const std::string &name) const;
+    std::map<std::string, std::string> FilesOfEffects() const;
     bool IsBesidePreset(const std::string &path) const;
     const std::vector<std::string> &Folders() const { return visited_; }
     std::string Searched() const;
@@ -63,7 +64,7 @@ public:
 
 private:
     void Visit(const std::string &folder, int depth);
-    std::vector<std::string> named_, visited_;
+    std::vector<std::string> named_, visited_, visitedWhole_;
     std::vector<std::pair<std::string, std::string>> files_;
     std::string besidePreset_;
 };

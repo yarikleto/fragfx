@@ -1,10 +1,10 @@
 #include "presets.h"
 #include "text.h"
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <regex>
 #include <sstream>
 
 namespace presets {
@@ -42,6 +42,8 @@ Effect ReadEffect(const std::string &text) {
 
 bool IsSame(const Effect &a, const Effect &b) { return a.name == b.name && (a.file.empty() || b.file.empty() || text::Fits(a.file, b.file)); }
 
+bool IsPartOfName(char c) { return isalnum((unsigned char)c) || c == '_'; }
+
 std::string ReadFile(const std::string &path) {
     std::ifstream in(path, std::ios::binary);
     std::ostringstream all;
@@ -60,8 +62,10 @@ bool ReadChange(const std::string &text, Change &change) {
     const size_t value = text.rfind(' ');
     if (value == std::string::npos || value + 1 == text.size() || !value) return false;
     change = {text.substr(0, value), "", text.substr(value + 1)};
-    if (change.value == "on" || change.value == "off") return true;
+    const bool isOnOrOff = change.value == "on" || change.value == "off", isEffect = change.effect.find('@') != std::string::npos;
+    if (isOnOrOff && isEffect) return true;
     const size_t setting = change.effect.rfind(' ');
+    if (isOnOrOff) change.value = change.value == "on" ? "1" : "0";
     if (setting == std::string::npos || setting + 1 == change.effect.size() || !setting) return false;
     change.setting = change.effect.substr(setting + 1);
     change.effect.resize(setting);
@@ -172,7 +176,7 @@ Files::Files(const std::string &preset, const std::vector<std::string> &folders)
     visited_.push_back(besidePreset_);
     Visit(besidePreset_ + "/reshade-shaders", 0);
     for (const std::string &folder : folders) {
-        named_.push_back(folder);
+        if (folder != besidePreset_) named_.push_back(folder);
         Visit(folder, 0);
         if (Lower(NameOf(folder)) == "shaders") Visit(FolderOf(folder) + "/Textures", 0);
     }
@@ -181,8 +185,10 @@ Files::Files(const std::string &preset, const std::vector<std::string> &folders)
 void Files::Visit(const std::string &folder, int depth) {
     std::error_code problem;
     std::vector<std::string> inside;
-    if (std::find(visited_.begin(), visited_.end(), folder) != visited_.end() || !fs::is_directory(folder, problem)) return;
-    visited_.push_back(folder);
+    const bool wasVisited = std::find(visitedWhole_.begin(), visitedWhole_.end(), folder) != visitedWhole_.end();
+    if (wasVisited || !fs::is_directory(folder, problem)) return;
+    visitedWhole_.push_back(folder);
+    if (folder != besidePreset_) visited_.push_back(folder);
     for (fs::directory_iterator at(folder, fs::directory_options::skip_permission_denied, problem), end; !problem && at != end; at.increment(problem)) {
         const std::string name = at->path().filename().string();
         if (files_.size() >= kMostFiles || name[0] == '.') continue;
@@ -200,12 +206,23 @@ std::string Files::Find(const std::string &name) const {
     return found == files_.end() ? "" : found->second;
 }
 
-std::string Files::FileOfEffect(const std::string &name) const {
-    if (name.empty() || name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos) return "";
-    const std::regex technique("\\btechnique(10|11)?\\s+" + name + "\\b");
-    for (const auto &[lower, path] : files_)
-        if (lower.size() > 3 && lower.substr(lower.size() - 3) == ".fx" && std::regex_search(ReadFile(path), technique)) return NameOf(path);
-    return "";
+std::map<std::string, std::string> Files::FilesOfEffects() const {
+    static const std::string kWord = "technique", kSpace = " \t\r\n";
+    std::map<std::string, std::string> all;
+    for (const auto &[lower, path] : files_) {
+        if (lower.size() <= 3 || lower.substr(lower.size() - 3) != ".fx") continue;
+        const std::string text = ReadFile(path);
+        for (size_t at = text.find(kWord); at != std::string::npos; at = text.find(kWord, at + 1)) {
+            size_t end = at + kWord.size();
+            if (at && IsPartOfName(text[at - 1])) continue;
+            if (!text.compare(end, 2, "10") || !text.compare(end, 2, "11")) end += 2;
+            const size_t name = text.find_first_not_of(kSpace, end);
+            if (name == end || name == std::string::npos) continue;
+            const auto after = std::find_if_not(text.begin() + long(name), text.end(), IsPartOfName);
+            if (after != text.begin() + long(name)) all.emplace(std::string(text.begin() + long(name), after), NameOf(path));
+        }
+    }
+    return all;
 }
 
 bool Files::IsBesidePreset(const std::string &path) const {

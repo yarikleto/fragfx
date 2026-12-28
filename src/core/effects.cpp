@@ -9,7 +9,9 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <regex>
 #include <sstream>
 
@@ -72,6 +74,16 @@ std::string ProblemOf(const fx::technique &technique, Program &program, const Fi
     return "";
 }
 
+std::string Changed(const std::string &path) {
+    std::error_code problem;
+    const auto time = std::filesystem::last_write_time(path, problem);
+    return path + "|" + (problem ? std::string() : std::to_string((long long)(time.time_since_epoch().count())));
+}
+
+bool HasSameIncludes(const Program &program) {
+    return std::all_of(program.includes.begin(), program.includes.end(), [](const auto &include) { return Changed(include.first) == include.second; });
+}
+
 std::shared_ptr<const Program> Compile(const std::string &path, const Files &files, const Definitions &definitions, Size size) {
     auto program = std::make_shared<Program>();
     reshadefx::preprocessor source;
@@ -87,7 +99,9 @@ std::shared_ptr<const Program> Compile(const std::string &path, const Files &fil
     source.add_include_path(std::filesystem::path(path).parent_path());
     for (const std::string &folder : files.Folders()) source.add_include_path(folder);
     source.append_string(kOlderNames);
-    if (!source.append_file(path)) return program->problem = Explain(source.errors(), files), program;
+    const bool isRead = source.append_file(path);
+    for (const std::filesystem::path &include : source.included_files()) program->includes[include.string()] = Changed(include.string());
+    if (!isRead) return program->problem = Explain(source.errors(), files), program;
     reshadefx::parser parser;
     parser.set_codegen_glsl(false, false, false, false, true);
     if (!parser.parse(source.output())) return program->problem = Explain(parser.errors(), files), program;
@@ -126,6 +140,7 @@ private:
 struct Opened {
     Preset preset;
     Files files;
+    std::optional<std::map<std::string, std::string>> filesOfEffects;
     Clock::time_point when;
     int version = 0;
     bool isComplete = true;
@@ -134,12 +149,6 @@ struct Opened {
 std::recursive_mutex g_mutex;
 Recent<std::string, Opened> g_opened(kMostOpened);
 Recent<std::string, std::shared_ptr<const Program>> g_programs(kMostPrograms);
-
-std::string Changed(const std::string &path) {
-    std::error_code problem;
-    const auto time = std::filesystem::last_write_time(path, problem);
-    return path + "|" + (problem ? std::string() : std::to_string((long long)(time.time_since_epoch().count())));
-}
 
 std::vector<std::string> AllFolders(const Choice &choice, const std::vector<std::string> &more) {
     std::vector<std::string> all = choice.folders;
@@ -154,7 +163,7 @@ Opened *Open(const Choice &choice, const std::vector<std::string> &moreFolders, 
     Opened *known = g_opened.Find(key);
     if (known && (known->isComplete || Clock::now() - known->when < kLookAgainAfter)) return known;
     const Files files(choice.preset, folders);
-    if (known && known->files == files) return known->when = Clock::now(), known;
+    if (known && known->files == files) return known->when = Clock::now(), known->filesOfEffects.reset(), known;
     static int versions = 0;
     Opened opened;
     if (!opened.preset.Read(choice.preset, error)) return nullptr;
@@ -177,7 +186,7 @@ Definitions DefinitionsFor(const Preset &preset, const std::string &file) {
 std::shared_ptr<const Program> ProgramOf(const std::string &path, const Opened &opened, const Definitions &definitions, Size size) {
     std::string key = Changed(path) + "|" + std::to_string(size.width) + "x" + std::to_string(size.height) + "|" + std::to_string(opened.version);
     for (const auto &[name, value] : definitions) key += "|" + name + "=" + value;
-    if (const auto *known = g_programs.Find(key)) return *known;
+    if (const auto *known = g_programs.Find(key); known && HasSameIncludes(**known)) return *known;
     std::shared_ptr<const Program> program;
     try {
         program = Compile(path, opened.files, definitions, size);
@@ -259,10 +268,16 @@ File LoadFile(const std::string &name, const Opened &opened, const Choice &choic
     return file;
 }
 
-std::vector<presets::Effect> EffectsNow(const Opened &opened, const Choice &choice) {
+std::string FileOfEffect(Opened &opened, const std::string &name) {
+    if (!opened.filesOfEffects) opened.filesOfEffects = opened.files.FilesOfEffects();
+    const auto found = opened.filesOfEffects->find(name);
+    return found == opened.filesOfEffects->end() ? "" : found->second;
+}
+
+std::vector<presets::Effect> EffectsNow(Opened &opened, const Choice &choice) {
     std::vector<presets::Effect> effects = opened.preset.Effects();
     for (presets::Effect &effect : effects) {
-        if (effect.file.empty()) effect.file = opened.files.FileOfEffect(effect.name);
+        if (effect.file.empty()) effect.file = FileOfEffect(opened, effect.name);
         if (const presets::Change *change = ChangeOf(choice, effect.Id(), "")) effect.on = change->value == "on";
     }
     return effects;
@@ -409,7 +424,7 @@ bool Edit(Choice &choice, const Loaded &loaded, const std::vector<std::string> &
 
 bool Save(const Choice &choice, const std::vector<std::string> &moreFolders, const std::string &path, Saved &saved, std::string &error) {
     const std::lock_guard<std::recursive_mutex> lock(g_mutex);
-    const Opened *opened = Open(choice, moreFolders, error);
+    Opened *opened = Open(choice, moreFolders, error);
     if (!opened) return false;
     Preset preset = opened->preset;
     const std::vector<presets::Effect> effects = EffectsNow(*opened, choice);

@@ -1,5 +1,6 @@
 #include "../src/core/effects.h"
 #include "../src/core/effectprogram.h"
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -79,6 +80,7 @@ static void TestPreset() {
     Expect("colors and switches", shade && shade->isColor && swap && swap->type == effects::Setting::Type::Switch);
     const effects::Loaded older = Load({kFolder + "/older.ini", {}, {}});
     Expect("an older preset names no files", Names(older) == "Add+ Half+ Nobody+ " && older.effects[0].file == "Add.fx" && ValueOf(older, "Amount") == "0.7", Names(older));
+    Expect("a second look finds the same files", Names(Load({kFolder + "/older.ini", {}, {}})) == Names(older));
     Expect("an effect that no file has", Has(ProblemOf(older, "Nobody"), "no effect file has it"), ProblemOf(older, "Nobody"));
 }
 
@@ -121,6 +123,10 @@ static void TestChanges() {
         if (presets::ReadChange(presets::Write(change), one)) read.push_back(one);
     }
     Expect("changes are written and read again", read == choice.changes && read.size() == 6, std::to_string(read.size()));
+    presets::Change typed;
+    const bool isRead = presets::ReadChange("Add.fx Swap on", typed);
+    Expect("a switch can be written as on", isRead && ValueOf(Load({kFolder + "/film.ini", {}, {typed}}), "Swap") == "1", typed.effect + "|" + typed.setting);
+    Expect("an effect needs its file", !presets::ReadChange("Half off", typed));
     presets::Choice back = choice;
     Expect("back to the preset", Edit(back, {"Add", "Amount", "default"}).empty() && ValueOf(Load(back), "Amount") == "0.3");
 
@@ -134,6 +140,54 @@ static void TestChanges() {
     Expect("a saved preset is the same", Names(again) == Names(now) && ValueOf(again, "Amount") == "0.5" && ValueOf(again, "Shade") == "0,0.25,1" && ValueOf(again, "Mode") == "1" && ValueOf(again, "Swap") == "1", Names(again));
     Expect("other lines stay", Has(saved.text, "PreprocessorDefinitions=STEP=0.1") && Has(saved.text, "KeyAmount=0,0,0,0"));
     Expect("the opened preset is as before", ReadAll(choice.preset) == before);
+    std::filesystem::remove_all(folder);
+}
+
+static void TestFolders() {
+    const std::string folder = std::filesystem::temp_directory_path().string() + "/fragfx-folders-" + std::to_string(getpid());
+    std::filesystem::create_directories(folder + "/presets/mine");
+    std::filesystem::copy(kFolder + "/reshade-shaders/Shaders", folder + "/presets/mine");
+    std::ofstream(folder + "/presets/film.ini") << "Techniques=Half@Add.fx\n";
+    const presets::Choice choice{folder + "/presets/film.ini", {}, {}};
+    Expect("folders beside the preset are not searched", Has(ProblemOf(Load(choice), "Half"), "none of these folders"));
+    for (const std::string &added : {folder + "/presets", folder}) Expect("until they are added", ProblemOf(Load(choice, {added}), "Half").empty(), ProblemOf(Load(choice, {added}), "Half"));
+    std::filesystem::remove_all(folder);
+}
+
+static void TestCorrectedInclude() {
+    const std::string folder = std::filesystem::temp_directory_path().string() + "/fragfx-include-" + std::to_string(getpid()), include = folder + "/Value.fxh";
+    std::filesystem::create_directory(folder);
+    std::filesystem::copy(kFolder + "/reshade-shaders/Shaders/Own.fxh", folder);
+    std::ofstream(folder + "/one.ini") << "Techniques=One@One.fx\n";
+    std::ofstream(folder + "/One.fx") << "#include \"Own.fxh\"\n#include \"Value.fxh\"\nfloat4 Show(float4 position : SV_Position) : SV_Target { return VALUE; }\n"
+                                        "technique One { pass { VertexShader = Corners; PixelShader = Show; } }\n";
+    std::ofstream(include) << "#define VALUE unknownThing\n";
+    const presets::Choice choice{folder + "/one.ini", {}, {}};
+    Expect("a wrong include is told", Has(ProblemOf(Load(choice), "One"), "unknownThing"));
+    std::ofstream(include) << "#define VALUE 0.5\n";
+    std::filesystem::last_write_time(include, std::filesystem::last_write_time(include) + std::chrono::seconds(1));
+    const effects::Loaded corrected = Load(choice), again = Load(choice);
+    Expect("a corrected include is read again", ProblemOf(corrected, "One").empty(), ProblemOf(corrected, "One"));
+    Expect("the same files are compiled once", corrected.files[0].program == again.files[0].program);
+    std::filesystem::remove_all(folder);
+}
+
+static void TestEffectsWithoutFiles() {
+    const std::string folder = std::filesystem::temp_directory_path().string() + "/fragfx-names-" + std::to_string(getpid());
+    std::filesystem::create_directory(folder);
+    std::ofstream(folder + "/One.fx") << "techniques Wrong {}\nmytechnique Wrong {}\ntechnique11\n\tFirst<ui_label = \"x\";>{}\ntechnique Second{} technique";
+    std::ofstream(folder + "/Two.fx") << "technique Second {}\ntechnique10 Third_3 {}";
+    std::ofstream(folder + "/a.ini") << "Techniques=First\n";
+    const auto found = presets::Files(folder + "/a.ini", {}).FilesOfEffects();
+    Expect("finds the files of effects", found.size() == 3 && found.at("First") == "One.fx" && found.count("Second") && found.at("Third_3") == "Two.fx", std::to_string(found.size()));
+    const std::string many = folder + "/reshade-shaders";
+    std::filesystem::create_directory(many);
+    for (int i = 0; i < 300; i++) std::ofstream(many + "/" + std::to_string(i) + ".fx") << std::string(12000, ' ') + "technique T" + std::to_string(i) + " {}";
+    const auto began = std::chrono::steady_clock::now();
+    const size_t count = presets::Files(folder + "/a.ini", {}).FilesOfEffects().size();
+    const auto took = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    Expect("also in many files, without a long wait", count == 303 && took < 1, std::to_string(count) + " in " + std::to_string(took));
+    printf("     300 files took %.3f s\n", took);
     std::filesystem::remove_all(folder);
 }
 
@@ -152,6 +206,9 @@ int main() {
     TestPreset();
     TestProblems();
     TestChanges();
+    TestFolders();
+    TestCorrectedInclude();
+    TestEffectsWithoutFiles();
     TestText();
     printf("%s\n", g_failed ? "SOME TESTS FAILED" : "ALL TESTS PASSED");
     return g_failed != 0;

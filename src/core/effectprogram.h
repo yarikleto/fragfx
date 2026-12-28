@@ -17,6 +17,7 @@ struct Program {
     std::map<std::string, Shader> shaders;
     std::map<std::string, std::string> problems;
     std::map<std::string, std::string> pictures;
+    std::map<std::string, std::string> includes;
     std::string problem;
 };
 

@@ -140,6 +140,12 @@ pub fn with_effect_folders(layers: &[Layer], folders: &[String]) -> Vec<Layer> {
     layers
 }
 
+pub(crate) fn are_too_many_folders(folders: &[String]) -> bool {
+    let preset = (EFFECTS.to_string(), "/a.ini".to_string());
+    let layer = Layer { kind: "clean".into(), settings: vec![preset], rules: Vec::new() };
+    check(&with_effect_folders(&[layer], folders)).is_err()
+}
+
 pub fn kinds() -> Vec<Layer> {
     let mut kinds: Vec<Layer> = Vec::new();
     unsafe { fragfx_layer_kinds((&raw mut kinds).cast(), add_kind) };

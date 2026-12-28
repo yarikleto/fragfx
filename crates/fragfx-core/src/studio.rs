@@ -497,6 +497,9 @@ impl Studio {
         if folders.iter().any(|folder| folder.contains(['|', '"', '\n', '\r'])) {
             return Err("The names of these folders must not contain quotes, | or line breaks.".into());
         }
+        if layers::are_too_many_folders(folders) {
+            return Err("These are too many folders with effects. Remove one that you do not need.".into());
+        }
         if self.shown().link == Link::On {
             self.ask(&format!("@effect-folders {}", folders.join("|")))?;
         }
@@ -1318,6 +1321,8 @@ mod tests {
             let studio = place.studio();
             studio.set_effect_folders(&["/a b".into()]).unwrap();
             assert!(studio.set_effect_folders(&["/a|b".into()]).unwrap_err().contains("quotes"));
+            let many: Vec<String> = (0..17).map(|number| format!("/{number}")).collect();
+            assert!(studio.set_effect_folders(&many).unwrap_err().contains("too many"));
         }
         let studio = place.studio();
         assert_eq!(folders(&studio.shown()), ["/a b"]);

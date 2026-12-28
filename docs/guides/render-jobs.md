@@ -183,7 +183,7 @@ Layers of the kinds `clean` and `world` can use [effects from a ReShade preset](
 | --- | --- |
 | `effects` | The file of the preset |
 | `effect_folders` | Folders with effect files. FragFX also looks next to the preset |
-| `effect_changes` | Changes for this layer, if you want some: an effect with its file and `on` or `off`, or an effect file, a setting and its value |
+| `effect_changes` | Changes for this layer, if you want some: an effect with its file and `on` or `off`, or an effect file, a setting and its value. The value of a switch is `on` or `off` |
 
 A path that does not start with `/` begins at the folder of the job file. If the preset is missing, the CLI does not start the game and names the clip, and the app shows the clip as failed. If a single effect cannot be used, FragFX says so and records the clip without it. `fragfx render --check` tells you the same without rendering.
 

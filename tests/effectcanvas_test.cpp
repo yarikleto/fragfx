@@ -129,6 +129,20 @@ static void TestTextures() {
         Check("a picture from a file", stage.out.At(x * 16 + 8, y * 8 + 4), {x * 80, y * 80, (x + y) % 2 * 255});
 }
 
+static void TestUnreadablePicture() {
+    Stage stage(kSize);
+    std::ofstream(g_work + "/Wrong.png") << "not a picture";
+    std::ofstream(g_work + "/Wrong.fx") << "#include \"Own.fxh\"\ntexture Wrong < source = \"Wrong.png\"; > { Width = 4; Height = 4; };\nsampler WrongSampler { Texture = Wrong; };\n"
+                                          "float3 Show(float4 position : SV_Position, float2 at : TEXCOORD) : SV_Target { return tex2D(WrongSampler, at).rgb; }\n"
+                                          "technique Wrong { pass { VertexShader = Corners; PixelShader = Show; } }\n";
+    Check("an effect without its picture is left out", stage.Draw("Techniques=Wrong@Wrong.fx,Half@Add.fx\n"), {26, 51, 77});
+    const auto &problems = stage.canvas.Problems();
+    Expect("and the picture is named", problems.size() == 1 && problems.begin()->second.find("Wrong.png") != std::string::npos);
+    std::filesystem::copy_file("tests/effects/reshade-shaders/Textures/Colors.png", g_work + "/Wrong.png", std::filesystem::copy_options::overwrite_existing);
+    stage.Draw("Techniques=Wrong@Wrong.fx\n");
+    Expect("until somebody corrects the picture", stage.canvas.Problems().empty());
+}
+
 static void TestTime() {
     Stage stage(kSize);
     const std::string preset = "Techniques=Runs@Passes.fx\n";
@@ -190,6 +204,7 @@ int main(int count, char **words) {
     if (count > 1) return RunCollection({words + 1, words + count});
     TestColors();
     TestTextures();
+    TestUnreadablePicture();
     TestTime();
     Expect("OpenGL has no complaints", glGetError() == GL_NO_ERROR);
     std::filesystem::remove_all(g_work);

@@ -45,6 +45,7 @@ struct Shared {
 struct Exchange {
     int width, height;
     Shared color, depth, out;
+    bool isReady = false;
     Exchange(int w, int h) : width(w), height(h), color(w, h, SharedPicture::Color), depth(w, h, SharedPicture::Number), out(w, h, SharedPicture::Color) {}
 };
 
@@ -61,9 +62,11 @@ struct Inside {
     GLuint textures[3] = {}, framebuffers[3] = {};
 };
 
-std::unique_ptr<Exchange> g_exchange;
+template <typename Value> Value &KeptUntilExit() { return *new Value; }
+
+std::unique_ptr<Exchange> &g_exchange = KeptUntilExit<std::unique_ptr<Exchange>>();
 Inside g_inside;
-std::vector<std::unique_ptr<Chain>> g_chains;
+std::vector<std::unique_ptr<Chain>> &g_chains = KeptUntilExit<std::vector<std::unique_ptr<Chain>>>();
 std::vector<std::string> g_folders;
 effects::Moment (*g_clock)() = nullptr;
 effects::Moment g_now;
@@ -75,7 +78,7 @@ void DropInside() {
 }
 
 bool Prepare(int width, int height) {
-    if (g_exchange && g_exchange->width == width && g_exchange->height == height) return true;
+    if (g_exchange && g_exchange->width == width && g_exchange->height == height) return g_exchange->isReady;
     g_exchange = std::make_unique<Exchange>(width, height);
     Exchange &e = *g_exchange;
     const platform::SecondOpenGl opengl;
@@ -86,7 +89,7 @@ bool Prepare(int width, int height) {
         shared->Attach(g_inside.textures[i], g_inside.framebuffers[i]);
         i++;
     }
-    return true;
+    return e.isReady = true;
 }
 
 void Give(GLuint picture, int width, int height) {

@@ -139,6 +139,7 @@ struct Canvas::Texture {
     int width = 0, height = 0, levels = 1;
     Format format{GL_RGBA8};
     std::string picture;
+    bool isUnreadable = false;
 
     Texture(int w, int h, int mips, Format wanted) : width(w), height(h), levels(mips), format(wanted) {
         glGenTextures(1, &id);
@@ -266,10 +267,14 @@ void Canvas::MakeTextures(const Loaded &loaded) {
             const auto path = file.program->pictures.find(from.unique_name);
             const std::string picture = path == file.program->pictures.end() ? "" : path->second;
             std::unique_ptr<Texture> &texture = textures_[from.unique_name];
-            if (texture && texture->width == width && texture->height == height && texture->levels == levels && texture->format.internal == format.internal && texture->picture == picture) continue;
+            if (texture && texture->width == width && texture->height == height && texture->levels == levels && texture->format.internal == format.internal && texture->picture == picture) {
+                if (texture->isUnreadable && texture->Load(picture)) texture->isUnreadable = false, made_.clear();
+                continue;
+            }
             made_.clear();
             texture = std::make_unique<Texture>(width, height, levels, format);
-            if (!picture.empty() && !texture->Load(picture)) texture->picture = picture;
+            texture->isUnreadable = !picture.empty() && !texture->Load(picture);
+            texture->picture = picture;
         }
     }
     for (auto one = textures_.begin(); one != textures_.end();) {
@@ -333,6 +338,7 @@ std::string Canvas::MakePasses(Made &made, const std::string &name) {
             const bool isColor = info != all.end() && info->semantic == "COLOR", isDepth = info != all.end() && info->semantic == "DEPTH";
             const GLuint id = isColor ? colorIn_->id : isDepth ? depthIn_->id : known == textures_.end() ? 0 : known->second->id;
             pass->textures.push_back({binding.entry_point_binding, id, made.samplers[binding.index]});
+            if (known != textures_.end() && known->second->isUnreadable) problem = "it needs the picture " + known->second->picture + ", which FragFX cannot read";
         }
         glGenFramebuffers(1, &pass->framebuffer);
         glBindFramebuffer(GL_FRAMEBUFFER, pass->framebuffer);
