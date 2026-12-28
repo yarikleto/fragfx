@@ -1,4 +1,3 @@
-// The two ways to use FragFX, for the home page and the download page. Most people want the app.
 import { withBase } from 'vitepress'
 import { GlassButton } from '../../../ui/liquid-glass/glass-button'
 import { GlassCard } from '../../../ui/liquid-glass/glass-card'

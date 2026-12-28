@@ -1,4 +1,3 @@
-// Transparency, colors and distances from made-up pictures.
 #include "../src/core/cutout.h"
 #include "../src/core/layerpictures.h"
 #include <cmath>
@@ -56,7 +55,6 @@ static layers::List Layers(std::initializer_list<const char *> lines) {
         if (!layers::Read(list, line, error)) Expect(line + (": " + error), false);
     return list;
 }
-// Has only the pictures of the plan, as in the game when the layers change before the next frame.
 static passes::Frame FrameFor(const layers::List &list) {
     passes::Frame f;
     f.plan = layers::MakePlan(list);

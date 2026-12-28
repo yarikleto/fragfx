@@ -15,7 +15,6 @@ import { useNewerVersion } from './updates'
 export type Place = 'match' | 'studio' | 'export'
 const places: Place[] = ['match', 'studio', 'export']
 
-/** The control takes a moment to appear, or to react again, when its place is opened. */
 function markControl(name: string, tries = 20) {
   const found = document.querySelector<HTMLElement>(`main:not([hidden], [inert]) [data-control="${name}"], [role=dialog] [data-control="${name}"]`)
   if (!found) return void (tries && setTimeout(markControl, 50, name, tries - 1))
@@ -35,13 +34,12 @@ export function App() {
   const [panel, setPanel] = useState(false)
   const [place, setPlace] = useState<Place>()
   const [palette, setPalette] = useState(false)
-  /** The moment to begin with in Studio. */
   const [moment, setMoment] = useState<number>()
   const match = useMatch(state?.demo?.id)
   const newer = useNewerVersion(state?.version, state?.settings.look_for_updates)
 
   useEffect(() => {
-    addEventListener('focus', backend.check) // the user may have started Steam in the meantime
+    addEventListener('focus', backend.check)
     return () => removeEventListener('focus', backend.check)
   }, [])
   useEffect(() => {
@@ -55,7 +53,6 @@ export function App() {
     }
   }, [panel])
 
-  // What was opened last is shown.
   const demo = state?.demo?.id
   const jobFiles = state?.jobs.filter((j) => !j.made).length ?? 0
   const known = useRef(0)
@@ -119,7 +116,6 @@ export function App() {
           </GlassButton>
         </div>
       </header>
-      {/* Stays while Export is shown, so that nothing chosen is lost. */}
       {match && <MatchView key={match.demo} match={match.data} name={state.demo!.name} settings={state.settings.clips} clips={clips.length} drawings={state.drawings} filesOver={filesOver} inert={panel} hidden={at !== 'match'} onExport={() => setPlace('export')} onStudio={openInStudio} />}
       {at === 'studio' && match && <Studio key={match.demo} state={state} match={match.data} start={before(moment ?? firstKill)} active={!panel && !palette} />}
       {at !== 'export' && !state.demo && <Welcome state={state} filesOver={filesOver} inert={panel} />}

@@ -14,9 +14,8 @@ namespace {
 
 struct Kind {
     const char *name;
-    std::vector<const char *> files; // parts of the names of its files
+    std::vector<const char *> files;
 };
-// The first kind that fits counts: the folder "radio" has a few radio messages, but mostly the announcer.
 const Kind kKinds[] = {
     {"radio", {"player/vo/", "radio/legacy", "radio/radio_cutoff"}},
     {"announcer", {"radio/"}},
@@ -28,13 +27,11 @@ constexpr const char *kUsage = "Usage: afx_mute <kind> [kind] [kind] [kind]\n   
 constexpr const char *kUnsupported = "sounds cannot be muted in this game version.";
 constexpr size_t kMostNews = 256, kMostHeard = 40;
 
-// Sounds begin on several threads, so what Plays() needs is behind this lock.
 std::mutex g_lock;
 mute::Choice g_muted;
-std::vector<mute::Sound> g_news; // not yet handled by OnTick()
+std::vector<mute::Sound> g_news;
 bool g_wantsNews = false;
 
-// Main thread only.
 bool g_showing = false, g_listening = false;
 std::vector<mute::Sound> g_heard;
 
@@ -51,7 +48,6 @@ bool IsMuted(const std::string &file) {
     return false;
 }
 
-// Signs in front of a name tell the game how to play it.
 std::string Clean(std::string file) {
     file.erase(file.begin(), std::find_if(file.begin(), file.end(), [](unsigned char c) { return isalnum(c); }));
     std::replace(file.begin(), file.end(), '\\', '/');
@@ -96,7 +92,7 @@ void PrintOnceASecond(const mute::Sound &sound) {
     console::Print("sound: %s%s\n", sound.name.c_str(), sound.muted ? " (muted)" : "");
 }
 
-} // namespace
+}
 
 namespace mute {
 
@@ -178,4 +174,4 @@ std::string Command(const sdk::CCommand &args) {
     return error;
 }
 
-} // namespace mute
+}

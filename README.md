@@ -81,7 +81,7 @@ Before a pull request, run `make test` and `make dist` on a Mac: GitHub checks o
 
 To publish a version, change `VERSION` in `Makefile`, push it to `main`, then run `make release` there. It needs the [GitHub command line](https://cli.github.com), signed in. It tests and builds this commit on your Mac, creates the tag and the release, updates the Homebrew formula in `Formula` and the download link in this file, and removes the release before it. Run `git pull` afterwards. If it stops halfway, run it again.
 
-Do not add comments to the code, unless it is tricky and a reader would get it wrong without one.
+Do not put comments in the code.
 
 The website is in [`docs`](docs). To see it on your computer: `cd docs && npm ci && npm run dev`
 

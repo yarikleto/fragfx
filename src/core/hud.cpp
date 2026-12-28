@@ -12,7 +12,6 @@ namespace hud {
 bool Set(const std::string &choice, std::string &error) {
     const bool full = choice == "full", crosshair = choice == "crosshair", killfeed = choice == "killfeed";
     if (!full && !crosshair && !killfeed && choice != "none") return error = "unknown HUD choice '" + choice + "'", false;
-    // With the HUD off, the second variable still shows the kill feed.
     std::string users;
     if (!engine::GetCvar("cl_draw_only_deathnotices", users) ||
         !engine::OverrideCvar("cl_draw_only_deathnotices", crosshair ? 1 : atoi(users.c_str())) ||
@@ -32,4 +31,4 @@ std::string Command(const sdk::CCommand &args) {
     return error;
 }
 
-} // namespace hud
+}

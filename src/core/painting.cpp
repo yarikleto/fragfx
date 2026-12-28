@@ -26,9 +26,7 @@ WholeFn g_whole = nullptr, g_wholeArb = nullptr;
 NumberFn g_number = nullptr;
 ProgramFn g_link = nullptr, g_delete = nullptr;
 
-// The colors come from values that OpenGL has anyway, so the second program has the same variables as the first.
 constexpr int kSettingsUnit = 5, kTintUnit = 6, kColorUnit = 7;
-// How the game puts what it draws over the picture. Each needs another way to keep soft edges.
 enum Mix { kStraight, kDarkened, kAdded, kMultiplied };
 constexpr const char *kLastLines = R"(
     vec4 afxIs = gl_FragData[0], afxColor = gl_TextureEnvColor[7], afxTint = gl_TextureEnvColor[6], afxHow = gl_TextureEnvColor[5];
@@ -45,14 +43,14 @@ constexpr const char *kLastLines = R"(
 )";
 
 struct Variable {
-    GLint from, to; // its places in both programs
+    GLint from, to;
     GLenum type;
     GLint size;
     std::vector<GLfloat> numbers;
     std::vector<GLint> whole;
 };
 struct Second {
-    GLuint program = 0; // 0: this shader stays as it is
+    GLuint program = 0;
     std::vector<Variable> variables;
     bool isRead = false, changed = true;
 };
@@ -234,7 +232,7 @@ template <typename F> void Colored(F draw) {
     GLfloat oldColor[4];
     glGetFloatv(GL_BLEND_COLOR, oldColor);
     const Mix mix = blending.Kind();
-    if (!blending.on && paint.tint[3] < 1) { // what is solid says nothing useful about transparency
+    if (!blending.on && paint.tint[3] < 1) {
         glBlendColor(0, 0, 0, paint.tint[3]);
         blending.Change(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
         paint.tint[3] = 1;
@@ -247,7 +245,6 @@ template <typename F> void Colored(F draw) {
     if (blending.changed) glBlendColor(oldColor[0], oldColor[1], oldColor[2], oldColor[3]);
 }
 
-// Of the picture that is drawn into, also if it is a smoothed one.
 float DepthAt(int x, int y, GLuint picture) {
     static GLuint framebuffer = 0, depth = 0;
     static GLint width = 0, height = 0;
@@ -268,7 +265,7 @@ float DepthAt(int x, int y, GLuint picture) {
     }
     glBindFramebufferEXT(GL_READ_FRAMEBUFFER_EXT, picture);
     glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, framebuffer);
-    glBlitFramebufferEXT(0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST); // only the pixel that is open
+    glBlitFramebufferEXT(0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
     glBindFramebufferEXT(GL_READ_FRAMEBUFFER_EXT, framebuffer);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     float value = 1;
@@ -316,7 +313,7 @@ template <typename F> bool Replace(const char *name, F replacement, F &original)
     return platform::ReplaceOpenGl(name, reinterpret_cast<void *>(replacement), reinterpret_cast<void **>(&original));
 }
 
-} // namespace
+}
 
 namespace painting {
 
@@ -343,4 +340,4 @@ void Rest() {
     for (auto &[first, second] : g_seconds) second.isRead = false;
 }
 
-} // namespace painting
+}

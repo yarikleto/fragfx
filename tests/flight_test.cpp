@@ -1,4 +1,3 @@
-// Tests how the free camera flies, the stored views, and the lines of a drawn path.
 #include "../src/core/flight.h"
 #include "../src/core/pathdraw.h"
 #include "../src/core/text.h"

@@ -1,4 +1,3 @@
-// The parts of Studio for the free camera, the camera path and the stored views.
 import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { useRef, useState, type ReactNode } from 'react'
 import type { Match } from './backend'
@@ -8,7 +7,6 @@ import { clock, roundAt } from './Timeline'
 
 const noViews: Record<string, StoredView> = {}, noSettings: FlightSetting[] = []
 
-/** What would be typed after afx_path and afx_cam. */
 const path = (words: string) => studio({ do: 'pathCommand', words })
 const fly = (words: string) => studio({ do: 'cameraCommand', words })
 
@@ -16,7 +14,6 @@ const turn = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180
 const short = (value: number) => String(Math.round(value * 100) / 100)
 const words = (view: StoredView) => [...view.position, ...view.angles].join(' ')
 
-/** One or more numbers with a button. A field that stays empty keeps its number. */
 function Numbers({ label, names, now, unit, action, control, whole, onDo }: {
   label: string
   names: string[]
@@ -24,7 +21,6 @@ function Numbers({ label, names, now, unit, action, control, whole, onDo }: {
   unit?: string
   action: string
   control: string
-  /** All fields must be filled in. */
   whole?: boolean
   onDo: (values: string[]) => Promise<boolean>
 }) {
@@ -322,7 +318,6 @@ function Views({ free }: { free: boolean }) {
   )
 }
 
-/** The path as it is now, with other points selected. */
 export function select(chosen: (point: Point, at: number) => boolean) {
   const now = studioNow()?.path ?? noPath
   return studio({ do: 'setPath', path: { ...now, points: now.points.map((p, at) => ({ ...p, selected: chosen(p, at) })) }, step: newStep() })

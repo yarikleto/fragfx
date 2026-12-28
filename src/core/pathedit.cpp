@@ -28,7 +28,6 @@ bool AnySelected(const Path &path) {
     return std::any_of(path.points.begin(), path.points.end(), [](const Point &p) { return p.selected; });
 }
 
-// The numbers of the points that a change is for.
 std::vector<size_t> Chosen(const Path &path) {
     std::vector<size_t> chosen;
     const bool all = !AnySelected(path);
@@ -47,13 +46,11 @@ bool ReadPointNumber(const Path &path, const std::string &word, size_t &index, s
     return true;
 }
 
-// Seconds with a sign: +2.5 or -1.
 bool ReadSeconds(const std::string &word, double &seconds) {
     return word.size() > 1 && (word[0] == '+' || word[0] == '-') && isdigit(static_cast<unsigned char>(word[word[1] == '.' ? 2 : 1])) &&
            ReadNumber(word[0] == '+' ? word.substr(1) : word, seconds);
 }
 
-// A tick, or now, now+2.5 or now-1 with seconds.
 bool ReadTime(const Now &now, const std::string &word, double &tick) {
     if (word.compare(0, 3, "now")) return ReadNumber(word, tick) && tick >= 0;
     double seconds = 0;
@@ -70,7 +67,6 @@ bool ReadThree(const Change &c, size_t from, const double *kept, double *out) {
     return true;
 }
 
-// Puts the points at new times and in order.
 std::string Reorder(Path &path, const std::vector<double> &ticks) {
     std::vector<size_t> order(ticks.size());
     for (size_t i = 0; i < order.size(); i++) order[i] = i;
@@ -103,7 +99,6 @@ std::string Shift(Path &path, const std::vector<size_t> &chosen, double by) {
 
 rotation::Vec Position(const View &v) { return {v.position[0], v.position[1], v.position[2]}; }
 
-// Turns points around one place, which then moves to another one.
 void MoveAround(Path &path, const rotation::Quat &turn, const rotation::Vec &from, const rotation::Vec &to) {
     for (size_t i : Chosen(path)) {
         View &v = path.points[i].view;
@@ -113,7 +108,6 @@ void MoveAround(Path &path, const rotation::Quat &turn, const rotation::Vec &fro
     }
 }
 
-// The middle of the box around the points.
 rotation::Vec Middle(const Path &path) {
     double low[3], high[3];
     const std::vector<size_t> chosen = Chosen(path);
@@ -245,7 +239,7 @@ constexpr const char *kAnchorUsage = "Usage: afx_path anchor <number>|<view> her
 std::string Anchor(Change &c) {
     View from, to = c.now.view;
     const bool here = c.Count() > 2 && c.words.back() == "here";
-    const size_t before = c.Count() - 1 - (here ? 1 : 6); // words that name the anchor
+    const size_t before = c.Count() - 1 - (here ? 1 : 6);
     if (c.Count() < 3 || (before != 1 && before != 6)) return kAnchorUsage;
     auto readView = [&](size_t at, View &view) { return ReadThree(c, at, nullptr, view.position) && ReadThree(c, at + 3, nullptr, view.angles); };
     if (before == 1) {
@@ -318,7 +312,7 @@ const struct { const char *name; std::string (*run)(Change &); bool needsPoints;
     {"smooth", Smooth, false}, {"hold", Hold, false},
 };
 
-} // namespace
+}
 
 bool Knows(const std::string &verb) {
     return std::any_of(std::begin(kVerbs), std::end(kVerbs), [&](const auto &v) { return verb == v.name; });
@@ -340,4 +334,4 @@ std::string Run(Path &path, const Words &words, const Now &now, std::string &sai
     return "unknown command " + words[0] + ".";
 }
 
-} // namespace pathedit
+}

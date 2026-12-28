@@ -1,4 +1,3 @@
-//! The FragFX app. It shows what fragfx-core does; the rules are there, and the page is in app/.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(target_os = "macos")]
 mod menu;
@@ -92,7 +91,6 @@ fn plan_clips(app: State<Arc<App>>, kills: Vec<usize>) -> Vec<Planned> {
     app.plan_clips(&kills)
 }
 
-/// How many clips were made; none if there was a problem, which is then shown.
 #[tauri::command(async)]
 fn make_clips(app: State<Arc<App>>, kills: Vec<usize>) -> usize {
     app.make_clips(&kills).unwrap_or_else(|problem| {
@@ -155,7 +153,6 @@ fn close_problem(app: State<Arc<App>>) {
     app.show_problem(None);
 }
 
-/// Lets the page play this one video.
 #[tauri::command(async)]
 fn video(app: State<Arc<App>>, handle: AppHandle, job: usize, clip: usize) -> Answer<PathBuf> {
     let video = app.video(job, clip)?;
@@ -170,13 +167,11 @@ fn show_in_folder(app: State<Arc<App>>, handle: AppHandle, job: usize, clip: usi
     );
 }
 
-/// Each kind of layer with its usual settings.
 #[tauri::command]
 fn layer_kinds() -> Vec<Layer> {
     layers::kinds()
 }
 
-/// Hands the video to the program where the user lets go of the mouse. Runs on the main thread.
 #[tauri::command]
 fn drag(app: State<Arc<App>>, window: WebviewWindow, job: usize, clip: usize) {
     let image = drag::Image::Raw(include_bytes!("../icons/drag.png").to_vec());
@@ -187,12 +182,12 @@ fn drag(app: State<Arc<App>>, window: WebviewWindow, job: usize, clip: usize) {
     app.show_if_failed(dragged);
 }
 
-/// Opens one of a few fixed places; the page cannot open others.
 #[tauri::command(async)]
 fn open(app: State<Arc<App>>, handle: AppHandle, place: &str) {
     let address = match place {
         "steam" => "steam://open/main".to_string(),
         "guide" => format!("{SITE}/guides/render-jobs"),
+        "effects" => format!("{SITE}/guides/reshade-effects"),
         "help" => format!("{SITE}/desktop/#before-you-start"),
         "release" => format!("{PROJECT}/releases/latest"),
         _ => return,
@@ -251,7 +246,6 @@ fn main() {
             tauri.manage(studio::WindowBefore::default());
             std::thread::spawn(move || {
                 app.reopen();
-                // Files that the app was started with.
                 let files: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
                 if !files.is_empty() {
                     app.open(&files);
@@ -302,6 +296,10 @@ fn main() {
             studio::save_camera_file,
             studio::open_camera_file,
             studio::show_recording,
+            studio::choose_preset,
+            studio::save_preset,
+            studio::add_effect_folder,
+            studio::effect_problems,
             studio::studio_window
         ])
         .build(tauri::generate_context!())

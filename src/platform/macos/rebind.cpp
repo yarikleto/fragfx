@@ -45,7 +45,6 @@ int RebindImport(const mach_header_64 *header, intptr_t slide, const char *symbo
                     if (idx & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS)) continue;
                     const char *name = strings + symbols[idx].n_un.n_strx;
                     if (name[0] != '_' || strcmp(name + 1, symbol)) continue;
-                    // The slot may still point at the lazy binding stub, so look the real function up.
                     if (original && !*original) *original = dlsym(RTLD_DEFAULT, symbol);
                     if (original && !*original) return changed;
                     auto addr = reinterpret_cast<mach_vm_address_t>(&slots[k]);

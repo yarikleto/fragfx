@@ -1,4 +1,3 @@
-// Numbers of the game that change its picture, for one layer or for a whole recording.
 import { useState } from 'react'
 
 const known: [string, string][] = [
@@ -8,7 +7,7 @@ const known: [string, string][] = [
 const most = 16
 const read = (text: string) => (text === 'none' ? [] : text.split(',').map((one) => one.split('=') as [string, string]))
 
-export function Variables({ value, note, control, onChange }: { value: string; note: string; /** Its name for the command search. */ control?: string; onChange: (value: string) => void }) {
+export function Variables({ value, note, control, onChange }: { value: string; note: string; control?: string; onChange: (value: string) => void }) {
   const [name, setName] = useState(''), [number, setNumber] = useState('0')
   const all = read(value)
   const write = (next: [string, string][]) => onChange(next.map((one) => one.join('=')).join(',') || 'none')

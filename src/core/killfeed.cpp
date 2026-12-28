@@ -51,7 +51,6 @@ void Remember(const Kill &kill, const Change &change, const std::vector<engine::
         for (const engine::Player &p : players)
             if (p.userId == kill.players[r]) seen.players[r] = {p.userId, p.steamId, p.name};
     }
-    // After a jump back, the kills from there on come again.
     while (!g_seen.empty() && g_seen.back().tick > seen.tick) g_seen.pop_back();
     if (g_seen.size() == kMostSeen) g_seen.pop_front();
     if (g_debug) Describe(seen);
@@ -90,7 +89,6 @@ bool Hook() {
     return hooked || (hooked = engine::HookKills({OnKill, Seconds, Expires}));
 }
 
-// A player is remembered by SteamID64, so that the choice stays right when the teams change sides.
 std::string ReadPerson(const std::string &name, uint64_t &player) {
     Who who;
     if (!ReadWho(name, who)) return "the player must be a SteamID64 like 76561198000000000, #<number in the match>, key:<spectator key> or watched.";
@@ -156,7 +154,7 @@ std::string RuleCommand(const std::vector<std::string> &words, const std::string
     return "";
 }
 
-} // namespace
+}
 
 namespace killfeed {
 
@@ -222,4 +220,4 @@ std::string Command(const sdk::CCommand &args) {
     return error;
 }
 
-} // namespace killfeed
+}

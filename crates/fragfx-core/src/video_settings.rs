@@ -1,15 +1,11 @@
-//! The game saves the size of a changed display as if the player had chosen it. This puts its settings back.
 use crate::setup::STEAM_APP;
 use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-/// The player's settings, and what the game last found right for the display. If the second one does not fit the display,
-/// the next start of the game changes the first one.
 const FILES: [&str; 2] = ["video.txt", "videodefaults.txt"];
 
-/// The video settings of every Steam account. They are put back when this is dropped, so the game must have ended by then.
 pub(crate) struct Kept(Vec<Account>);
 
 struct Account {
@@ -20,7 +16,6 @@ struct Account {
 
 struct Saved {
     file: PathBuf,
-    /// None: the game had not saved any.
     content: Option<Vec<u8>>,
 }
 
@@ -49,7 +44,7 @@ impl Saved {
         let content = match fs::read(&file) {
             Ok(content) => Some(content),
             Err(e) if e.kind() == ErrorKind::NotFound => None,
-            Err(_) => return None, // what cannot be read cannot be put back
+            Err(_) => return None,
         };
         Some(Saved { file, content })
     }
@@ -74,7 +69,6 @@ fn settings_folder(account: &Path) -> PathBuf {
     account.join(STEAM_APP).join("local/cfg")
 }
 
-/// The game writes one such file each time it finds another display.
 fn changes(folder: &Path) -> HashSet<PathBuf> {
     let files = fs::read_dir(folder).into_iter().flatten().flatten();
     let is_change = |name: &str| name.starts_with("video.change") && name.ends_with(".txt");

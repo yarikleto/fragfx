@@ -1,8 +1,7 @@
-// Lets layers.rs use the rules for layers of the game library.
+#include "effects.h"
 #include "layers.h"
 #include <sstream>
 
-// Reads one layer from each line, or tells the number of the first line that is wrong.
 static layers::List ReadAll(const char *lines, size_t size, size_t &wrong, std::string &error) {
     layers::List list;
     std::istringstream in(std::string(lines, size));
@@ -12,7 +11,6 @@ static layers::List ReadAll(const char *lines, size_t size, size_t &wrong, std::
     return list;
 }
 
-// Calls `add` with every layer, or `fail` with the first problem.
 extern "C" void fragfx_read_layers(const char *lines, size_t size, const char *video, size_t videoSize, void *context,
                                    void (*add)(void *context, const char *name, size_t nameSize, const char *file, size_t fileSize),
                                    void (*fail)(void *context, size_t line, const char *problem, size_t size)) {
@@ -26,19 +24,30 @@ extern "C" void fragfx_read_layers(const char *lines, size_t size, const char *v
     }
 }
 
-// How many times the game draws each picture while it records these layers.
 extern "C" int fragfx_count_drawings(const char *lines, size_t size) {
     std::string error;
     size_t wrong = 0;
     return layers::Drawings(ReadAll(lines, size, wrong, error));
 }
 
-// Calls `add` with every setting of every kind, and its usual value.
 extern "C" void fragfx_layer_kinds(void *context, void (*add)(void *context, const char *kind, const char *setting, const char *value)) {
     for (size_t kind = 0; kind < layers::KindNames().size(); kind++) {
         layers::Layer usual{};
         usual.kind = layers::Kind(kind);
         for (const std::string &setting : layers::SettingsOf(usual.kind))
             add(context, layers::KindName(usual.kind), setting.c_str(), layers::Value(usual, setting).c_str());
+    }
+}
+
+extern "C" void fragfx_check_effects(const char *lines, size_t size, int width, int height, void *context,
+                                     void (*tell)(void *context, size_t layer, int isMissing, const char *problem, size_t size)) {
+    std::string error;
+    size_t wrong = 0, number = 0;
+    for (const layers::Layer &layer : ReadAll(lines, size, wrong, error)) {
+        number++;
+        if (layer.effects.IsOff()) continue;
+        effects::Loaded loaded;
+        if (!effects::Load(layer.effects, {}, {width, height}, loaded, error)) tell(context, number, 1, error.data(), error.size());
+        for (const std::string &problem : effects::Problems(loaded)) tell(context, number, 0, problem.data(), problem.size());
     }
 }

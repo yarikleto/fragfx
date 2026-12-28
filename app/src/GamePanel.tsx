@@ -7,7 +7,6 @@ import { Check, Choice, PathField, PictureSize, SwapButton, TextField } from './
 export function GamePanel({ state, problems, onClose }: { state: State; problems: State['checks']; onClose: () => void }) {
   const { settings } = state
   const change = (part: Partial<Settings>) => backend.changeSettings(part)
-  // ffmpeg is needed for recording only.
   const blocked = problems.some((p) => p.name !== 'ffmpeg')
 
   const connected = useStudio((s) => s.link === 'on')

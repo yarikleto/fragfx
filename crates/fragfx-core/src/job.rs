@@ -1,4 +1,3 @@
-//! Job files: reading and checking them before the game starts.
 use crate::campath::{self, CameraPath};
 use crate::demo::Demo;
 use crate::killrules::{self, Fake, Options};
@@ -10,14 +9,12 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const STEAM_ID_BASE: u64 = 76561197960265728; // SteamID64 of account 0
+const STEAM_ID_BASE: u64 = 76561197960265728;
 const PRESETS: [(&str, &str); 2] = [("h264", ".mp4"), ("prores", ".mov")];
 const HUD_CHOICES: &[&str] = &["full", "killfeed", "crosshair", "none"];
 const SOUNDS: &[&str] = &["radio", "announcer", "music", "voice"];
-/// The names that x264 has for them.
 const ENCODER_SPEEDS: &[&str] =
     &["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"];
-/// Set by the library while it records.
 const OWN_SETTINGS: &[&str] = &[
     "cl_draw_only_deathnotices",
     "cl_drawhud",
@@ -29,9 +26,9 @@ const OWN_SETTINGS: &[&str] = &[
 ];
 const LAYERS: &str = "layers";
 const LONGEST_VALUE: usize = 200;
-const LARGEST_JOB: u64 = 16 << 20; // bytes; so that a video that was opened by mistake is not read into memory
-const MOST_FPS: i64 = 2000; // that the game renders for each second of the match
-const PREROLL_SECONDS: f64 = 2.0; // the game needs this much of the demo before a clip
+const LARGEST_JOB: u64 = 16 << 20;
+const MOST_FPS: i64 = 2000;
+const PREROLL_SECONDS: f64 = 2.0;
 
 #[derive(Clone)]
 pub struct Job {
@@ -40,7 +37,6 @@ pub struct Job {
     pub height: i64,
     pub fps: i64,
     pub preset: &'static str,
-    /// For H.264, 1 is the best picture and 51 the smallest file. None: the usual quality.
     pub crf: Option<i64>,
     pub encoder_speed: Option<&'static str>,
     pub clips: Vec<Clip>,
@@ -53,46 +49,36 @@ pub struct Clip {
     pub end: i64,
     pub view: View,
     pub look: Look,
-    /// How many times slower than the match the video is.
     pub slow: i64,
     pub output: PathBuf,
 }
 
 impl Clip {
-    /// The files of its layers.
     pub fn layers(&self) -> Vec<LayerFile> {
         layers::files(&self.look.layers, &self.output)
     }
 
-    /// The video and everything that belongs to it.
     pub fn files(&self) -> Vec<PathBuf> {
         layers::all_files(&self.look.layers, &self.output)
     }
 }
 
-/// What is seen and heard in a clip besides the match itself.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Look {
     pub hud: &'static str,
-    /// The account number of the only player whose kills the kill feed shows.
     pub kills_of: Option<u32>,
-    /// Kills stay until the end of the clip.
     pub keep_kills: bool,
-    /// The account number of the player whose kills have a red frame.
     pub mark_kills_of: Option<u32>,
     pub kill_seconds: Option<f64>,
-    /// For kills with a red frame.
     pub own_kill_seconds: Option<f64>,
     pub kill_rules: Vec<Options>,
     pub fakes: Vec<Fake>,
     pub mute: Vec<&'static str>,
-    /// Names of sounds, or parts of them.
     pub mute_sounds: Vec<String>,
     pub layers: Vec<Layer>,
     pub game_settings: GameSettings,
 }
 
-/// Names and values of variables of the game.
 pub type GameSettings = Vec<(String, String)>;
 
 impl Default for Look {
@@ -115,7 +101,6 @@ impl Default for Look {
 }
 
 impl Look {
-    /// Without a kill feed there is nothing to choose for it.
     pub(crate) fn fitting(self) -> Look {
         if self.hud != "none" {
             return self;
@@ -125,15 +110,12 @@ impl Look {
     }
 }
 
-/// What a clip shows.
 #[derive(Clone)]
 pub enum View {
-    /// The player with this account number.
     Player(u32),
     Path(CameraPath),
 }
 
-/// The settings of a job or a clip, with the place that problems are reported for.
 struct Settings<'a> {
     values: &'a Map<String, Value>,
     place: String,
@@ -201,7 +183,6 @@ impl Settings<'_> {
             .ok_or_else(|| format!("{}{key} must be a list of names in quotes, like [\"weapons/ak47\"]", self.place))
     }
 
-    /// Reads a list of objects. Problems are told with the number in the list.
     fn list<T>(&self, key: &str, read: impl Fn(&Map<String, Value>) -> Result<T, String>) -> Result<Vec<T>, String> {
         let Some(value) = self.values.get(key) else { return Ok(Vec::new()) };
         let list = value.as_array().ok_or_else(|| format!("{}{key} must be a list", self.place))?;
@@ -214,6 +195,7 @@ impl Settings<'_> {
 
     fn layers(&self) -> Result<Option<Vec<Layer>>, String> {
         let layers = self.values.get(LAYERS).map(layers::from_json).transpose();
+        let layers = layers.map(|all| all.map(|all| layers::with_paths_from(all, self.folder)));
         layers.map_err(|e| format!("{}{LAYERS}{}{e}", self.place, if e.starts_with("must") { " " } else { ", " }))
     }
 
@@ -229,12 +211,10 @@ impl Settings<'_> {
         settings.collect::<Result<_, _>>().map_err(|e| format!("{}{key}: {e}", self.place))
     }
 
-    /// Relative paths start at the folder of the job file.
     fn path(&self, key: &str) -> Result<PathBuf, String> {
         let value = self.values.get(key).and_then(Value::as_str).filter(|v| !v.is_empty());
         let value = value.ok_or_else(|| format!("{}{key} is missing", self.place))?;
         let path = crate::full_path(Path::new(value), self.folder);
-        // The game gets this path in a command and in a list with one line for each clip.
         if path.to_str().is_none_or(|p| p.contains(['"', '\n', '\r'])) {
             let shown = path.display();
             return Err(format!(
@@ -260,7 +240,7 @@ fn read_json(file: &Path) -> Result<Value, String> {
             "{shown} has text styles. In TextEdit, choose Format, Make Plain Text, and save it again."
         ));
     }
-    let text = text.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&text); // some editors on Windows add this mark
+    let text = text.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&text);
     serde_json::from_slice(text).map_err(|e| {
         let hint = match String::from_utf8_lossy(text).contains(['\u{201c}', '\u{201d}', '\u{201e}']) {
             true => "; it has curly quotes, but needs straight ones: \"",
@@ -271,7 +251,6 @@ fn read_json(file: &Path) -> Result<Value, String> {
 }
 
 impl Job {
-    /// Reads a job file and checks everything except whether the videos exist; see `check_outputs`.
     pub fn load(file: &Path) -> Result<Job, String> {
         let json = read_json(file)?;
         let file = std::path::absolute(file).map_err(|e| crate::cannot_read(file, &e))?;
@@ -321,7 +300,6 @@ impl Job {
         Ok(job)
     }
 
-    /// Fails if a clip has been recorded already. Videos are never overwritten.
     pub fn check_outputs(self) -> Result<Job, String> {
         for clip in &self.clips {
             if let Some(file) = clip.files().iter().find(|file| file.exists()) {
@@ -331,7 +309,14 @@ impl Job {
         Ok(self)
     }
 
-    /// Writes a job file that gives this job again. A job that would be refused is not written.
+    pub fn check_effects(&self, clip: &Clip) -> Result<Vec<String>, String> {
+        let place = |problem: &str| format!("clip {}: {LAYERS}, {problem}", clip.number);
+        match layers::check_effects(&clip.look.layers, self.width, self.height) {
+            Ok(problems) => Ok(problems.iter().map(|problem| place(problem)).collect()),
+            Err(problem) => Err(place(&problem)),
+        }
+    }
+
     pub fn save(&self, file: &Path) -> Result<(), String> {
         let folder = file.parent().unwrap_or(Path::new("/"));
         let clips = self.clips.iter().map(|c| {
@@ -469,7 +454,7 @@ impl Job {
             fakes,
             mute: settings.sounds("mute")?,
             mute_sounds: settings.sound_names("mute_sounds")?,
-            layers: Vec::new(), // see Job::check
+            layers: Vec::new(),
             game_settings: settings.game_settings("game_settings")?,
         };
         if look.clone().fitting() != look {
@@ -495,7 +480,6 @@ impl Job {
     }
 }
 
-/// The first tick at which a clip can start.
 pub(crate) fn earliest_start(tickrate: f64) -> i64 {
     (PREROLL_SECONDS * tickrate) as i64 + 1
 }
@@ -512,7 +496,6 @@ pub(crate) fn hud(name: &str) -> Result<&'static str, String> {
     known(name, HUD_CHOICES).ok_or_else(|| format!("unknown hud: {name}"))
 }
 
-/// In the order of `SOUNDS`, each once.
 pub(crate) fn sounds(names: &[&str]) -> Result<Vec<&'static str>, String> {
     if let Some(wrong) = names.iter().find(|n| !SOUNDS.contains(n)) {
         return Err(format!("unknown sound: {wrong}"));
@@ -520,7 +503,6 @@ pub(crate) fn sounds(names: &[&str]) -> Result<Vec<&'static str>, String> {
     Ok(SOUNDS.iter().copied().filter(|s| names.contains(s)).collect())
 }
 
-/// The game reads them as one command, so nothing in them may begin another one.
 fn game_setting(name: &str, value: &str) -> Result<(String, String), String> {
     let value = value.trim();
     if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
@@ -535,7 +517,6 @@ fn game_setting(name: &str, value: &str) -> Result<(String, String), String> {
     Ok((name.into(), value.into()))
 }
 
-/// Reads settings as people type them: one in each line, first the name and then the value.
 pub fn game_settings(text: &str) -> Result<GameSettings, String> {
     let lines = text.lines().enumerate().filter(|(_, line)| !line.trim().is_empty());
     let settings = lines.map(|(at, line)| {
@@ -548,7 +529,6 @@ pub fn game_settings(text: &str) -> Result<GameSettings, String> {
     settings.collect::<Result<_, _>>().map_err(|(at, e)| format!("Game settings, line {}: {e}.", at + 1))
 }
 
-/// How the names of videos with this preset end.
 pub(crate) fn ending(preset: &str) -> &'static str {
     PRESETS.iter().find(|p| p.0 == preset).map_or("", |p| p.1)
 }
@@ -557,7 +537,6 @@ pub(crate) fn without_ending(name: &str) -> &str {
     PRESETS.iter().find_map(|p| name.strip_suffix(p.1)).unwrap_or(name)
 }
 
-/// The same for all names of one new file: through links, and with other upper and lower case, which most Macs ignore.
 pub(crate) fn same_file(path: &Path) -> (PathBuf, String) {
     let folder = path.parent().unwrap_or(path);
     let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -568,7 +547,6 @@ pub(crate) fn steam_id(account: u32) -> String {
     (STEAM_ID_BASE + u64::from(account)).to_string()
 }
 
-/// The account number of a SteamID64.
 pub(crate) fn account(player: &str) -> Option<u32> {
     let text = Some(player).filter(|p| p.bytes().all(|b| b.is_ascii_digit()))?;
     let account = text.parse::<u64>().ok()?.checked_sub(STEAM_ID_BASE)?;

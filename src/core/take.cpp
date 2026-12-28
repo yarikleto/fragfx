@@ -29,7 +29,7 @@ void RemovePictures(const std::string &folder, unsigned long long first) {
     while (!unlink(PictureIn(folder, first).c_str())) first++;
 }
 
-} // namespace
+}
 
 void Remove(const std::vector<File> &files) {
     for (const File &file : files)
@@ -55,7 +55,6 @@ bool Take::Prepare(const std::string &video, const layers::List &layers, const S
     return HaveOwnFiles(error);
 }
 
-// Only the disk knows which names are the same: most disks of a Mac take upper and lower case for one name.
 bool Take::HaveOwnFiles(std::string &error) const {
     std::vector<std::string> created;
     for (const Track &track : tracks_) {
@@ -72,8 +71,6 @@ bool Take::HaveOwnFiles(std::string &error) const {
     return created.size() == tracks_.size();
 }
 
-// The files that are named as videos are saved after a crash. For a recording that is of no use then, those that are
-// complete already are removed too.
 void Take::Note(bool publishing) const {
     note::Files files;
     for (const Track &track : tracks_) {
@@ -106,7 +103,6 @@ bool Take::HasSpace(std::string &error) const {
     return error = "the disk is almost full", false;
 }
 
-// A pipe takes a picture in many small parts, so writing to one after the other would be mostly waiting.
 bool Take::WriteFrame(const std::vector<encoder::Picture> &pictures, std::string &error) {
     if (!FinishWriting(error) || !HasSpace(error)) return false;
     for (size_t i = 0; i < tracks_.size(); i++)
@@ -123,7 +119,6 @@ bool Take::FinishWriting(std::string &error) {
     return true;
 }
 
-// The other copy is removed at once, because it can be large. Fails with a file that is good, but has no sound.
 bool Take::Complete(Track &track, const std::string &sound) {
     track.done = track.part;
     if (track.preset == encoder::Preset::Exr) RemovePictures(track.part, frames_ + 1);
@@ -146,13 +141,11 @@ Outcome Take::Finish(const std::string &problem, const std::string &sound) {
     auto fail = [&](const Track &track) {
         if (outcome.error.empty()) outcome.error = Told(track.layer, track.problem);
     };
-    // What is of no use goes first: on a full disk the others need the space.
     for (const Track &track : tracks_)
         if (!track.problem.empty()) RemovePart(track);
     for (Track &track : tracks_)
         if (track.pipe.IsOpen() && !track.pipe.Close(track.problem)) fail(track), RemovePart(track);
     if (outcome.error.empty() && !frames_) outcome.error = "no frames were rendered";
-    // Without layers, a recording that failed has nothing to keep.
     auto isLost = [&] { return !outcome.error.empty() && (settings_.allOrNothing || tracks_.size() == 1 || !frames_); };
     std::vector<Track *> ready;
     for (Track &track : tracks_) {
@@ -163,7 +156,6 @@ Outcome Take::Finish(const std::string &problem, const std::string &sound) {
     for (Track *track : ready)
         if (Exists(track->out)) track->problem = track->out + " was created by something else meanwhile", outcome.error = track->problem;
     if (settings_.allOrNothing && !isLost()) Note(true);
-    // The usual video comes last: when it is there, everything is.
     for (auto it = ready.rbegin(); it != ready.rend() && !isLost(); it++) {
         Track &track = **it;
         if (!track.problem.empty()) continue;
@@ -190,4 +182,4 @@ void Take::RemoveTemporary() {
     note::Remove();
 }
 
-} // namespace take
+}

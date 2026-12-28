@@ -1,5 +1,4 @@
 #!/bin/bash
-# Checks frame count, orientation, color tags, slowed sound and encoder failure.
 set -u
 cd "$(dirname "$0")/.."; export AFX_FFMPEG="$(command -v ffmpeg)"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT; fails=0
 ok() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=1; fi; }
@@ -12,12 +11,10 @@ size() { stat -f %z "$1"; }
 ./build/encoder_test "$T/small.mov" 120 35 medium || fails=1
 ok "a higher crf makes a smaller file" yes "$([ $(size "$T/small.mov") -lt $(size "$T/a.mov") ] && echo yes)"
 ok "with the same frames" 120 "$(ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 "$T/small.mov")"
-# 0.4 seconds of the match, silent in the first half, become 2 seconds.
 ffmpeg -v error -f lavfi -i "sine=1000:r=44100:d=0.4" -af "volume=0:enable='lt(t,0.2)'" -ac 2 -c:a pcm_s16le "$T/a.wav"
 ./build/encoder_test mux "$T/a.mov" "$T/a.wav" "$T/slow.mov" 2 5 || fails=1
 ok "slow sound is as long as the video" "2.0 2.0" "$(ffprobe -v error -show_entries stream=duration -of csv=p=0 "$T/slow.mov" | awk '{printf "%s%.1f", (NR>1?" ":""), $1}')"
 ok "slow sound stays with the picture" 1.0 "$(ffmpeg -hide_banner -i "$T/slow.mov" -af silencedetect=n=-40dB:d=0.5 -f null - 2>&1 | awk '/silence_end/ {printf "%.1f", $5}')"
-# Layers: the values must come back. Upper half: steps 8 to 15 of 15, lower half: 0 to 7.
 stream() { ffprobe -v error -count_frames -select_streams v -show_entries stream=codec_name,profile,pix_fmt,nb_read_frames -of csv=p=0 "$1"; }
 for kind in transparent gray; do ./build/encoder_test values $kind "$T/$kind.mov" || fails=1; done
 mkdir "$T/50% far"; ./build/encoder_test values exr "$T/50% far" || fails=1

@@ -21,15 +21,14 @@
 
 namespace {
 
-// The loading screen fades out over the demo's first seconds, in real time.
 constexpr double kLoadingScreenSeconds = 5;
-constexpr double kSpareSeconds = 0.1; // between preparing the recorder and the clip, for a slow frame
+constexpr double kSpareSeconds = 0.1;
 constexpr std::chrono::milliseconds kReportEvery(500);
-constexpr int kLateStarts = 3;        // a busy computer can have slower frames; then the clip starts again
+constexpr int kLateStarts = 3;
 
 struct Clip {
     int number = 0, start = 0, end = 0, slow = 1;
-    unsigned account = 0; // the player whose view is shown, unless there is a camera path
+    unsigned account = 0;
     campath::Path path;
     std::string hud, output;
     killfeed::Choice kills;
@@ -37,27 +36,27 @@ struct Clip {
         int tick;
         killrules::Options kill;
     };
-    std::vector<Fake> fakes; // by tick
+    std::vector<Fake> fakes;
     mute::Choice muted;
     layers::List layers;
-    std::vector<std::pair<std::string, std::string>> settings; // names and values of the game's variables
+    std::vector<std::pair<std::string, std::string>> settings;
 };
 
 enum class Step { Inactive, Menu, Loading, Next, Seeking, Waiting, Recording, LastFrame, Finishing, Done };
 Step g_step = Step::Inactive;
-int g_passes = 0;      // main-loop passes in this step
-int g_moved = 0;       // passes in this step in which the demo advanced
+int g_passes = 0;
+int g_moved = 0;
 int g_lastTick = 0;
-bool g_viewShown = false, g_otherView = false; // the clip began before the chosen view was fully there
+bool g_viewShown = false, g_otherView = false;
 std::chrono::steady_clock::time_point g_entered;
-size_t g_next = 0;     // index of the clip after the current one
+size_t g_next = 0;
 size_t g_nextFake = 0;
 int g_lateStarts = 0;
-std::string g_failure; // why the current clip cannot be used even though it was recorded
+std::string g_failure;
 
 std::string g_demo, g_statusPath;
-recorder::Settings g_video; // slow is set for each clip
-std::map<std::string, std::string> g_usersSettings; // the values before the job, of all that it has changed
+recorder::Settings g_video;
+std::map<std::string, std::string> g_usersSettings;
 double g_tickRate = 64;
 std::vector<Clip> g_clips;
 
@@ -68,7 +67,6 @@ void Report(const std::string &line) {
     }
 }
 
-// Written only when something moved, so the runner can tell a stuck game from a slow one.
 void ReportProgress(const engine::Demo &demo) {
     static auto told = std::chrono::steady_clock::now();
     static std::string last;
@@ -105,7 +103,7 @@ bool Load() {
             g_clips.push_back(c);
         } else if (g_clips.empty()) {
             continue;
-        } else if (key == "killfeed") { // this and the following belong to the clip before them
+        } else if (key == "killfeed") {
             words >> g_clips.back().kills.player >> g_clips.back().kills.keep;
         } else if (key == "mark") {
             words >> g_clips.back().kills.mark;
@@ -161,7 +159,6 @@ void Fail(const std::string &why) {
     Enter(Step::Next);
 }
 
-// Empty if the player is in the demo at this point.
 std::string MissingPlayer(uint64_t player) {
     std::string list;
     for (auto &p : engine::GetPlayers()) {
@@ -174,7 +171,6 @@ std::string MissingPlayer(uint64_t player) {
 
 std::string SetCommand(const std::string &name, const std::string &value) { return name + " \"" + value + "\""; }
 
-// The game saves its settings when it quits, which can also happen in the middle of a clip.
 void RestoreAtQuit() {
     for (const auto &[name, value] : g_usersSettings) engine::ExecNow(SetCommand(name, value));
 }
@@ -192,7 +188,6 @@ bool SetForClip(const Clip &c, std::string &error) {
     return true;
 }
 
-// Names the first setting that the game has not taken over.
 std::string RefusedSetting() {
     for (const auto &[name, value] : Current().settings) {
         std::string now;
@@ -220,11 +215,9 @@ void StartClip() {
     const Clip &c = g_clips[g_next++];
     g_failure.clear();
     g_viewShown = false;
-    // Two seconds of lead-in let the game settle on the player's view and the recorder get ready.
     int target = std::max(1, c.start - int(2 * g_tickRate));
     playback::Leave();
     engine::Exec("spec_autodirector 0");
-    // Kills are kept from the first frame on, so none of the seconds before the clip may appear.
     killfeed::Block(c.kills.keep);
     killfeed::Choice kills = c.kills;
     kills.keep = false;
@@ -241,7 +234,7 @@ void StartClip() {
     Enter(Step::Seeking);
 }
 
-} // namespace
+}
 
 namespace jobs {
 
@@ -265,20 +258,19 @@ void OnTick() {
     std::string error;
 
     switch (g_step) {
-    case Step::Menu: // the menu has to finish appearing before it accepts a demo
+    case Step::Menu:
         if (g_passes < 60) return;
         engine::Exec("playdemo \"" + g_demo + "\"");
         return Enter(Step::Loading);
 
     case Step::Loading:
-        if (!running) Enter(Step::Loading); // count from when the demo is on screen
+        if (!running) Enter(Step::Loading);
         else if (g_moved > 60 && SecondsInStep() > kLoadingScreenSeconds) Enter(Step::Next);
         return;
 
     case Step::Next: return StartClip();
 
     case Step::Seeking:
-        // The command runs in the next pass; afterwards wait until the demo plays on from there.
         if (g_passes < 10) return void(g_moved = 0);
         if (!running || demo.tick < Current().start - int(2 * g_tickRate) || demo.tick >= Current().start) {
             g_moved = 0;
@@ -295,7 +287,6 @@ void OnTick() {
         return Enter(Step::Waiting);
 
     case Step::Waiting:
-        // spec_lock_to_accountid alone takes seconds to switch; ask directly until the view is right.
         g_otherView = Current().path.points.empty() ? engine::GetWatchedPlayer() != engine::kFirstSteamId + Current().account
                                              : !camera::Playing();
         if (g_otherView && Current().path.points.empty() && g_passes % 10 == 1)
@@ -304,8 +295,6 @@ void OnTick() {
             g_viewShown = true;
             console::Print("job: clip %d shows the chosen view from tick %d\n", Current().number, demo.tick);
         }
-        // The recorder fixes the frame rate, and the game then runs faster than real time but its sound does not.
-        // So start it as late as possible, or the clip begins with the sound of an earlier moment.
         if (recorder::IsIdle()) {
             const int frames = recorder::kPrepareFrames + recorder::kTriggerFrames;
             if (demo.tick + std::ceil(frames * ticksPerFrame + kSpareSeconds * g_tickRate) < Current().start) return;
@@ -333,11 +322,11 @@ void OnTick() {
         if (!running || recorder::IsIdle()) return Enter(Step::LastFrame);
         for (const auto &fakes = Current().fakes; g_nextFake < fakes.size() && demo.tick >= fakes[g_nextFake].tick; g_nextFake++)
             if (!killfeed::ShowFake(fakes[g_nextFake].kill, error)) g_failure = "made-up kill: " + error;
-        if (demo.tick >= Current().end) Enter(Step::LastFrame); // this frame is still recorded
+        if (demo.tick >= Current().end) Enter(Step::LastFrame);
         return;
 
     case Step::LastFrame:
-        Report("saving " + std::to_string(Current().number)); // the game does nothing else until the video is there
+        Report("saving " + std::to_string(Current().number));
         recorder::Stop();
         return Enter(Step::Finishing);
 
@@ -362,4 +351,4 @@ void OnTick() {
     }
 }
 
-} // namespace jobs
+}

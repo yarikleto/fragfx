@@ -1,4 +1,3 @@
-// Tests the path calculation and path files. tests/render_test.py uses the same files in tests/paths.
 #include "../src/core/campath.h"
 #include "../src/core/pathedit.h"
 #include "../src/core/pathfile.h"
@@ -51,7 +50,6 @@ static bool Same(const View &a, const View &b, double by) {
     return same;
 }
 
-// These views were computed by version 0.9.0.
 static void OldMovement() {
     const Path path = Through({At(1000, 0, 0, 0, 0, 350, 0, 90), At(1100, 100, 50, 10, 20, 10, 15, 60),
                                At(1900, 900, -300, 200, -30, 100, -20, 100), At(2000, 950, -320, 210, 5, 200, 0, 90)});
@@ -292,7 +290,6 @@ static void Limits() {
 }
 
 int main() {
-    // Unevenly spaced in time, with a direction change across north and roll.
     Path path = Through({At(1000, 0, 0, 0, 0, 350, 0, 90), At(1100, 100, 50, 10, 20, 10, 15, 60),
                                At(1900, 900, -300, 200, -30, 100, -20, 100), At(2000, 950, -320, 210, 5, 200, 0, 90)});
     bool exact = true, close = true;
@@ -307,7 +304,6 @@ int main() {
     Expect("passes exactly through every point", exact);
     Expect("no jump next to a point", close);
 
-    // Speed on both sides of the middle points must match, for movement, turning and zoom.
     bool smooth = true;
     const double d = 1e-3;
     for (size_t i = 1; i + 1 < path.points.size(); i++) {
@@ -335,7 +331,6 @@ int main() {
     Expect("turns across north the short way", shorter);
     Expect("two points give even movement", linear);
 
-    // Points on a straight line at constant speed stay there, however uneven their spacing is.
     const Path line = Through({At(0, 0, 0, 0, 0, 0, 0, 90), At(10, 10, 0, 0, 0, 1, 0, 90), At(500, 500, 0, 0, 0, 50, 0, 90),
                                At(520, 520, 0, 0, 0, 52, 0, 90)});
     bool even = true;

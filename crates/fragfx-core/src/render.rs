@@ -1,4 +1,3 @@
-//! Renders the clips of a job: runs the game, watches it, tries again after a crash and reports the result.
 use crate::campath;
 use crate::display;
 use crate::game;
@@ -19,9 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-/// Printed as soon as the game process has loaded the library.
 const LOADED: &str = "[FragFX]";
-/// Putting a long video together takes the game a while, and it reports nothing meanwhile.
 const SAVING: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
@@ -32,19 +29,13 @@ pub enum Status {
 }
 
 pub enum Event<'a> {
-    /// The share of this clip that is recorded, from 0 to 1.
     Progress { number: usize, share: f64 },
-    /// The game is done with this clip. `error`: why it has no video.
     Clip { number: usize, error: Option<&'a str> },
-    /// The game stopped before all clips were handled. `again`: the unfinished clips are tried once more.
     Problem { text: &'a str, again: bool },
-    /// What became of a recording that an earlier game did not complete.
     Interrupted { text: &'a str },
-    /// The display has this size, in points, until the job is done.
     Display { width: i64, height: i64 },
 }
 
-/// The result file.
 #[derive(Serialize)]
 pub struct Report {
     pub status: Status,
@@ -74,11 +65,9 @@ pub struct Video {
     pub height: i64,
     pub first_tick: i64,
     pub last_tick: i64,
-    /// In seconds.
     pub duration: f64,
 }
 
-/// What the game reported about a clip.
 enum Outcome {
     Done { numbers: [i64; 5], other_view: bool },
     Failed(String),
@@ -86,30 +75,33 @@ enum Outcome {
 
 type Outcomes = BTreeMap<usize, Outcome>;
 
-/// Why the game ended before all clips were handled.
 enum Stopped {
-    /// It did not start, or was cancelled. Trying again cannot help.
     ForGood(String),
     Unexpectedly(String),
 }
 
 pub struct Options<'a> {
-    /// How long to wait without progress before giving up.
     pub timeout: Duration,
-    /// Keeps the output of a game that failed.
     pub game_log: &'a Path,
-    /// Set this to stop: the game is closed and the unfinished clips are reported as cancelled.
     pub cancelled: &'a AtomicBool,
-    /// Never changes the resolution of the display, even if the window of the game does not fit.
     pub keep_display: bool,
 }
 
-/// Fails only if the temporary files cannot be written. Problems with clips and the game are in the report.
 pub fn render(setup: &Setup, job: &Job, options: &Options, on_event: &mut dyn FnMut(Event)) -> io::Result<Report> {
     let mut outcomes = Outcomes::new();
     let mut problem = None;
     let mut display = None;
     clean_up(on_event);
+    let mut left_out: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for clip in &job.clips {
+        match job.check_effects(clip) {
+            Ok(problems) => drop(left_out.insert(clip.number, problems)),
+            Err(error) => {
+                on_event(Event::Clip { number: clip.number, error: Some(&error) });
+                outcomes.insert(clip.number, Outcome::Failed(error));
+            }
+        }
+    }
     for attempt in 1..=2 {
         let pending: Vec<&Clip> = job.clips.iter().filter(|c| !outcomes.contains_key(&c.number)).collect();
         if pending.is_empty() {
@@ -128,7 +120,11 @@ pub fn render(setup: &Setup, job: &Job, options: &Options, on_event: &mut dyn Fn
         }
     }
     let problem = problem.as_deref().unwrap_or("not rendered");
-    let clips: Vec<_> = job.clips.iter().map(|c| report(job, c, outcomes.remove(&c.number), problem)).collect();
+    let clips = job.clips.iter().map(|c| {
+        let left_out = left_out.remove(&c.number).unwrap_or_default();
+        report(job, c, outcomes.remove(&c.number), problem, left_out)
+    });
+    let clips: Vec<_> = clips.collect();
     let ok = clips.iter().all(|c| c.status == Status::Finished);
     Ok(Report { status: if ok { Status::Finished } else { Status::Failed }, demo: job.demo.path.clone(), clips })
 }
@@ -137,7 +133,7 @@ fn clean_up(on_event: &mut dyn FnMut(Event)) {
     leftovers::clean_up(&settings::folder()).iter().for_each(|text| on_event(Event::Interrupted { text }));
 }
 
-fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str) -> ClipReport {
+fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str, mut warnings: Vec<String>) -> ClipReport {
     let (numbers, other_view) = match outcome {
         Some(Outcome::Done { numbers, other_view }) => (numbers, other_view),
         other => {
@@ -148,7 +144,6 @@ fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str) -> Cl
         }
     };
     let [frames, width, height, first_tick, last_tick] = numbers;
-    let mut warnings = Vec::new();
     if other_view {
         warnings.push(match clip.view {
             View::Path(_) => "the watched player's body may be missing at the start".to_string(),
@@ -179,7 +174,6 @@ impl Drop for Running {
     }
 }
 
-/// One start of the game.
 struct Run<'a> {
     setup: &'a Setup,
     job: &'a Job,
@@ -196,7 +190,6 @@ impl Run<'_> {
     ) -> io::Result<Option<Stopped>> {
         let demo = &self.job.demo.path;
         if !demo.is_file() {
-            // The game would wait for it until the timeout.
             return Ok(Some(Stopped::ForGood(format!("the demo {} is no longer there", demo.display()))));
         }
         let folder = tempfile::Builder::new().prefix("fragfx-job-").tempdir()?;
@@ -231,12 +224,11 @@ impl Run<'_> {
         game::stop(&mut game.0);
         clean_up(on_event);
         if matches!(stopped, Ok(Some(_))) && !self.options.cancelled.load(Ordering::Relaxed) {
-            let _ = fs::copy(&log, self.options.game_log); // the log is a help, not a reason to lose the result
+            let _ = fs::copy(&log, self.options.game_log);
         }
         stopped
     }
 
-    /// The line-based form read by the job player in the game (src/core/jobs.cpp).
     fn plan(&self) -> String {
         let job = self.job;
         let mut plan = format!("demo {}\nfps {}\npreset {}\n", job.demo.path.display(), job.fps, job.preset);
@@ -293,7 +285,6 @@ impl Run<'_> {
                 let _ = writeln!(plan, "set {name} {value}");
             }
             if let Some(path) = path {
-                // Such a clip has no player to return to before and after the path.
                 let path = campath::CameraPath { hold: true, ..path.clone() };
                 let _ = writeln!(plan, "path {}", campath::to_json(&path));
             }
@@ -301,7 +292,6 @@ impl Run<'_> {
         plan
     }
 
-    /// Waits for the game to handle all clips.
     fn watch(
         &self,
         game: &mut Child,
@@ -314,9 +304,9 @@ impl Run<'_> {
         let mut patience = self.options.timeout;
         let mut changed = Instant::now();
         loop {
-            let ended = game.try_wait()?; // before reading, so that the last lines are not missed
+            let ended = game.try_wait()?;
             let text = String::from_utf8_lossy(&fs::read(status)?).into_owned();
-            let complete = text.rfind('\n').map_or(0, |at| at + 1); // the game may be writing a line right now
+            let complete = text.rfind('\n').map_or(0, |at| at + 1);
             if complete > read {
                 changed = Instant::now();
                 let finished = parse_status(&text[read..complete], self.clips, outcomes, on_event);
@@ -352,7 +342,6 @@ fn why_ended(status: ExitStatus, output: &str) -> Stopped {
         let last = output.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("no output");
         return Stopped::ForGood(format!("the game did not start: {last}"));
     }
-    // The game says what is wrong before it gives up, for example that it cannot reach Steam.
     if let Some(reason) = game::fatal_error(output) {
         return Stopped::Unexpectedly(format!("the game gave up: {reason}"));
     }
@@ -360,7 +349,6 @@ fn why_ended(status: ExitStatus, output: &str) -> Stopped {
     Stopped::Unexpectedly(format!("the game ended unexpectedly ({how})"))
 }
 
-/// Adds finished and failed clips. Returns true once the job player is done.
 fn parse_status(lines: &str, clips: &[&Clip], outcomes: &mut Outcomes, on_event: &mut dyn FnMut(Event)) -> bool {
     for line in lines.lines() {
         let (kind, rest) = line.split_once(' ').unwrap_or((line, ""));

@@ -1,5 +1,3 @@
-// Which control does what a console command does. The build fails when a command from docs/commands/ is missing here,
-// or when nothing on the page has the name of the control as data-control. hlae: what the app can do without a command.
 export const controls = {
   camera: { title: 'Free camera', place: 'studio', does: ['afx_cam on', 'afx_cam off', 'afx_cam'] },
   fov: { title: 'Zoom, field of view', place: 'studio', does: ['afx_cam fov <degrees>'] },
@@ -33,9 +31,10 @@ export const controls = {
   'open-path': { title: 'Open a camera path from a file', place: 'studio', does: ['afx_path load <file>'] },
   hud: { title: 'HUD: full, kill feed, crosshair or none', place: 'studio', does: ['afx_hud full', 'afx_hud killfeed', 'afx_hud crosshair', 'afx_hud none', 'afx_hud'] },
   layers: {
-    title: 'Layers: map, players, HUD, mask or distance as files of their own, their colors and rules', place: 'studio',
+    title: 'Layers: map, players, HUD, mask or distance as files of their own, their colors, rules and effects', place: 'studio',
     does: ['afx_layer add <kind> [name]', 'afx_layer remove <name>|all', 'afx_layer list', 'afx_layer move <name> <place>', 'afx_layer show <name>|all|none', 'afx_layer set <name> <setting> <value>',
-      'afx_layer rule add <name> <option>=<value> ...', 'afx_layer rule edit <name> <number> <option>=<value> ...', 'afx_layer rule move <name> <number> <number>', 'afx_layer rule remove <name> <number>', 'afx_layer rule list|clear <name>', 'afx_layer pick [<x> <y>]'],
+      'afx_layer rule add <name> <option>=<value> ...', 'afx_layer rule edit <name> <number> <option>=<value> ...', 'afx_layer rule move <name> <number> <number>', 'afx_layer rule remove <name> <number>', 'afx_layer rule list|clear <name>', 'afx_layer pick [<x> <y>]',
+      'afx_layer effect <layer> list', 'afx_layer effect <layer> <effect> on|off', 'afx_layer effect <layer> <effect> <setting> <value>|default', 'afx_layer effect <layer> save <file>', 'afx_layer effect folder add|remove <folder>'],
   },
   'kills-of': { title: 'Kill feed with the kills of one player', place: 'studio', does: ['afx_killfeed player <player>', 'afx_killfeed all', 'afx_killfeed'] },
   'keep-kills': { title: 'Kills stay in the kill feed', place: 'studio', does: ['afx_killfeed keep on|off'] },

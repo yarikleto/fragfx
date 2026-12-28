@@ -1,8 +1,8 @@
-// Draws every frame of the game several times, each time with other parts, and copies the results.
 #pragma once
 #include "cutout.h"
 #include "layers.h"
 #include "materials.h"
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -13,42 +13,42 @@ struct Pictures {
     std::vector<float> depth, depthWithoutWeapon, worldDepth;
     cutout::Figures figures;
     cutout::Both hud;
+    std::vector<cutout::Bgra> made;
 };
 struct Frame {
     unsigned long long number = 0;
-    layers::Plan plan; // the pictures below that belong to this frame
+    layers::Plan plan;
     int width = 0, height = 0;
-    double nearest = 0, farthest = 0; // that the game draws
-    std::vector<Pictures> scenes;     // as in the plan
+    double nearest = 0, farthest = 0;
+    std::vector<Pictures> scenes;
     const Pictures &Of(const looks::Look &look) const { return scenes[size_t(plan.Find(look) - plan.scenes.data())]; }
+    const Pictures &Of(const layers::Layer &layer) const { return scenes[size_t(plan.Of(layer) - plan.scenes.data())]; }
+    const cutout::Bgra *MadeFor(const layers::Layer &layer) const {
+        if (layer.hud || layer.effects.IsOff()) return nullptr;
+        const std::vector<layers::Made> &all = plan.Of(layer)->made;
+        return &Of(layer).made[size_t(std::find(all.begin(), all.end(), layers::Made{layers::BaseOf(layer), layer.effects}) - all.begin())];
+    }
 };
 
-// Something that is drawn at one place of the picture.
 struct Hit {
     materials::Part part;
     std::string material, group, shader, model;
-    int player = 0; // the place in the match; 0: nobody
+    int player = 0;
 };
 struct Question {
     looks::Look look;
-    bool world = false;     // without players
-    double across, down;    // the place, in percent
-    void (*answer)(const std::vector<Hit> &hits); // from front to back
+    bool world = false;
+    double across, down;
+    void (*answer)(const std::vector<Hit> &hits);
 };
 
-// Main thread only.
-bool Hook(); // nothing of the game is replaced before. False if this game version does not allow it.
-// What to draw from the next frame on.
+bool Hook();
 void Want(const layers::Plan &plan);
 bool AllowRules(const looks::Rules &rules, std::string &error);
-bool HasMaterial(const std::string &name); // of the game or of the map that is loaded
-// Answered with the next frame that is drawn while something is wanted, or never after Stop.
+bool HasMaterial(const std::string &name);
 bool Ask(const Question &question);
 void Stop();
-// The frame drawn last, or nullptr if it does not have all these pictures: what is wanted can have changed since.
-// Valid until the next one.
 const Frame *Latest(const layers::Plan &needed);
-// Asked after each frame for a picture that the window shows instead. nullptr: the usual one.
 void ShowInstead(const cutout::Bgra *(*picture)());
 
-} // namespace passes
+}

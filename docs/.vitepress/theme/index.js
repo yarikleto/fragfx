@@ -13,7 +13,6 @@ export default {
   enhanceApp({ app }) {
     app.component('CommandUsage', CommandUsage)
     app.component('HlaeCommands', HlaeCommands)
-    // The glass is React; it is loaded only by pages that use it.
     const glass = (name, load) =>
       app.component(
         name,

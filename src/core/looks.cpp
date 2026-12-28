@@ -25,7 +25,6 @@ template <typename Words> std::string Join(const Words &words) {
     return all;
 }
 
-// These signs keep rules and layers apart when they are sent in one line.
 bool IsText(const std::string &text, const char *others = "") {
     return !text.empty() && text.size() <= kLongestText &&
            std::none_of(text.begin(), text.end(), [&](unsigned char c) { return c < 0x20 || c == 0x7f || strchr("\"[]|", c) || strchr(others, c); });
@@ -69,7 +68,6 @@ std::string Value(const Rule &rule, const std::string &name) {
     return rule.shown == Shown::Show && rule.ChangesColors() ? "" : kShown[size_t(rule.shown)];
 }
 
-// What the value must be, or an empty text if it is taken.
 std::string Take(Rule &rule, const std::string &name, const std::string &value) {
     if (std::string *text = TextOf(rule, name)) {
         if (!IsText(value, name == "swap" ? "* " : "")) return name == "swap" ? "the name of a material, without *" : "a name, with * for any text";
@@ -156,7 +154,7 @@ bool Same(const Rule &a, const Rule &b) {
            Same(a.color, b.color) && Same(a.tint, b.tint) && a.opacity == b.opacity && a.swap == b.swap;
 }
 
-} // namespace
+}
 
 bool Edit(Rules &rules, const std::vector<std::string> &words, Allowed allowed, std::string &error) {
     const std::string verb = words.empty() ? "" : words[0];
@@ -213,7 +211,6 @@ bool Fits(const Rule &rule, materials::Part part, const char *name, const char *
 
 bool ReadVariable(const std::string &name, const std::string &value, Variables &into, std::string &error) {
     static const char *const kPrefixes[] = {"mat_", "r_", "fog_", "cl_", "glow_"};
-    // The game would begin its graphics anew in the middle of a picture.
     static const std::vector<std::string> kNever = {"mat_queue_mode", "mat_dxlevel", "mat_hdr_level", "mat_antialias", "mat_aaquality", "mat_vsync", "mat_picmip"};
     const bool isName = name.size() <= kLongestText && name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos;
     if (!isName || std::none_of(std::begin(kPrefixes), std::end(kPrefixes), [&](const char *prefix) { return !name.compare(0, strlen(prefix), prefix); }))
@@ -249,7 +246,7 @@ std::string Write(const Variables &variables) {
 std::string WriteNumber(double value) {
     char digits[32];
     snprintf(digits, sizeof digits, "%.6g", value);
-    std::replace(digits, digits + strlen(digits), ',', '.'); // the game may have set another decimal separator
+    std::replace(digits, digits + strlen(digits), ',', '.');
     return digits;
 }
 
@@ -270,4 +267,4 @@ bool KeepsWorld(const Look &look) {
            });
 }
 
-} // namespace looks
+}

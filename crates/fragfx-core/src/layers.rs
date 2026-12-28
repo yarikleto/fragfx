@@ -1,34 +1,31 @@
-//! Parts of the picture that get files of their own. What is allowed is in src/core/layers.cpp, which the game library
-//! uses too.
 use crate::killrules::{self, Options, copy};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
+use std::slice;
 
 const KIND: &str = "kind";
 const RULES: &str = "rules";
 const VARIABLES: &str = "variables";
-/// In rules: the player that the clip is about.
 const CLIP: &str = "clip";
-/// In rules: the player whose view is shown.
+const EFFECTS: &str = "effects";
+const FOLDER: &str = "folder";
+const OFF: &str = "off";
+const LISTS: [(&str, &str); 2] = [("effect_folders", FOLDER), ("effect_changes", "change")];
 pub(crate) const WATCHED: &str = "watched";
 
-/// A layer as people write it: its kind, and the settings that differ from the usual ones.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(try_from = "Value", into = "Value")]
 pub struct Layer {
     pub kind: String,
-    /// Also the name, if it has one of its own.
     pub settings: Options,
-    /// How things in the picture are drawn. The first that fits counts.
     pub rules: Vec<Options>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct LayerFile {
     pub name: String,
-    /// A folder, if the layer has a picture for each frame.
     pub file: PathBuf,
 }
 
@@ -47,12 +44,19 @@ unsafe extern "C" {
         context: *mut c_void,
         add: extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char),
     );
+    fn fragfx_check_effects(
+        lines: *const c_char,
+        size: usize,
+        width: c_int,
+        height: c_int,
+        context: *mut c_void,
+        tell: extern "C" fn(*mut c_void, usize, c_int, *const c_char, usize),
+    );
 }
 
 type Read = Result<Vec<LayerFile>, (usize, String)>;
 
 extern "C" fn add(context: *mut c_void, name: *const c_char, name_size: usize, file: *const c_char, size: usize) {
-    // SAFETY: `context` is the `Read` in `read`, and the texts have these sizes (layers.cpp).
     let (read, name, file) = unsafe { (&mut *context.cast::<Read>(), copy(name, name_size), copy(file, size)) };
     if let Ok(files) = read {
         files.push(LayerFile { name, file: file.into() });
@@ -60,13 +64,11 @@ extern "C" fn add(context: *mut c_void, name: *const c_char, name_size: usize, f
 }
 
 extern "C" fn fail(context: *mut c_void, line: usize, problem: *const c_char, size: usize) {
-    // SAFETY: as in `add`.
     let (read, problem) = unsafe { (&mut *context.cast::<Read>(), copy(problem, size)) };
     *read = Err((line, problem));
 }
 
 extern "C" fn add_kind(context: *mut c_void, kind: *const c_char, setting: *const c_char, value: *const c_char) {
-    // SAFETY: `context` is the list in `kinds`, and the texts end with a zero (layers.cpp).
     let (kinds, [kind, setting, value]) = unsafe {
         let texts = [kind, setting, value].map(|text| CStr::from_ptr(text).to_string_lossy().into_owned());
         (&mut *context.cast::<Vec<Layer>>(), texts)
@@ -77,18 +79,81 @@ extern "C" fn add_kind(context: *mut c_void, kind: *const c_char, setting: *cons
     }
 }
 
-/// Each kind of layer with all its settings as they usually are.
+struct EffectProblem {
+    layer: usize,
+    is_missing: bool,
+    text: String,
+}
+
+extern "C" fn tell(context: *mut c_void, layer: usize, is_missing: c_int, problem: *const c_char, size: usize) {
+    let (problems, text) = unsafe { (&mut *context.cast::<Vec<EffectProblem>>(), copy(problem, size)) };
+    problems.push(EffectProblem { layer, is_missing: is_missing != 0, text });
+}
+
+fn read_effects(layers: &[Layer], width: i64, height: i64) -> Vec<EffectProblem> {
+    let lines = all_words(&for_player(layers, WATCHED), "\n");
+    let [width, height] = [width, height].map(|size| c_int::try_from(size).unwrap_or(c_int::MAX));
+    let mut problems: Vec<EffectProblem> = Vec::new();
+    let context = (&raw mut problems).cast();
+    unsafe { fragfx_check_effects(lines.as_ptr().cast(), lines.len(), width, height, context, tell) };
+    problems
+}
+
+pub fn effect_problems(layer: &Layer, width: i64, height: i64) -> Vec<String> {
+    read_effects(slice::from_ref(layer), width, height).into_iter().map(|problem| problem.text).collect()
+}
+
+pub fn check_effects(layers: &[Layer], width: i64, height: i64) -> Result<Vec<String>, String> {
+    let problems = read_effects(layers, width, height);
+    match problems.iter().find(|problem| problem.is_missing) {
+        Some(missing) => Err(numbered(missing.layer, &missing.text)),
+        None => Ok(problems.iter().map(|problem| numbered(problem.layer, &problem.text)).collect()),
+    }
+}
+
+fn has_effects(layer: &Layer) -> bool {
+    layer.settings.iter().any(|(name, value)| name == EFFECTS && value != OFF)
+}
+
+pub(crate) fn with_paths_from(layers: Vec<Layer>, folder: &Path) -> Vec<Layer> {
+    let full = |mut layer: Layer| {
+        for (name, value) in &mut layer.settings {
+            if name == FOLDER || (name == EFFECTS && value != OFF) {
+                *value = crate::full_path(Path::new(value), folder).to_string_lossy().into_owned();
+            }
+        }
+        layer
+    };
+    layers.into_iter().map(full).collect()
+}
+
+pub fn with_effect_folders(layers: &[Layer], folders: &[String]) -> Vec<Layer> {
+    let mut layers = layers.to_vec();
+    for layer in layers.iter_mut().filter(|layer| has_effects(layer)) {
+        for folder in folders {
+            let setting = (FOLDER.to_string(), folder.clone());
+            if !layer.settings.contains(&setting) {
+                layer.settings.push(setting);
+            }
+        }
+    }
+    layers
+}
+
+pub(crate) fn are_too_many_folders(folders: &[String]) -> bool {
+    let preset = (EFFECTS.to_string(), "/a.ini".to_string());
+    let layer = Layer { kind: "clean".into(), settings: vec![preset], rules: Vec::new() };
+    check(&with_effect_folders(&[layer], folders)).is_err()
+}
+
 pub fn kinds() -> Vec<Layer> {
     let mut kinds: Vec<Layer> = Vec::new();
-    // SAFETY: `kinds` outlives the call, which does not keep it.
     unsafe { fragfx_layer_kinds((&raw mut kinds).cast(), add_kind) };
     kinds
 }
 
-/// How many times the game draws each picture while it records these layers.
 pub fn drawings(layers: &[Layer]) -> usize {
     let lines = all_words(&for_player(layers, WATCHED), "\n");
-    // SAFETY: the text outlives the call, which does not keep it.
     let count = unsafe { fragfx_count_drawings(lines.as_ptr().cast(), lines.len()) };
     usize::try_from(count).unwrap_or(1)
 }
@@ -103,7 +168,6 @@ fn read(layers: &[Layer], video: &Path) -> Read {
     let lines = all_words(&for_player(layers, WATCHED), "\n");
     let video = video.to_string_lossy();
     let mut read: Read = Ok(Vec::new());
-    // SAFETY: the texts and `read` outlive the call, which does not keep them.
     unsafe {
         let context = (&raw mut read).cast();
         fragfx_read_layers(lines.as_ptr().cast(), lines.len(), video.as_ptr().cast(), video.len(), context, add, fail);
@@ -111,7 +175,6 @@ fn read(layers: &[Layer], video: &Path) -> Read {
     read
 }
 
-/// As the game reads them.
 pub(crate) fn words(layer: &Layer) -> String {
     let settings = layer.settings.iter().map(|(name, value)| format!(" {name}=\"{value}\""));
     let rules = layer.rules.iter().map(|rule| format!(" [{}]", killrules::words(rule)));
@@ -122,12 +185,10 @@ fn players_of_clip(rule: &Options) -> impl Iterator<Item = &(String, String)> {
     rule.iter().filter(|(name, value)| name == "player" && value == CLIP)
 }
 
-/// Whether a rule is for the player that the clip is about.
 pub(crate) fn need_player(layers: &[Layer]) -> bool {
     layers.iter().flat_map(|layer| &layer.rules).any(|rule| players_of_clip(rule).next().is_some())
 }
 
-/// With this player in the rules that are for the player of the clip.
 pub(crate) fn for_player(layers: &[Layer], player: &str) -> Vec<Layer> {
     let mut layers = layers.to_vec();
     for (name, value) in layers.iter_mut().flat_map(|layer| &mut layer.rules).flatten() {
@@ -142,12 +203,10 @@ pub(crate) fn all_words(layers: &[Layer], between: &str) -> String {
     layers.iter().map(words).collect::<Vec<_>>().join(between)
 }
 
-/// The video and everything that a recording of these layers makes besides it.
 pub(crate) fn all_files(layers: &[Layer], video: &Path) -> Vec<PathBuf> {
     [video.to_path_buf()].into_iter().chain(files(layers, video).into_iter().map(|layer| layer.file)).collect()
 }
 
-/// What a recording of these layers makes besides the video.
 pub(crate) fn files(layers: &[Layer], video: &Path) -> Vec<LayerFile> {
     let files = read(layers, video).unwrap_or_default();
     files.into_iter().filter(|layer| !layer.file.as_os_str().is_empty()).collect()
@@ -165,6 +224,15 @@ fn text(name: &str, value: &Value) -> Result<String, String> {
         }
         _ => Err(format!("{name} must be a text in quotes, a number, true or false")),
     }
+}
+
+fn texts(name: &str, each: &str, value: &Value) -> Result<Options, String> {
+    let list = value.as_array().ok_or_else(|| format!("{name} must be a list of texts in quotes"))?;
+    let texts = list.iter().map(|one| match one.as_str() {
+        Some(text) if !text.is_empty() => Ok((each.to_string(), text.to_string())),
+        _ => Err(format!("{name} must be a list of texts in quotes")),
+    });
+    texts.collect()
 }
 
 fn is_word(text: &str) -> bool {
@@ -193,12 +261,14 @@ fn one(value: &Value) -> Result<Layer, String> {
         Value::Object(values) => {
             let kind = values.get(KIND).and_then(Value::as_str).ok_or("kind is missing")?;
             let settings = values.iter().filter(|(name, _)| *name != KIND && *name != RULES);
-            let settings = settings.map(|(name, value)| match is_word(name) {
-                true => Ok((name.clone(), text(name, value)?)),
-                false => Err(format!("\"{name}\" is not the name of a setting")),
+            let settings = settings.map(|(name, value)| match LISTS.iter().find(|(list, _)| list == name) {
+                Some((_, each)) => texts(name, each, value),
+                None if is_word(name) => Ok(vec![(name.clone(), text(name, value)?)]),
+                None => Err(format!("\"{name}\" is not the name of a setting")),
             });
             let rules = values.get(RULES).map(rules).transpose()?.unwrap_or_default();
-            Layer { kind: kind.into(), settings: settings.collect::<Result<_, _>>()?, rules }
+            let settings = settings.collect::<Result<Vec<_>, _>>()?.concat();
+            Layer { kind: kind.into(), settings, rules }
         }
         _ => return Err("must be a kind in quotes, or a kind and settings in curly brackets".into()),
     };
@@ -218,14 +288,19 @@ impl TryFrom<Value> for Layer {
 impl From<Layer> for Value {
     fn from(layer: Layer) -> Value {
         let kind = (KIND.to_string(), Value::from(layer.kind));
-        let settings = layer.settings.into_iter().map(|(name, value)| (name, value.into()));
+        let (listed, single): (Options, Options) =
+            layer.settings.into_iter().partition(|(name, _)| LISTS.iter().any(|(_, each)| each == name));
+        let settings = single.into_iter().map(|(name, value)| (name, value.into()));
+        let lists = LISTS.iter().filter_map(|(list, each)| {
+            let texts: Vec<_> = listed.iter().filter(|(name, _)| name == each).map(|(_, text)| text.clone()).collect();
+            (!texts.is_empty()).then(|| (list.to_string(), Value::from(texts)))
+        });
         let rules = layer.rules.iter().map(killrules::to_json).collect::<Value>();
         let rules = (!layer.rules.is_empty()).then_some((RULES.to_string(), rules));
-        Value::Object([kind].into_iter().chain(settings).chain(rules).collect::<Map<_, _>>())
+        Value::Object([kind].into_iter().chain(settings).chain(lists).chain(rules).collect::<Map<_, _>>())
     }
 }
 
-/// Whether these layers can be recorded together.
 pub fn check(layers: &[Layer]) -> Result<(), String> {
     read(layers, Path::new("a.mp4")).map(drop).map_err(|(number, problem)| numbered(number, &problem))
 }
@@ -295,6 +370,41 @@ mod tests {
     }
 
     #[test]
+    fn effects_are_read_and_written() {
+        let json = json!([{ "kind": "clean", "effects": "film.ini", "effect_folders": ["../shaders", "/a b"],
+            "effect_changes": ["Add.fx Amount 0.5", "Half@Add.fx off"] }, { "kind": "world", "effects": "off" }]);
+        let layers = from_json(&json).unwrap();
+        assert_eq!(from_json(&to_json(&layers)).unwrap(), layers);
+        assert_eq!(to_json(&layers)[0]["effect_changes"], json[0]["effect_changes"]);
+        let layers = with_effect_folders(&with_paths_from(layers, Path::new("/v/jobs")), &["/a b".into(), "/c".into()]);
+        let words_of_first = words(&layers[0]);
+        for part in [
+            "effects=\"/v/jobs/film.ini\"",
+            "change=\"Add.fx Amount 0.5\" change=\"Half@Add.fx off\"",
+            "folder=\"/v/shaders\" folder=\"/a b\"",
+            "folder=\"/c\"",
+        ] {
+            assert!(words_of_first.contains(part), "{words_of_first}");
+        }
+        assert_eq!(words_of_first.matches("folder=").count(), 3);
+        assert_eq!(words(&layers[1]), "world effects=\"off\"");
+    }
+
+    #[test]
+    fn effects_are_checked_without_the_game() {
+        let samples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/effects");
+        let check = |preset: &str| {
+            let layers = from_json(&json!(["world", { "kind": "clean", "effects": format!("{samples}/{preset}") }]));
+            check_effects(&layers.unwrap(), 1280, 720)
+        };
+        assert_eq!(check("film.ini"), Ok(Vec::new()));
+        assert!(check("gone.ini").unwrap_err().starts_with("number 2: "));
+        let problems = check("problems.ini").unwrap();
+        assert_eq!(problems.len(), 6);
+        assert!(problems[0].starts_with("number 2: the effect Needs is left out: it needs the file NotThere.fxh"));
+    }
+
+    #[test]
     fn a_layer_that_is_off_has_no_file() {
         let layers = from_json(&json!(["hud", { "kind": "world", "record": false }])).unwrap();
         let files = files(&layers, Path::new("/v/a.mp4"));
@@ -329,6 +439,13 @@ mod tests {
             (json!([{ "kind": "depth", "far": 5 }]), "number 1: near must be smaller than far"),
             (json!([{ "kind": "depth", "a=b c": 5 }]), "number 1: \"a=b c\" is not the name of a setting"),
             (json!(["depth", "depth"]), "number 2: there is already a layer 'depth'"),
+            (json!([{ "kind": "clean", "effect_folders": "a" }]), "number 1: effect_folders must be a list of texts"),
+            (json!([{ "kind": "clean", "effect_changes": ["a"] }]), "number 1: 'a' is not a change of an effect"),
+            (
+                json!([{ "kind": "clean", "effect_changes": ["a.fx b 1"] }]),
+                "number 1: changes of effects need a preset",
+            ),
+            (json!([{ "kind": "hud", "effects": "a.ini" }]), "a hud layer has the settings record"),
             (json!(["depth hud"]), "number 1: \"depth hud\" is not a kind of layer"),
             (json!([{ "kind": "depth", "name": "a/b" }]), "number 1: 'a/b' cannot be the name"),
             (json!(["hud", { "kind": "depth", "name": "a\"b" }]), "number 2: name must not contain quotes"),

@@ -1,4 +1,3 @@
-// Finds every command by what it does, by our name or by HLAE's.
 import commands from 'virtual:commands'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
 import { useMemo, useState } from 'react'

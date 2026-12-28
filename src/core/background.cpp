@@ -14,7 +14,7 @@ bool Apply() {
     Override("engine_no_focus_sleep", g_reasons);
     return Override("snd_mute_losefocus", g_reasons);
 }
-} // namespace
+}
 
 namespace background {
 
@@ -23,10 +23,9 @@ bool Keep(Reason reason, bool on) {
     return Apply();
 }
 
-// The game reads its settings file some time after its start, which sets the variables back.
 void OnTick() {
     static int passes = 0;
     if (g_reasons && ++passes % 500 == 0) Apply();
 }
 
-} // namespace background
+}

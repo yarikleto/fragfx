@@ -27,6 +27,16 @@ usage:
     text: "Show all rules of a layer, or remove them"
   - args: "pick [<x> <y>]"
     text: "Name what is in the middle of the picture, or at another place"
+  - args: "effect <layer> list"
+    text: "Show the effects of a layer with their settings"
+  - args: "effect <layer> <effect> on|off"
+    text: "Switch an effect on or off"
+  - args: "effect <layer> <effect> <setting> <value>|default"
+    text: "Change a setting of an effect, or go back to the one in the preset"
+  - args: "effect <layer> save <file>"
+    text: "Save the effects with your changes as a new preset"
+  - args: "effect folder add|remove <folder>"
+    text: "Choose where FragFX looks for effect files"
 ---
 
 # afx_layer
@@ -241,6 +251,51 @@ afx_layer show film
 Smoke is blurred like the things behind it.
 
 `variables` takes up to 16 numbers, whose names begin with `mat_`, `r_`, `fog_`, `cl_` or `glow_`. The game has its own values again for all other pictures. To change a value for all pictures of a recording, use [`afx_record set`](/commands/afx_record#values-of-the-game). A few values, such as `cl_csm_enabled`, make the game work out all shadows again for each picture, which can take seconds.
+
+## Effects <Badge type="warning" text="experimental" />
+
+Layers of the kinds `clean` and `world` can use effects that were made for ReShade: film grain, other colors, sharpening, blur and many more. You need a **preset**, which is a file with a list of effects and their settings, and the effect files themselves. FragFX brings no effects of its own. [Effects from ReShade presets](/guides/reshade-effects) shows where to get them, and every step in the app.
+
+```
+afx_layer add clean film
+afx_layer effect folder add "/Users/me/Movies/effects"
+afx_layer set film effects "/Users/me/Movies/film.ini"
+afx_layer show film
+```
+
+FragFX looks for effect files next to the preset, and in the folders that you add. Folders inside them count too. The layer now has the effects of the preset, in the same order and with the same settings. If the layer has the HUD (`hud on`), the effects change only the picture behind it. `afx_layer set film effects off` takes them all away.
+
+If an effect cannot be used, the console names it and says why. The others still work. The same message comes at the start of a recording. FragFX leaves out effects that need compute shaders, a kind of program for the graphics card that the game's graphics on a Mac do not have.
+
+### Change effects
+
+`afx_layer effect film list` shows all effects of the layer:
+
+```
+Vignette@Vignette.fx, on
+    Type Original (Original, New, TV style, Untitled 1, Untitled 2, Untitled 3, Untitled 4)
+    Ratio 1 (0.15 to 6)
+    Radius 2 (-1 to 3)
+    Amount -0.5 * (-2 to 1)
+    Slope 2 (2 to 16)
+    Center 0.5,0.5 (0 to 1)
+FilmGrain@FilmGrain.fx, off
+```
+
+A star marks what you have changed. After the name of a setting come its value and what is possible.
+
+| Type | What happens |
+| --- | --- |
+| `afx_layer effect film FilmGrain on` | Switches an effect on, or with `off` off |
+| `afx_layer effect film Vignette Amount -0.5` | Changes a setting. The list shows what is possible |
+| `afx_layer effect film Vignette Amount default` | Goes back to the setting in the preset |
+| `afx_layer effect film save "/Users/me/Movies/film 2.ini"` | Saves everything as a new preset, which the layer uses from then on |
+
+Some settings have several numbers, such as colors. Write them with commas and without spaces: `0.5,0.5,1`. If two effects have the same name, add the file: `Vignette@Vignette.fx`.
+
+The preset that you opened never changes, and `save` never replaces a file.
+
+Effects that move, such as film grain, follow the pictures of the video. They have the right speed in the finished file, also in slow motion, and look the same when you record the moment again.
 
 ## Files
 

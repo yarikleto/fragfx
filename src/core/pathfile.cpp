@@ -12,12 +12,11 @@ namespace {
 
 using namespace campath;
 
-// Just enough JSON for our files.
 struct Json {
     enum Type { Number, Text, Truth, List, Object, Other } type = Other;
     double number = 0;
     std::string text;
-    std::vector<std::pair<std::string, Json>> items; // names are empty in lists
+    std::vector<std::pair<std::string, Json>> items;
 };
 
 class Parser {
@@ -35,7 +34,7 @@ private:
         if (!Take('"')) return false;
         for (; at_ < s_.size() && s_[at_] != '"'; at_++) {
             if (s_[at_] == '\\' && ++at_ >= s_.size()) return false;
-            out += s_[at_]; // names in path files need no escapes, so they are not decoded
+            out += s_[at_];
         }
         return at_ < s_.size() && ++at_;
     }
@@ -65,7 +64,7 @@ private:
             }
         size_t end = std::min(s_.find_first_not_of("+-.0123456789eE", at_), s_.size());
         std::istringstream in(s_.substr(at_, end - at_));
-        in.imbue(std::locale::classic()); // the game may have set another decimal separator
+        in.imbue(std::locale::classic());
         at_ = end;
         out.type = Json::Number;
         return in >> out.number && in.peek() == EOF;
@@ -108,7 +107,6 @@ bool ReadThree(const Json &json, double *out) {
     return true;
 }
 
-// `more` reads what a view does not have. It returns whether it knows the name.
 template <typename More> std::string ReadView(const Json &json, View &view, More more) {
     if (json.type != Json::Object) return "must be a JSON object";
     bool position = false, angles = false, fov = false;
@@ -158,7 +156,6 @@ std::string ReadSmooth(const Json &json, Path &path) {
     return "";
 }
 
-// Just enough XML for the files of HLAE: elements and their attributes.
 struct Tag {
     std::string name;
     std::map<std::string, std::string> attributes;
@@ -169,7 +166,6 @@ class XmlReader {
 public:
     explicit XmlReader(const std::string &s) : s_(s) {}
 
-    // Calls `visit` for every element with the names of those around it. False if the text is damaged.
     template <typename Visit> bool Read(Visit visit) {
         std::vector<std::string> open;
         bool any = false;
@@ -234,7 +230,6 @@ private:
     size_t at_ = 0;
 };
 
-// Reads attributes that are numbers and remembers the first one that is not.
 struct Numbers {
     const Tag &tag;
     std::string &problem;
@@ -282,7 +277,7 @@ constexpr const char *kLinear[kParts] = {"linear", "sLinear", "linear"};
 
 using Around = std::vector<std::string>;
 
-} // namespace
+}
 
 bool IsXml(const std::string &text) {
     const size_t mark = text.compare(0, 3, "\xef\xbb\xbf") ? 0 : 3;
@@ -442,4 +437,4 @@ bool FromXml(const std::string &text, Views &views, std::string &error) {
     return true;
 }
 
-} // namespace pathfile
+}

@@ -10,12 +10,10 @@
 namespace {
 
 constexpr int kMostPlayers = 64, kMostThings = 4096;
-constexpr int kGetAllClasses = 8, kGetModelName = 4; // of VClient018 and VModelInfoClient004
-// Things that can be drawn have a second table of functions, which begins here.
+constexpr int kGetAllClasses = 8, kGetModelName = 4;
 constexpr long kDrawable = 8;
 enum DrawableSlot { kGetModel = 8, kGetFastDrawing = 45 };
 
-// How the game describes the values that it gets from the server.
 struct Table;
 struct Value {
     const char *name;
@@ -40,7 +38,7 @@ int OffsetIn(const Table &table, const char *name) {
     for (int i = 0; i < table.count; i++) {
         const Value &value = table.values[i];
         if (!strcmp(value.name, name)) return value.offset;
-        if (!value.table || !value.table->count || value.name[0] == '0') continue; // a list
+        if (!value.table || !value.table->count || value.name[0] == '0') continue;
         if (const int inside = OffsetIn(*value.table, name)) return value.offset + inside;
     }
     return 0;
@@ -66,7 +64,7 @@ template <typename T> T At(const void *thing, int offset) {
 
 using FastDrawingFn = void *(*)(void *);
 using Originals = std::unordered_map<void **, FastDrawingFn>;
-std::atomic<const Originals *> g_originals{new Originals}; // old ones are kept, because other threads may still read them
+std::atomic<const Originals *> g_originals{new Originals};
 std::atomic<bool> g_nameEverything{false};
 std::unordered_map<const void *, int> g_players;
 
@@ -112,7 +110,7 @@ const char *ModelOf(void *thing) {
     return name ? name : "";
 }
 
-} // namespace
+}
 
 namespace owners {
 
@@ -147,4 +145,4 @@ Owner Of(void *drawn, void *wanted) {
     return owner;
 }
 
-} // namespace owners
+}

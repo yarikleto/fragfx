@@ -1,4 +1,3 @@
-//! Reads CS:GO demos: the header, and the few game events that FragFX needs. Everything else in the file is skipped.
 //! Ported from counter-strike-demo-parser (MIT, see licenses/counter-strike-demo-parser.txt).
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -16,7 +15,6 @@ pub struct Demo {
 }
 
 impl Demo {
-    /// Reads only the header.
     pub fn read(path: PathBuf) -> Result<Demo, String> {
         let shown = path.display();
         let mut header = Vec::new();
@@ -40,7 +38,6 @@ impl Demo {
         Ok(Demo { path, map, ticks: ticks.into(), tickrate })
     }
 
-    /// Reads the whole file and reports the events with these names.
     pub(crate) fn events(&self, names: &[&str], on_event: &mut dyn FnMut(Event)) -> Result<Contents, String> {
         let file = fs::read(&self.path).map_err(|e| format!("demo: {}", crate::cannot_read(&self.path, &e)))?;
         let mut reader = Reader::new(names, on_event);
@@ -50,16 +47,13 @@ impl Demo {
 }
 
 pub(crate) struct Contents {
-    /// Everybody who was on the server at some time, by the user number that events use.
     pub players: HashMap<i64, Player>,
-    /// False if the file ends early or is damaged at some point. Everything before that was read.
     pub complete: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Player {
     pub name: String,
-    /// SteamID64, or 0 for a bot.
     pub steam_id: u64,
 }
 
@@ -70,7 +64,6 @@ pub(crate) struct Event<'a> {
 }
 
 impl Event<'_> {
-    /// 0 if the event has no such number, as in the game.
     pub fn number(&self, key: &str) -> i64 {
         match self.values.iter().find(|v| v.0 == key) {
             Some((_, Field::Number(n))) => *n as i64,
@@ -86,7 +79,6 @@ impl Event<'_> {
     }
 }
 
-/// The names of the values that an event has, in the order in which it sends them.
 struct Descriptor {
     name: String,
     keys: Vec<String>,
@@ -101,15 +93,12 @@ struct Reader<'a> {
     players: HashMap<i64, Player>,
 }
 
-/// A string table. Only the one with the players is read.
 struct Table {
     has_players: bool,
     index_bits: u32,
-    /// The length of the data of each entry, if it is always the same.
     data_bits: Option<u32>,
 }
 
-// Below, None means that the file is damaged or ends too early.
 impl<'a> Reader<'a> {
     fn new(names: &'a [&'a str], on_event: &'a mut dyn FnMut(Event)) -> Self {
         let (descriptors, players) = (HashMap::new(), HashMap::new());
@@ -121,10 +110,10 @@ impl<'a> Reader<'a> {
         loop {
             let kind = bytes.byte()?;
             self.tick = bytes.int()?.into();
-            bytes.take(1)?; // player slot
+            bytes.take(1)?;
             match kind {
                 1 | 2 => {
-                    bytes.take(152 + 8)?; // camera and sequence numbers
+                    bytes.take(152 + 8)?;
                     self.packet(bytes.block()?)?;
                 }
                 3 => {}
@@ -146,7 +135,6 @@ impl<'a> Reader<'a> {
             let kind = bytes.varint()?;
             let size = bytes.varint()?;
             let message = bytes.take(size.try_into().ok()?)?;
-            // The size is known, so a damaged message does no harm to the next ones.
             let _ = match kind {
                 12 => self.new_table(message),
                 13 => self.changed_table(message),
@@ -185,7 +173,6 @@ impl<'a> Reader<'a> {
         let sent = fields(message).filter(|f| f.0 == 3);
         let mut values = Vec::new();
         for (key, (_, value)) in descriptor.keys.iter().zip(sent) {
-            // Field 1 is the type; the value is in one of the others.
             if let Some((_, value)) = fields(value.bytes()?).find(|f| f.0 != 1) {
                 values.push((key.as_str(), value));
             }
@@ -202,7 +189,6 @@ impl<'a> Reader<'a> {
             index_bits: number(2).clamp(1, 1 << 20).next_power_of_two().trailing_zeros(),
             data_bits: (number(4) != 0).then_some(number(6) as u32),
         };
-        // Other tables count too, because changes name a table by its position.
         self.tables.push(table);
         self.table_entries(self.tables.len() - 1, number(3), field(8)?.bytes()?)
     }
@@ -220,7 +206,7 @@ impl<'a> Reader<'a> {
         }
         let mut bits = Bits { data, at: 0 };
         if count > 0 && bits.flag()? {
-            return None; // packed in a way that CS:GO does not use
+            return None;
         }
         for _ in 0..count {
             if !bits.flag()? {
@@ -228,7 +214,7 @@ impl<'a> Reader<'a> {
             }
             if bits.flag()? {
                 if bits.flag()? {
-                    bits.take(5 + 5)?; // the name begins like an earlier one
+                    bits.take(5 + 5)?;
                 }
                 while bits.take(8)? != 0 {}
             }
@@ -245,7 +231,6 @@ impl<'a> Reader<'a> {
         Some(())
     }
 
-    /// A copy of all tables, which some demos have at the start.
     fn all_tables(&mut self, data: &[u8]) -> Option<()> {
         let mut bytes = Bytes(data);
         for _ in 0..bytes.byte()? {
@@ -267,7 +252,6 @@ impl<'a> Reader<'a> {
         Some(())
     }
 
-    /// The game's player_info_t. Its numbers have the highest byte first.
     fn player(&mut self, data: &[u8]) {
         let (Some(id), Some(name), Some(user), Some(bot)) =
             (data.get(8..16), data.get(16..144), data.get(144..148), data.get(316))
@@ -280,7 +264,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Text in a field of fixed size.
 fn text(field: &[u8]) -> String {
     String::from_utf8_lossy(field.split(|&b| b == 0).next().unwrap_or_default()).into_owned()
 }
@@ -306,7 +289,6 @@ impl<'a> Bytes<'a> {
         Some(i32::from_le_bytes(self.take(4)?.try_into().ok()?))
     }
 
-    /// Data with its length before it.
     fn block(&mut self) -> Option<&'a [u8]> {
         let length = self.int()?;
         self.take(length.try_into().ok()?)
@@ -332,14 +314,12 @@ impl<'a> Bytes<'a> {
     }
 }
 
-/// Numbers with the lowest bit first, as string tables have them.
 struct Bits<'a> {
     data: &'a [u8],
     at: usize,
 }
 
 impl Bits<'_> {
-    /// At most 32 bits.
     fn take(&mut self, count: u32) -> Option<u32> {
         let mut value = 0;
         for bit in 0..count {
@@ -355,7 +335,6 @@ impl Bits<'_> {
     }
 }
 
-/// A value of a protobuf message.
 #[derive(Clone, Copy)]
 enum Field<'a> {
     Number(u64),
@@ -372,7 +351,6 @@ impl<'a> Field<'a> {
     }
 }
 
-/// The fields of a protobuf message, up to the first damaged one.
 fn fields(message: &[u8]) -> impl Iterator<Item = (u64, Field<'_>)> {
     let mut bytes = Bytes(message);
     std::iter::from_fn(move || {
@@ -391,7 +369,6 @@ fn fields(message: &[u8]) -> impl Iterator<Item = (u64, Field<'_>)> {
     })
 }
 
-/// Builds small demos, because real ones are large and show real people.
 #[cfg(any(test, feature = "samples"))]
 pub mod samples {
     use super::*;
@@ -472,9 +449,9 @@ pub mod samples {
 
         pub fn player(&mut self, tick: i32, user: i32, name: &str, steam_id: u64) {
             let mut bits = BitWriter::default();
-            bits.put(0, 1); // not packed
-            bits.put(0, 1).put(user as u32, 8); // position
-            bits.put(1, 1).put(1, 1).put(3, 5).put(2, 5).put(u32::from(b'7'), 8).put(0, 8); // name of the entry
+            bits.put(0, 1);
+            bits.put(0, 1).put(user as u32, 8);
+            bits.put(1, 1).put(1, 1).put(3, 5).put(2, 5).put(u32::from(b'7'), 8).put(0, 8);
             bits.put(1, 1).put(340, 14);
             for byte in player_info(user, name, steam_id) {
                 bits.put(byte.into(), 8);
@@ -482,11 +459,10 @@ pub mod samples {
             self.message(tick, 13, &[number(1, 1), number(2, 1), block(3, &bits.bytes())].concat());
         }
 
-        /// As it is in the copy of all tables.
         pub fn player_in_copy(&mut self, user: i32, name: &str, steam_id: u64) {
             let info = player_info(user, name, steam_id);
             let mut data = vec![2];
-            data.extend(b"other\0\x01\0key\0\x02\0ab\0"); // one entry, no list for the client
+            data.extend(b"other\0\x01\0key\0\x02\0ab\0");
             data.extend(b"userinfo\0\x01\x000\0");
             data.extend((info.len() as u16).to_le_bytes());
             data.extend(info);

@@ -1,7 +1,9 @@
 #include "layering.h"
 #include "console.h"
+#include "effectdrawing.h"
 #include "engine.h"
 #include "framebuffer.h"
+#include "layereffects.h"
 #include "layerpictures.h"
 #include "passes.h"
 #include "recorder.h"
@@ -25,21 +27,23 @@ constexpr const char *kUsage = "Usage: afx_layer add <kind> [name]\n       afx_l
                                "       afx_layer rule add <name> <option>=<value> ...\n"
                                "       afx_layer rule edit <name> <number> <option>=<value> ...\n"
                                "       afx_layer rule move <name> <number> <number>\n       afx_layer rule remove <name> <number>\n"
-                               "       afx_layer rule list|clear <name>\n       afx_layer pick [<x> <y>]";
+                               "       afx_layer rule list|clear <name>\n       afx_layer pick [<x> <y>]\n"
+                               "       afx_layer effect <layer> list\n       afx_layer effect <layer> <effect> on|off\n"
+                               "       afx_layer effect <layer> <effect> <setting> <value>|default\n       afx_layer effect <layer> save <file>\n"
+                               "       afx_layer effect folder add|remove <folder>";
 constexpr int kMostTicksForPick = 120;
 constexpr const char *kUnsupported = "layers are not available in this game version.";
 constexpr const char *kAll = "all", *kNone = "none", *kQueue = "mat_queue_mode";
 
 layers::List g_layers;
 std::string g_shown = kNone;
-int g_ticksForPick = 0; // until there must be an answer
+int g_ticksForPick = 0;
 layering::Picked g_picked;
 std::atomic<bool> g_waitsForClick{false};
 bool g_answersClick = false;
 std::atomic<void *> g_window{nullptr};
-// They let the click count that brings the window to the front.
 std::pair<const char *, std::string> g_hints[] = {{"SDL_MOUSE_FOCUS_CLICKTHROUGH", "0"}, {"SDL_MAC_MOUSE_FOCUS_CLICKTHROUGH", "0"}};
-std::string g_title; // of the game's window, while it says something else
+std::string g_title;
 bool g_heldButton = false, g_heldEscape = false;
 
 template <typename Function> Function Sdl(const char *name) { return reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, name)); }
@@ -60,8 +64,6 @@ void EndWait() {
         for (const auto &[name, value] : g_hints) setHint(name, value.c_str());
 }
 
-// While the game holds the mouse, there is no pointer, and the middle of the picture counts. A click that brings the
-// game to the front lets it take the mouse before the click arrives, so only a mouse that it has held for a while counts.
 bool HoldsMouse() {
     using Clock = std::chrono::steady_clock;
     static std::optional<Clock::time_point> since;
@@ -81,20 +83,30 @@ void PickAt(int x, int y) {
     if (!g_answersClick) console::Print("afx_layer pick: %s\n", error.c_str());
 }
 
+effects::Moment MomentNow() {
+    using Clock = std::chrono::steady_clock;
+    static const Clock::time_point start = Clock::now();
+    static Clock::time_point before = start;
+    static unsigned long long pictures = 0;
+    const Clock::time_point now = Clock::now();
+    const double step = std::chrono::duration<double>(now - std::exchange(before, now)).count();
+    pictures++;
+    if (recorder::IsRecording()) return {recorder::Pictures(), recorder::Seconds(), recorder::PictureSeconds(), !recorder::Pictures(), true};
+    return {pictures, std::chrono::duration<double>(now - start).count(), std::min(step, 0.25), false, false};
+}
+
 layers::List Visible() {
     if (g_shown == kAll) return g_layers;
     const layers::Layer *one = layers::Find(g_layers, g_shown);
     return one ? layers::List{*one} : layers::List{};
 }
 
-// While a recording runs, the window gets the layer later, so that the usual video has the usual picture.
 const cutout::Bgra *Instead() {
     const layers::List visible = Visible();
     const passes::Frame *frame = visible.empty() || !recorder::IsIdle() ? nullptr : passes::Latest(layers::MakePlan(visible));
     return frame ? &layerpictures::ForWindow(visible, *frame) : nullptr;
 }
 
-// With a thread of its own the game would still draw one pass while the next one is prepared.
 void DrawOnMainThread(bool on) {
     static bool isOn = false;
     std::string users;
@@ -167,7 +179,7 @@ std::string PickCommand(const std::vector<std::string> &words) {
     return error;
 }
 
-} // namespace
+}
 
 namespace layering {
 
@@ -181,6 +193,8 @@ bool Set(const layers::List &list, std::string &error, From from) {
         for (const looks::Rule &rule : layer.look.rules)
             if (from == From::User && !rule.swap.empty() && !IsInUse(rule.swap) && !passes::HasMaterial(rule.swap)) return error = "the game has no material " + rule.swap + ".", false;
     }
+    if (!layereffects::Allow(g_layers, list, from == From::User, error)) return error += ".", false;
+    effectdrawing::UseClock(MomentNow);
     g_layers = list;
     if (g_shown != kNone && Visible().empty()) g_shown = kNone;
     return true;
@@ -240,13 +254,13 @@ bool OnEvent(const void *sdlEvent) {
     auto number = [&](int offset) { int32_t v; memcpy(&v, event + offset, sizeof v); return v; };
     constexpr int kEscape = 41;
     switch (uint32_t(number(0))) {
-    case 0x300: // key down
+    case 0x300:
         if (number(16) != kEscape) return false;
         if (!g_waitsForClick) return g_heldEscape;
         EndWait();
         return g_heldEscape = true;
     case 0x301: return number(16) == kEscape && std::exchange(g_heldEscape, false);
-    case 0x401: // mouse button down
+    case 0x401:
         if (!g_waitsForClick) return false;
         PickAt(number(20), number(24));
         return g_heldButton = true;
@@ -269,7 +283,6 @@ void OnTick() {
         return DrawOnMainThread(false);
     }
     DrawOnMainThread(true);
-    // The frames before a recording are not drawn several times, because the clip begins at a certain moment.
     if (recorder::IsStarted()) drawn.insert(drawn.end(), recorded.begin(), recorded.end());
     if (drawn.empty() && !g_ticksForPick) return passes::Stop();
     passes::ShowInstead(Instead);
@@ -290,7 +303,7 @@ void OnFrame(void *window) {
 }
 
 std::string Command(const sdk::CCommand &args) {
-    const std::vector<std::string> words = text::Words(args.AllArgs());
+    std::vector<std::string> words = text::Words(args.AllArgs());
     std::string error;
     if (words.empty() || (words.size() == 1 && words[0] == "list")) return PrintList(), "";
     if (words[0] == "show") {
@@ -301,9 +314,16 @@ std::string Command(const sdk::CCommand &args) {
     if (words[0] == "pick") return PickCommand(words);
     if (words[0] == "rule" && words.size() == 3 && words[1] == "list") return PrintRules(words[2]);
     layers::List changed = g_layers;
+    if (words[0] == "effect") {
+        if (!layereffects::Command(changed, words, error)) return error.empty() ? kUsage : error + ".";
+        Set(changed, error);
+        return error;
+    }
+    const bool givesPreset = words.size() == 4 && words[0] == "set" && words[2] == "effects" && words[3] != "off";
+    if (givesPreset) words[3] = recorder::ResolvePath(words[3]);
     if (!layers::Edit(changed, words, error)) return error.empty() ? kUsage : error + ".";
-    Set(changed, error);
+    if (Set(changed, error) && givesPreset) layereffects::PrintProblems(*layers::Find(g_layers, words[1]));
     return error;
 }
 
-} // namespace layering
+}

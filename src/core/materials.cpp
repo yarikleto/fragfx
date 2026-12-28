@@ -9,7 +9,7 @@ bool Begins(const char *text, std::initializer_list<const char *> parts) {
         if (!strncmp(text, part, strlen(part))) return true;
     return false;
 }
-} // namespace
+}
 
 const std::vector<std::string> &PartNames() {
     static const std::vector<std::string> names = {
@@ -23,7 +23,6 @@ bool IsFigure(Part part) {
            part == Part::ShellSmoke || part == Part::Figures;
 }
 
-// Boxes along the way of a thrown grenade. The game draws them for spectators, together with the outlines.
 bool IsTrail(const char *name) { return Begins(name, {"__utilvertexcolorignorez", "__utilwireframeignorez"}); }
 
 Part PartOf(const char *name, const char *group, const char *shader) {
@@ -76,4 +75,4 @@ Class ClassOf(const char *name, const char *group, const char *shader) {
     return Begins(name, {"cable/"}) ? Class::World : Class::Special;
 }
 
-} // namespace materials
+}

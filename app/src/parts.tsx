@@ -1,11 +1,9 @@
-// Small controls that several places use.
 import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Hud, Sound } from './backend'
 
-/** A button that takes the place of its opposite, such as Stop after Render. The second half of a double click does nothing. */
 export function SwapButton({ onClick, ...props }: Omit<ComponentProps<typeof GlassButton>, 'onClick'> & { onClick: () => void }) {
   const shown = useRef(0)
   useEffect(() => { shown.current = performance.now() }, [])
@@ -59,14 +57,13 @@ export function MutedSounds({ value, onChange }: { value: readonly Sound[]; onCh
   )
 }
 
-/** Saved when the user is done typing, not after each letter. */
 export function TextField({ label, value, placeholder, lines, onChange }: { label: string; value: string; placeholder: string; lines?: number; onChange: (value: string) => void }) {
   const [text, setText] = useState(value)
   useEffect(() => setText(value), [value])
   const save = () => text !== value && onChange(text)
   const last = useRef(save)
   last.current = save
-  useEffect(() => () => void last.current(), []) // the panel can close before the field loses the focus
+  useEffect(() => () => void last.current(), [])
   const field = { placeholder, spellCheck: false, autoCorrect: 'off', autoCapitalize: 'off', value: text, onBlur: save }
   return (
     <label className="field">
@@ -78,16 +75,15 @@ export function TextField({ label, value, placeholder, lines, onChange }: { labe
   )
 }
 
-/** Follows the mouse at once, but tells the value only when it rests, because each change is saved. live: tells it at once. */
-export function Slider({ label, value, min, max, step, unit, live, control, onChange }: {
+export function Slider({ label, value, min, max, step, digits = step < 1 ? 1 : 0, unit, live, control, onChange }: {
   label: string
   value: number
   min: number
   max: number
   step: number
+  digits?: number
   unit: string
   live?: boolean
-  /** Its name for the command search. */
   control?: string
   onChange: (value: number) => void
 }) {
@@ -95,7 +91,6 @@ export function Slider({ label, value, min, max, step, unit, live, control, onCh
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const changing = useRef(0)
   useEffect(() => {
-    // Values that come back while the user still moves the slider are old.
     const wait = live ? changing.current + 400 - performance.now() : 0
     if (wait <= 0) return setAt(value)
     const later = setTimeout(() => setAt(value), wait)
@@ -108,7 +103,7 @@ export function Slider({ label, value, min, max, step, unit, live, control, onCh
   return (
     <label className="slider">
       <span>{label}</span>
-      <output>{at.toFixed(step < 1 ? 1 : 0)}{unit === '°' ? unit : ` ${unit}`}</output>
+      <output>{at.toFixed(digits)}{unit === '°' ? unit : ` ${unit}`}</output>
       <input
         type="range" data-control={control} min={min} max={max} step={step} value={at}
         style={{ '--at': `${((at - min) / (max - min)) * 100}%` } as CSSProperties}
@@ -127,7 +122,6 @@ export function Slider({ label, value, min, max, step, unit, live, control, onCh
   )
 }
 
-/** Keeps the keyboard inside, also from what the window belongs to in React, and gives the focus back when it closes. */
 export function Window({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
@@ -158,7 +152,6 @@ export function PictureSize({ width, height, onChange }: { width: number; height
   )
 }
 
-/** A file path. Its button chooses another one. */
 export function PathField({ label, path, onChoose, children }: { label: string; path: string; onChoose: () => void; children?: ReactNode }) {
   return (
     <div className="field">

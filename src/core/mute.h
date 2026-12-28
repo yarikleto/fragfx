@@ -1,4 +1,3 @@
-// Sounds that are not heard.
 #pragma once
 #include "sdk.h"
 #include <string>
@@ -6,20 +5,19 @@
 
 namespace mute {
 struct Choice {
-    std::vector<std::string> kinds; // "radio", "announcer", "music" and "voice"
-    std::vector<std::string> names; // parts of the names of files, with * for any text
+    std::vector<std::string> kinds;
+    std::vector<std::string> names;
 };
 struct Sound {
     std::string name;
     bool muted;
 };
 
-// Main thread only.
 bool Set(const Choice &choice, std::string &error);
 const Choice &Now();
 
-void Listen(bool on); // whether Heard() is kept up to date
-const std::vector<Sound> &Heard(); // each name once, the newest first
+void Listen(bool on);
+const std::vector<Sound> &Heard();
 void OnTick();
-std::string Command(const sdk::CCommand &args); // afx_mute
-} // namespace mute
+std::string Command(const sdk::CCommand &args);
+}

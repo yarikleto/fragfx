@@ -24,7 +24,7 @@ std::string CmdVersion(const sdk::CCommand &) {
     return "";
 }
 
-using Function = std::string (*)(const sdk::CCommand &); // returns the problem
+using Function = std::string (*)(const sdk::CCommand &);
 
 const struct { const char *name, *help; Function run; } kCommands[] = {
     {"afx_version", "Shows the FragFX version and hook status.", CmdVersion},
@@ -37,7 +37,7 @@ const struct { const char *name, *help; Function run; } kCommands[] = {
      "Chooses, changes and makes up kills in the kill feed: afx_killfeed player <player>, afx_killfeed all, afx_killfeed keep on|off, afx_killfeed mark <player>|none, afx_killfeed seconds|own-seconds <number>|default, afx_killfeed rule add <option>=<value> ..., afx_killfeed rule edit <number> <option>=<value> ..., afx_killfeed rule move <number> <number>, afx_killfeed rule remove <number>, afx_killfeed rule list|clear, afx_killfeed fake <option>=<value> ..., afx_killfeed players, afx_killfeed numbers on|only|off, afx_killfeed debug on|off.",
      killfeed::Command},
     {"afx_layer",
-     "Records parts of the picture as files of their own: afx_layer add <kind> [name], afx_layer remove <name>|all, afx_layer list, afx_layer move <name> <place>, afx_layer show <name>|all|none, afx_layer set <name> <setting> <value>, afx_layer rule add <name> <option>=<value> ..., afx_layer rule edit <name> <number> <option>=<value> ..., afx_layer rule move <name> <number> <number>, afx_layer rule remove <name> <number>, afx_layer rule list|clear <name>, afx_layer pick [<x> <y>]. The kinds are clean, world, players, hud, mask, depth, world-depth and players-depth.",
+     "Records parts of the picture as files of their own: afx_layer add <kind> [name], afx_layer remove <name>|all, afx_layer list, afx_layer move <name> <place>, afx_layer show <name>|all|none, afx_layer set <name> <setting> <value>, afx_layer rule add <name> <option>=<value> ..., afx_layer rule edit <name> <number> <option>=<value> ..., afx_layer rule move <name> <number> <number>, afx_layer rule remove <name> <number>, afx_layer rule list|clear <name>, afx_layer pick [<x> <y>], afx_layer effect <layer> list, afx_layer effect <layer> <effect> on|off, afx_layer effect <layer> <effect> <setting> <value>|default, afx_layer effect <layer> save <file>, afx_layer effect folder add|remove <folder>. The kinds are clean, world, players, hud, mask, depth, world-depth and players-depth.",
      layering::Command},
     {"afx_mute",
      "Mutes sounds: afx_mute <kind> [kind] [kind] [kind], afx_mute none, afx_mute add <name>, afx_mute remove <name>|<number>, afx_mute list, afx_mute show on|off. The kinds are radio, announcer, music and voice.",
@@ -74,7 +74,7 @@ bool Split(const std::string &line, sdk::CCommand &args) {
     }
     return true;
 }
-} // namespace
+}
 
 namespace console {
 
@@ -103,7 +103,6 @@ bool Init() {
     sdk::ConCommandBase::dllId = sdk::VCall<int>(cvar, sdk::kAllocateDLLIdentifier);
 
     for (auto &c : kCommands) {
-        // Intentionally leaked: the engine keeps pointers to it until process exit.
         auto *command = new Command(c.name, c.help, c.run);
         sdk::VCall<void>(cvar, sdk::kRegisterConCommand, static_cast<sdk::ConCommandBase *>(command), 0);
         if (sdk::VCall<void *>(cvar, sdk::kFindCommand, c.name) != command) {
@@ -125,4 +124,4 @@ bool Run(const std::string &line, std::string &problem) {
     return false;
 }
 
-} // namespace console
+}

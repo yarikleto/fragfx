@@ -1,4 +1,3 @@
-// Registers and runs our command against the game's real libvstdlib.dylib, without starting the game.
 #include "../src/core/camera.h"
 #include "../src/core/console.h"
 #include "../src/core/hud.h"
@@ -13,7 +12,6 @@
 #include <dlfcn.h>
 #include <initializer_list>
 
-// Stubs: this test only covers command registration.
 std::string recorder::Command(const sdk::CCommand &) { return ""; }
 std::string camera::Command(const sdk::CCommand &) { return ""; }
 std::string camera::PathCommand(const sdk::CCommand &) { return ""; }

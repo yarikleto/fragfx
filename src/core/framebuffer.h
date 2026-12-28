@@ -1,4 +1,3 @@
-// Copies of pictures that the game draws. Everything of the game's own drawing state stays as it is.
 #pragma once
 #include "opengl.h"
 #include <cstdint>
@@ -6,9 +5,8 @@
 
 namespace framebuffer {
 
-GLuint Current(); // that the game draws into
+GLuint Current();
 
-// While it exists, pictures can be copied. Then the game goes on as if nothing had been changed.
 class KeepState {
 public:
     KeepState();
@@ -20,15 +18,13 @@ private:
     bool srgb_;
 };
 
-// The game's own picture has its top row first. What is read here has the bottom row first, as in a window.
 class Copy {
 public:
     enum Kind { Color, Depth };
     explicit Copy(Kind kind = Color) : kind_(kind) {}
-    // Only begins: the game can draw on, and Read() waits for the result.
     bool Take(GLuint from, int width, int height);
     bool Read(std::vector<uint8_t> &bgra);
-    bool Read(std::vector<float> &depth); // from 0 to 1
+    bool Read(std::vector<float> &depth);
     void PutBack(GLuint into);
 
 private:
@@ -38,10 +34,9 @@ private:
     int width_ = 0, height_ = 0;
 };
 
+void Put(GLuint from, GLuint into, int width, int height);
 void Fill(GLuint framebuffer, bool white);
-// A frame around the window, and a cross in its middle if a click counts there.
 void ShowPicking(int width, int height, bool middle);
-// Shows a picture with the bottom row first. Framebuffer 0 is the window, all others have the top row first.
 void Show(const std::vector<uint8_t> &bgra, int width, int height, GLuint into, int intoWidth, int intoHeight);
 
-} // namespace framebuffer
+}

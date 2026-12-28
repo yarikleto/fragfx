@@ -1,4 +1,3 @@
-//! What the app knows. The page gets a copy of it after each change and only draws it.
 use fragfx_core::campath::CameraPath;
 use fragfx_core::clips::{self, Made, Part, Planned};
 use fragfx_core::demo::Demo;
@@ -21,13 +20,11 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-/// Everything the page shows.
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Shown {
     version: &'static str,
     settings: Settings,
-    /// The folder that is really used, also when none was chosen.
     game_dir: PathBuf,
     checks: Vec<Check>,
     game: GameState,
@@ -35,13 +32,9 @@ pub struct Shown {
     stopping: bool,
     jobs: Vec<ShownJob>,
     demo: Option<ShownDemo>,
-    /// The name of the demo that is being read.
     reading: Option<String>,
-    /// The folder that is really used for clips, also when none was chosen.
     clip_folder: PathBuf,
-    /// How many times the game draws each picture of the clips that are made with these settings.
     drawings: usize,
-    /// The last problem, until the user closes it or does something else.
     problem: Option<String>,
 }
 
@@ -59,11 +52,9 @@ enum GameState {
     Off,
     On,
     Closing,
-    /// It runs, but this app did not start it, so it cannot close it either.
     Other,
 }
 
-/// The page asks for the match itself only once, because it is large and never changes.
 #[derive(Serialize, Clone)]
 struct ShownDemo {
     id: usize,
@@ -74,7 +65,6 @@ struct ShownDemo {
 struct ShownJob {
     id: usize,
     file: PathBuf,
-    /// The app has made this list, so it may change the file.
     made: bool,
     name: String,
     map: String,
@@ -96,9 +86,7 @@ struct ShownClip {
     layers: Vec<Layer>,
     seconds: f64,
     state: ClipState,
-    /// How much is recorded, from 0 to 1.
     share: f64,
-    /// Why there is no video, or what to know about it.
     note: Option<String>,
 }
 
@@ -114,18 +102,15 @@ enum ClipState {
 #[derive(Default)]
 struct Inner {
     shown: Shown,
-    /// The checked jobs, in the same order as in `shown`.
     jobs: Vec<Job>,
     demo: Option<(Demo, Arc<Match>)>,
     game: Option<Game>,
-    /// The lists from last time are here. Before that, the settings must not forget them.
     reopened: bool,
     next_id: usize,
     renderer: Option<JoinHandle<()>>,
 }
 
 pub struct App {
-    /// For the settings and the log of the game.
     folder: PathBuf,
     inner: Mutex<Inner>,
     cancelled: AtomicBool,
@@ -137,12 +122,10 @@ pub struct App {
 pub enum OpenGame {
     No,
     CanClose,
-    /// It was not started with FragFX.
     CannotClose,
 }
 
 impl App {
-    /// `address`: where the game can be reached.
     pub fn new(
         folder: PathBuf,
         address: PathBuf,
@@ -172,8 +155,6 @@ impl App {
         })
     }
 
-    /// Adds the lists that were not finished when the app was closed. macOS may ask the user whether FragFX may read
-    /// their demos, and that waits for the answer, so there must be a window already.
     pub fn reopen(&self) {
         let unfinished = self.lock().shown.settings.unfinished.clone();
         self.add_files(&unfinished, true);
@@ -185,7 +166,6 @@ impl App {
         self.inner.lock().unwrap_or_else(|broken| broken.into_inner())
     }
 
-    /// Changes something and tells the page.
     fn change<T>(&self, change: impl FnOnce(&mut Inner) -> T) -> T {
         let mut inner = self.lock();
         let result = change(&mut inner);
@@ -232,12 +212,10 @@ impl App {
         }
     }
 
-    /// Takes care of recordings that were interrupted by the end of the game.
     fn clean_up(&self) {
         leftovers::clean_up(&self.folder).iter().for_each(|text| self.change(|a| add_message(a, text)));
     }
 
-    /// After a game was found or is gone.
     fn look_at_game(&self) {
         self.check();
         self.clean_up();
@@ -251,7 +229,6 @@ impl App {
         Setup::find(&self.lock().shown.settings)
     }
 
-    /// Looks again at what the game needs.
     pub fn check(&self) {
         let setup = self.setup();
         let check = |c: setup::Check| {
@@ -262,7 +239,6 @@ impl App {
         let runs = game::runs();
         self.change(|a| {
             (a.shown.checks, a.shown.game_dir) = (checks, setup.game_dir);
-            // While clips are rendered, the game that runs is the renderer's.
             if a.game.is_none() && !a.shown.rendering && a.shown.game != GameState::Closing {
                 a.shown.game = if runs { GameState::Other } else { GameState::Off };
             }
@@ -330,7 +306,6 @@ impl App {
             thread::sleep(Duration::from_millis(300));
         }
         self.change(|a| {
-            // close_game takes the game out, so it is still here only if it ended by itself.
             if a.game.take().is_none() {
                 return;
             }
@@ -356,7 +331,6 @@ impl App {
         }
     }
 
-    /// Asks the game to quit, because then it completes a recording. Only one that does not answer is stopped.
     pub fn close_game(&self) -> Result<(), String> {
         let studio = self.studio.shown();
         let mut game = self.lock().game.take();
@@ -382,7 +356,6 @@ impl App {
         if left { Err("CS:GO does not close. Close it in the game first.".into()) } else { Ok(()) }
     }
 
-    /// Files that were dropped: job files are added, and a demo is opened.
     pub fn open(&self, files: &[PathBuf]) {
         let is_demo = |f: &&PathBuf| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("dem"));
         let (demos, others): (Vec<_>, Vec<_>) = files.iter().partition(is_demo);
@@ -402,7 +375,6 @@ impl App {
         self.change(|a| (a.shown.reading, a.shown.problem) = (Some(name.clone()), None));
         let read = Demo::read(file.into()).and_then(|demo| Match::read(&demo).map(|m| (demo, m)));
         self.change(|a| {
-            // Another demo may have been opened while this one was read.
             if a.shown.reading.as_ref() != Some(&name) {
                 return;
             }
@@ -443,17 +415,16 @@ impl App {
         self.lock().demo.as_ref().map(|d| d.1.clone())
     }
 
-    /// The clips that `make_clips` would make now.
     pub fn plan_clips(&self, kills: &[usize]) -> Vec<Planned> {
         let inner = self.lock();
         inner.demo.as_ref().map_or(Vec::new(), |(_, m)| clips::plan(m, kills, &inner.shown.settings.clips))
     }
 
-    /// Adds clips of these kills to Export. Returns how many.
     pub fn make_clips(&self, kills: &[usize]) -> Result<usize, String> {
+        let folders = self.studio.shown().effect_folders;
         self.change(|a| {
             a.shown.problem = None;
-            let settings = a.shown.settings.clips.clone();
+            let settings = with_folders(&a.shown.settings.clips, &folders);
             let (_, m) = a.demo.clone().ok_or("no demo is open")?;
             let planned = clips::plan(&m, kills, &settings);
             if planned.is_empty() {
@@ -464,7 +435,19 @@ impl App {
         })
     }
 
-    /// Adds the range that is marked in Studio to Export.
+    pub fn effect_problems(&self, layer: Layer) -> Vec<String> {
+        let folders = self.studio.shown().effect_folders;
+        let clips = self.lock().shown.settings.clips.clone();
+        let layers = layers::with_effect_folders(&[layer], &folders);
+        layers.iter().flat_map(|layer| layers::effect_problems(layer, clips.width, clips.height)).collect()
+    }
+
+    pub fn change_effect_folders(&self, change: impl FnOnce(&mut Vec<String>)) -> Result<(), String> {
+        let mut folders = self.studio.shown().effect_folders;
+        change(&mut folders);
+        self.studio.set_effect_folders(&folders)
+    }
+
     pub fn use_as_clip(&self, camera_path: bool) -> Result<(), String> {
         let studio = self.studio.shown();
         let [start, end] = studio.range.ok_or("Mark the start and the end of the clip first.")?;
@@ -475,11 +458,12 @@ impl App {
         };
         self.change(|a| {
             a.shown.problem = None;
-            let settings = a.shown.settings.clips.clone();
+            let settings = with_folders(&a.shown.settings.clips, &studio.effect_folders);
             let (_, m) = a.demo.clone().ok_or("no demo is open")?;
             let mut look = settings.look(&view)?;
             if let Some(now) = studio.game.look() {
-                look = Look { game_settings: look.game_settings, ..now };
+                let layers = layers::with_effect_folders(&now.layers, &studio.effect_folders);
+                look = Look { game_settings: look.game_settings, layers, ..now };
             }
             add_to_made(a, |list| list.add_part(&m, Part { start, end, view, look }, &settings))
         })
@@ -517,12 +501,11 @@ impl App {
         self.add_files(files, false);
     }
 
-    /// Checks these job files and adds the good ones. The first mistake is shown.
     fn add_files(&self, files: &[PathBuf], made: bool) {
         let mut problem = None;
         for file in files {
             if self.lock().jobs.iter().flat_map(|j| &j.clips).any(|c| c.files().contains(file)) {
-                continue; // a clip that was dragged out and dropped here again
+                continue;
             }
             let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let added = match file.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
@@ -536,7 +519,6 @@ impl App {
         self.show_problem(problem);
     }
 
-    /// A file that is in the list already takes the place of its older content.
     fn add_job(&self, file: &Path, name: &str, job: Job, made: bool) -> Result<(), String> {
         self.change(|a| {
             let old = a.shown.jobs.iter().position(|j| j.file == file);
@@ -589,11 +571,9 @@ impl App {
         })
     }
 
-    /// Takes a clip out of the list. Its video stays.
     pub fn remove_clip(&self, id: usize, number: usize) {
         self.change(|a| {
             let Some(at) = a.shown.jobs.iter().position(|j| j.id == id) else { return };
-            // The game already has the list of clips of the job that it renders.
             let busy = a.shown.rendering && a.shown.jobs[at].clips.iter().any(|c| c.state == ClipState::Now);
             let waits = |c: &ShownClip| matches!(c.state, ClipState::Waiting | ClipState::Now);
             if busy && a.shown.jobs[at].clips.iter().any(|c| c.number == number && waits(c)) {
@@ -611,7 +591,6 @@ impl App {
         });
     }
 
-    /// The video of a finished clip, and its layers that are there.
     pub fn files(&self, id: usize, number: usize) -> Result<Vec<PathBuf>, String> {
         let video = self.video(id, number)?;
         let inner = self.lock();
@@ -620,7 +599,6 @@ impl App {
         Ok([video].into_iter().chain(layers.into_iter().filter(|file| file.exists())).collect())
     }
 
-    /// The video of a finished clip.
     pub fn video(&self, id: usize, number: usize) -> Result<PathBuf, String> {
         let video = {
             let inner = self.lock();
@@ -635,17 +613,16 @@ impl App {
         Err(format!("{} is no longer there. You can render it again.", video.display()))
     }
 
-    /// Renders every clip that has no video yet.
     pub fn render(self: &Arc<App>) -> Result<(), String> {
         let setup = self.setup();
         setup::find_ffmpeg()?;
-        setup.game_command()?; // so that a missing Steam does not turn every clip into a failed one
+        setup.game_command()?;
         let mut inner = self.lock();
         if inner.shown.rendering {
             return Ok(());
         }
         if let Some(old) = inner.renderer.take() {
-            let _ = old.join(); // it is done; this only cleans up
+            let _ = old.join();
         }
         self.cancelled.store(false, Ordering::Relaxed);
         (inner.shown.rendering, inner.shown.stopping, inner.shown.problem) = (true, false, None);
@@ -658,7 +635,6 @@ impl App {
         Ok(())
     }
 
-    /// Whether rendering the clips that wait would change the resolution of the display.
     pub fn changes_display(&self) -> bool {
         let sizes: Vec<_> = {
             let shown = &self.lock().shown;
@@ -669,13 +645,11 @@ impl App {
         sizes.into_iter().any(|(width, height)| display::would_change(width, height))
     }
 
-    /// Asks the renderer to stop. The clips that are not finished wait again.
     pub fn stop(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
         self.change(|a| a.shown.stopping = a.shown.rendering);
     }
 
-    /// Before the app ends: stops rendering and waits until its game is gone.
     pub fn finish(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
         let renderer = self.lock().renderer.take();
@@ -685,9 +659,12 @@ impl App {
     }
 
     fn render_all(&self, setup: &Setup) {
-        // Jobs that are added meanwhile are rendered too.
         while !self.cancelled.load(Ordering::Relaxed) {
-            let Some((id, job)) = self.change(next_job) else { break };
+            let Some((id, mut job)) = self.change(next_job) else { break };
+            let folders = self.studio.shown().effect_folders;
+            for clip in &mut job.clips {
+                clip.look.layers = layers::with_effect_folders(&clip.look.layers, &folders);
+            }
             self.render_job(setup, id, &job);
         }
         self.change(|a| (a.shown.rendering, a.shown.stopping) = (false, false));
@@ -712,8 +689,8 @@ impl App {
                     update(a, id, number, |c| (c.state, c.note) = (state, error.map(Into::into)));
                     mark_next(a, id, job, number);
                 }
-                Event::Display { .. } => {} // the page has said it before
-                Event::Problem { .. } => {} // the report has it, for each clip
+                Event::Display { .. } => {}
+                Event::Problem { .. } => {}
                 Event::Interrupted { text } => add_message(a, text),
             })
         });
@@ -727,7 +704,6 @@ impl App {
                                 c.seconds = video.duration;
                                 (ClipState::Ready, clip.warning)
                             }
-                            // A clip that failed before the stop keeps its reason.
                             (None, true) if c.state != ClipState::Failed => (ClipState::Waiting, None),
                             (None, _) => (ClipState::Failed, clip.error),
                         }
@@ -748,7 +724,10 @@ impl App {
     }
 }
 
-/// Shows this after a problem that is shown already.
+fn with_folders(settings: &ClipSettings, folders: &[String]) -> ClipSettings {
+    ClipSettings { layers: layers::with_effect_folders(&settings.layers, folders), ..settings.clone() }
+}
+
 fn add_message(a: &mut Inner, text: &str) {
     let shown = a.shown.problem.take().map(|old| old + " ");
     a.shown.problem = Some(shown.unwrap_or_default() + text);
@@ -785,7 +764,6 @@ fn show_job(id: usize, file: &Path, made: bool, job: &Job, clips: Vec<ShownClip>
     }
 }
 
-/// Adds to the list that fits the open demo and the settings, or to a new one, and saves it.
 fn add_to_made(a: &mut Inner, add: impl FnOnce(&mut Made) -> Result<(), String>) -> Result<(), String> {
     let (demo, _) = a.demo.clone().ok_or("no demo is open")?;
     let settings = a.shown.settings.clips.clone();
@@ -800,13 +778,11 @@ fn add_to_made(a: &mut Inner, add: impl FnOnce(&mut Made) -> Result<(), String>)
     Ok(())
 }
 
-/// This list, if the app has made it.
 fn made(a: &Inner, at: usize) -> Option<Made> {
     let shown = &a.shown.jobs[at];
     shown.made.then(|| Made { job: a.jobs[at].clone(), file: shown.file.clone() })
 }
 
-/// Writes the file of a list that the app has made. An empty list has no file.
 fn write_made(a: &Inner, at: usize) -> Result<(), String> {
     let (job, file) = (&a.jobs[at], &a.shown.jobs[at].file);
     if job.clips.is_empty() {
@@ -815,7 +791,6 @@ fn write_made(a: &Inner, at: usize) -> Result<(), String> {
     job.save(file)
 }
 
-/// Shows this list, which was at this place or is new. The clips that are shown already stay as they are.
 fn show_made(a: &mut Inner, at: Option<usize>, list: Made) {
     let mut shown = at.map_or(Vec::new(), |at| a.shown.jobs[at].clips.clone());
     let tickrate = list.job.demo.tickrate;
@@ -832,10 +807,9 @@ fn show_made(a: &mut Inner, at: Option<usize>, list: Made) {
     }
 }
 
-/// Gives the clips that are not recorded yet what has changed in how clips look and sound.
 fn restyle(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
     let before = a.shown.settings.clips.clone();
-    settings.look(&View::Path(CameraPath::default()))?; // mistakes are also told when no clip waits
+    settings.look(&View::Path(CameraPath::default()))?;
     let mut changed = Vec::new();
     for at in 0..a.jobs.len() {
         let Some(mut list) = made(a, at) else { continue };
@@ -861,8 +835,6 @@ fn restyle(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
     Ok(())
 }
 
-/// Gives the clips that are not recorded yet these settings. They leave lists with recorded clips, because a list has
-/// the same settings for all its clips. If something fails, nothing has changed.
 fn regroup(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
     let recorded = |a: &Inner, at: usize, number| {
         a.shown.jobs[at].clips.iter().any(|c| c.number == number && c.state == ClipState::Ready)
@@ -888,7 +860,7 @@ fn regroup(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
                 None => {
                     let mut made = Made::new(demo, settings)?;
                     if stay.is_empty() && made.file.parent() == list.file.parent() {
-                        made.file = list.file.clone(); // it takes the place of the old one
+                        made.file = list.file.clone();
                     }
                     new.push(made);
                     new.last_mut().expect("just added")
@@ -913,7 +885,7 @@ fn regroup(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
         if !new.iter().any(|l| l.file == a.shown.jobs[at].file)
             && let Err(problem) = write_made(a, at)
         {
-            a.shown.problem = Some(problem); // the clips have moved already
+            a.shown.problem = Some(problem);
         }
         if a.jobs[at].clips.is_empty() {
             a.jobs.remove(at);
@@ -931,7 +903,6 @@ fn update(a: &mut Inner, id: usize, number: usize, change: impl FnOnce(&mut Show
     }
 }
 
-/// The first job with waiting clips, reduced to these clips. The first of them is the one the game works on.
 fn next_job(a: &mut Inner) -> Option<(usize, Job)> {
     let waits = |c: &ShownClip| c.state == ClipState::Waiting;
     let at = a.shown.jobs.iter().position(|j| j.clips.iter().any(waits))?;
@@ -976,7 +947,6 @@ mod tests {
         App::new(folder.join("settings"), folder.join("game"), |_| {}, |_| {})
     }
 
-    /// Two rounds; in the first one, kolt kills twice. Opens the demo.
     fn with_match() -> (tempfile::TempDir, Arc<App>) {
         let (folder, app) = new();
         let mut demo = Sample::new(40000);
@@ -1005,7 +975,6 @@ mod tests {
         app.change_settings(Map::from_iter([("clips".into(), serde_json::to_value(clips).unwrap())]));
     }
 
-    /// The names of the clips in this file.
     fn saved(file: &Path) -> Vec<String> {
         let name = |c: &Clip| c.output.file_name().unwrap().to_string_lossy().into_owned();
         Job::load(file).unwrap().clips.iter().map(name).collect()
@@ -1096,7 +1065,7 @@ mod tests {
         assert_eq!(states(&app)[0].iter().map(|c| c.1).collect::<Vec<_>>(), [ClipState::Ready, ClipState::Waiting]);
 
         let video = app.video(1, 1).unwrap();
-        app.add_jobs(std::slice::from_ref(&video)); // dragged out and dropped again
+        app.add_jobs(std::slice::from_ref(&video));
         assert_eq!(problem(&app), "");
         fs::remove_file(video).unwrap();
         assert!(app.video(1, 1).unwrap_err().contains("render it again"));
@@ -1235,7 +1204,6 @@ mod tests {
         assert_eq!(shown.settings.unfinished, [videos.join("match 2.json")]);
         assert_eq!(fs::read(&own).unwrap(), written);
 
-        // Back to the settings of the first list: the clip returns to it.
         change_clips(&app, |c| c.fps = 60);
         assert_eq!(saved(&videos.join("match.json")), ["r01_kolt_1k.mp4", "r02_brisk_1k.mp4"]);
         assert!(!videos.join("match 2.json").exists());

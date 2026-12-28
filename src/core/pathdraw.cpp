@@ -28,8 +28,7 @@ double Dot(const Vec &a, const Vec &b) { return a.x * b.x + a.y * b.y + a.z * b.
 Spot At(const Vec &v) { return {{v.x, v.y, v.z}}; }
 Vec From(const Spot &s) { return {s.at[0], s.at[1], s.at[2]}; }
 
-// The strokes of a digit in a field that is 1 wide and 2 high.
-const std::vector<std::pair<int, int>> &Strokes(int digit) { // corners: 0 1 bottom, 2 3 middle, 4 5 top
+const std::vector<std::pair<int, int>> &Strokes(int digit) {
     static const std::pair<int, int> all[7] = {{4, 5}, {3, 5}, {1, 3}, {0, 1}, {0, 2}, {2, 4}, {2, 3}};
     static const int shown[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
     static const auto digits = [] {
@@ -42,7 +41,7 @@ const std::vector<std::pair<int, int>> &Strokes(int digit) { // corners: 0 1 bot
     return digits[size_t(digit)];
 }
 
-} // namespace
+}
 
 Scene Build(const Path &path, const Choice &choice) {
     Scene scene;
@@ -86,9 +85,8 @@ Scene Build(const Path &path, const Choice &choice) {
 std::vector<Line> Project(const Scene &scene, const View &view, double aspect, double numbers) {
     const Axes axes = AxesOf(view);
     const Vec eye = Place(view);
-    // The game's field of view is meant for a picture of 4:3 and gets wider with it.
     const double wide = std::tan(view.fov * M_PI / 360) * aspect * 3 / 4, high = wide / aspect;
-    auto seen = [&](const Spot &spot) { // to the right, up, ahead
+    auto seen = [&](const Spot &spot) {
         const Vec d = From(spot) + eye * -1;
         return Vec{-Dot(d, axes.left), Dot(d, axes.up), Dot(d, axes.ahead)};
     };
@@ -127,4 +125,4 @@ std::vector<Line> Project(const Scene &scene, const View &view, double aspect, d
     return lines;
 }
 
-} // namespace pathdraw
+}

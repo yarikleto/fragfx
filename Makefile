@@ -1,6 +1,5 @@
-VERSION  := 0.12.0
+VERSION  := 0.13.0
 GAME_DIR ?= $(HOME)/Library/Application Support/Steam/steamapps/common/csgo legacy
-# CS:GO for macOS is x86_64 only, so everything loaded into it must be too.
 CXXFLAGS := -arch x86_64 -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden \
             -mmacosx-version-min=11.0 -DGL_SILENCE_DEPRECATION -DAFX_VERSION='"$(VERSION)"'
 CORE     := src/core/console.cpp src/core/engine.cpp src/core/encoder.cpp src/core/recorder.cpp \
@@ -9,27 +8,33 @@ CORE     := src/core/console.cpp src/core/engine.cpp src/core/encoder.cpp src/co
             src/core/killfeed.cpp src/core/killrules.cpp src/core/mute.cpp src/core/text.cpp \
             src/core/pathfile.cpp src/core/pathedit.cpp \
             src/core/pathdraw.cpp src/core/overlay.cpp src/core/flight.cpp src/core/views.cpp \
-            $(foreach name,blur cutout exposure framebuffer layering layerpictures layers looks materials owners painting passes players take variables,src/core/$(name).cpp)
+            $(foreach name,blur cutout effectcanvas effectdrawing effects exposure framebuffer glsl layereffects layering layerpictures layers looks materials owners painting passes players presets quad take variables,src/core/$(name).cpp)
 PLATFORM := src/platform/macos/main.cpp src/platform/macos/rebind.cpp src/platform/macos/window.cpp \
-            src/platform/macos/class_table.cpp src/platform/macos/drawing.cpp \
+            src/platform/macos/class_table.cpp src/platform/macos/drawing.cpp src/platform/macos/picture_file.cpp src/platform/macos/second_opengl.cpp \
             src/platform/unix/connection.cpp src/platform/unix/locked_file.cpp
 HEADERS  := $(wildcard src/core/*.h src/platform/*.h src/platform/macos/*.h)
-RUST     := Cargo.toml Cargo.lock $(shell find crates/fragfx crates/fragfx-core -type f)
-# fragfx itself runs natively on both kinds of Mac.
+RUST     := Cargo.toml Cargo.lock $(shell find crates/fragfx crates/fragfx-core third_party -type f)
 RUST_TARGETS := aarch64-apple-darwin x86_64-apple-darwin
 
 all: build/fragfx build/libafx.dylib
 
-# Without it, the released programs name the folders of the Mac that built them.
 RELEASE_ENV := MACOSX_DEPLOYMENT_TARGET=11.0 RUSTFLAGS='--remap-path-prefix=$(CURDIR)=/fragfx --remap-path-prefix=$(HOME)=/home'
 
-build/fragfx: $(RUST) $(foreach name,campath killrules layers looks materials pathfile text,src/core/$(name).cpp src/core/$(name).h) src/core/rotation.h Makefile
+build/fragfx: $(RUST) $(foreach name,campath effects killrules layers looks materials pathfile presets text,src/core/$(name).cpp src/core/$(name).h) src/core/glsl.cpp src/core/effectprogram.h src/core/rotation.h Makefile
 	$(RELEASE_ENV) cargo build --release --locked --package fragfx $(RUST_TARGETS:%=--target %)
 	lipo -create $(RUST_TARGETS:%=build/cargo/%/release/fragfx) -output $@
 
-build/libafx.dylib: $(CORE) $(PLATFORM) $(HEADERS) Makefile
+RESHADE  := $(patsubst third_party/reshade/source/%.cpp,build/reshade/%.o,$(wildcard third_party/reshade/source/*.cpp))
+build/reshade/%.o: third_party/reshade/source/%.cpp $(wildcard third_party/reshade/source/*.hpp third_party/reshade/source/*.inl third_party/stand-ins/*)
+	@mkdir -p build/reshade
+	$(CXX) $(CXXFLAGS) -w -Wno-c++11-narrowing -DNDEBUG -Ithird_party/stand-ins -c $< -o $@
+build/reshade/effect_symbol_table.o: CXXFLAGS += -O1
+EFFECTFLAGS := -isystem third_party/reshade/source
+EFFECTLIBS := -framework OpenGL -framework IOSurface -framework CoreFoundation -framework CoreGraphics -framework ImageIO
+
+build/libafx.dylib: $(CORE) $(PLATFORM) $(HEADERS) $(RESHADE) Makefile
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) -dynamiclib -install_name @rpath/libafx.dylib $(CORE) $(PLATFORM) -framework OpenGL -framework CoreFoundation -lobjc -o $@
+	$(CXX) $(CXXFLAGS) -dynamiclib $(EFFECTFLAGS) -install_name @rpath/libafx.dylib $(CORE) $(PLATFORM) $(RESHADE) $(EFFECTLIBS) -lobjc -o $@
 
 build/console_test: tests/console_test.cpp src/core/console.cpp $(HEADERS) Makefile
 	@mkdir -p build
@@ -58,10 +63,10 @@ build/camera_test: tests/camera_test.cpp $(CAMERA) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/camera_test.cpp $(CAMERA) -o $@
 
-CONTROL := $(foreach name,control campath flight killrules layers looks materials pathfile text,src/core/$(name).cpp) src/platform/unix/connection.cpp
-build/control_test: tests/control_test.cpp $(CONTROL) $(HEADERS) Makefile
+CONTROL := $(foreach name,campath control effects flight glsl killrules layers looks materials pathfile presets text,src/core/$(name).cpp) src/platform/unix/connection.cpp
+build/control_test: tests/control_test.cpp $(CONTROL) $(RESHADE) $(HEADERS) Makefile
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) tests/control_test.cpp $(CONTROL) -o $@
+	$(CXX) $(CXXFLAGS) $(EFFECTFLAGS) tests/control_test.cpp $(CONTROL) $(RESHADE) -o $@
 
 build/note_test: tests/note_test.cpp src/core/note.cpp src/platform/unix/locked_file.cpp $(HEADERS) Makefile
 	@mkdir -p build
@@ -71,7 +76,7 @@ build/class_table_test.dylib: tests/class_table_test.cpp src/platform/macos/clas
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/class_table_test.cpp src/platform/macos/class_table.cpp -o $@
 
-LAYERS := $(foreach name,killrules layers looks materials text,src/core/$(name).cpp)
+LAYERS := $(foreach name,killrules layers looks materials presets text,src/core/$(name).cpp)
 build/layers_test: tests/layers_test.cpp $(LAYERS) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/layers_test.cpp $(LAYERS) -o $@
@@ -81,25 +86,35 @@ build/looks_test: tests/looks_test.cpp $(LOOKS) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/looks_test.cpp $(LOOKS) -o $@
 
-BLUR := $(foreach name,blur framebuffer killrules looks materials text,src/core/$(name).cpp)
+BLUR := $(foreach name,blur framebuffer killrules looks materials quad text,src/core/$(name).cpp)
 build/blur_test: tests/blur_test.cpp $(BLUR) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/blur_test.cpp $(BLUR) -framework OpenGL -o $@
 
-CUTOUT := $(foreach name,cutout killrules layerpictures layers looks materials text,src/core/$(name).cpp)
+EFFECTS := $(foreach name,effects glsl killrules looks materials presets text,src/core/$(name).cpp)
+build/effects_test: tests/effects_test.cpp $(EFFECTS) $(RESHADE) $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(EFFECTFLAGS) tests/effects_test.cpp $(EFFECTS) $(RESHADE) -o $@
+
+EFFECTCANVAS := src/core/effectcanvas.cpp src/platform/macos/second_opengl.cpp src/platform/macos/picture_file.cpp
+build/effectcanvas_test: tests/effectcanvas_test.cpp $(EFFECTCANVAS) $(EFFECTS) $(RESHADE) $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(EFFECTFLAGS) tests/effectcanvas_test.cpp $(EFFECTCANVAS) $(EFFECTS) $(RESHADE) $(EFFECTLIBS) -o $@
+
+CUTOUT := $(foreach name,cutout killrules layerpictures layers looks materials presets text,src/core/$(name).cpp)
 build/cutout_test: tests/cutout_test.cpp $(CUTOUT) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/cutout_test.cpp $(CUTOUT) -o $@
 
-TAKE := $(foreach name,cutout encoder killrules layerpictures layers looks materials note take text,src/core/$(name).cpp) src/platform/unix/locked_file.cpp
+TAKE := $(foreach name,cutout encoder killrules layerpictures layers looks materials note presets take text,src/core/$(name).cpp) src/platform/unix/locked_file.cpp
 build/take_test: tests/take_test.cpp $(TAKE) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/take_test.cpp $(TAKE) -o $@
 
-DRAWING := $(foreach name,blur cutout exposure framebuffer killrules layers looks materials owners painting passes players text variables,src/core/$(name).cpp) $(foreach name,class_table drawing rebind,src/platform/macos/$(name).cpp)
-build/drawing_test: tests/drawing_test.cpp $(DRAWING) $(HEADERS) Makefile
+DRAWING := $(foreach name,blur cutout effectcanvas effectdrawing effects exposure framebuffer glsl killrules layers looks materials owners painting passes players presets quad text variables,src/core/$(name).cpp) $(foreach name,class_table drawing picture_file rebind second_opengl,src/platform/macos/$(name).cpp)
+build/drawing_test: tests/drawing_test.cpp $(DRAWING) $(RESHADE) $(HEADERS) Makefile
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) tests/drawing_test.cpp $(DRAWING) -framework OpenGL -o $@
+	$(CXX) $(CXXFLAGS) $(EFFECTFLAGS) tests/drawing_test.cpp $(DRAWING) $(RESHADE) $(EFFECTLIBS) -o $@
 
 CLEAN := $(foreach name,killfeed killrules mute players text,src/core/$(name).cpp)
 build/clean_test: tests/clean_test.cpp $(CLEAN) $(HEADERS) Makefile
@@ -110,16 +125,13 @@ build/fake_game: tests/fake_game.c Makefile
 	@mkdir -p build
 	$(CC) -arch x86_64 -Wall -Wextra tests/fake_game.c -o $@
 
-# What both downloads contain.
 PACKAGE := build/package/fragfx
 
-# Tests that need neither the game nor a window. All tests can run at the same time: make -j test
-CHECKS := check-core check-soundtrack check-campath check-flight check-camera check-control check-class-table check-clean check-layers check-looks check-blur check-cutout check-take check-note check-render check-encoder check-launcher
+CHECKS := check-core check-soundtrack check-campath check-flight check-camera check-control check-class-table check-clean check-layers check-looks check-blur check-effects check-effectcanvas check-cutout check-take check-note check-render check-encoder check-launcher
 check: $(CHECKS)
 
 check-core:
 	cargo test --quiet --locked --package fragfx-core
-# The app only compiles with the files that go into it.
 check-app: $(PACKAGE)/THIRD-PARTY-LICENSES.txt
 	node --test tests/rules_test.ts
 	cd app && npm run build
@@ -144,6 +156,10 @@ check-looks: build/looks_test
 	./build/looks_test
 check-blur: build/blur_test
 	./build/blur_test
+check-effects: build/effects_test
+	./build/effects_test
+check-effectcanvas: build/effectcanvas_test
+	./build/effectcanvas_test
 check-cutout: build/cutout_test
 	./build/cutout_test
 check-take: build/take_test
@@ -157,7 +173,6 @@ check-encoder: build/encoder_test
 check-launcher: all build/fake_game build/note_test
 	./tests/launcher_test.sh
 
-# The other tests use the installed game's files, but do not open its window.
 test: check check-app test-console test-drawing test-guard
 
 test-console: build/console_test
@@ -167,12 +182,11 @@ test-drawing: build/drawing_test
 test-guard: all
 	GAME_DIR="$(GAME_DIR)" ./tests/guard_test.sh
 
-# The files of a release. docs/.vitepress/release.js and .github/release.sh know these names too.
 CLI  := build/dist/fragfx-cli-$(VERSION)-macos.tar.gz
 DMG  := build/dist/FragFX-$(VERSION)-macos.dmg
 dist: $(CLI) $(DMG)
 
-$(PACKAGE)/THIRD-PARTY-LICENSES.txt: build/fragfx build/libafx.dylib LICENSE licenses/licenses.py app/node_modules
+$(PACKAGE)/THIRD-PARTY-LICENSES.txt: build/fragfx build/libafx.dylib LICENSE licenses/licenses.py third_party/reshade/LICENSE.md app/node_modules
 	rm -rf build/package
 	mkdir -p $(PACKAGE)
 	cp build/fragfx build/libafx.dylib LICENSE $(PACKAGE)
@@ -187,7 +201,6 @@ app/node_modules: app/package-lock.json
 	cd app && npm ci --no-audit --no-fund
 	touch $@
 
-# make app builds FragFX.app only for this Mac, which is quicker.
 APP_FILES := $(shell find app ui crates/fragfx-app -type f -not -path '*/node_modules/*' -not -path '*/gen/*')
 TAURI     := cd crates/fragfx-app && $(RELEASE_ENV) ../../app/node_modules/.bin/tauri build --ci --config '{"version":"$(VERSION)"}'
 app: $(PACKAGE)/THIRD-PARTY-LICENSES.txt

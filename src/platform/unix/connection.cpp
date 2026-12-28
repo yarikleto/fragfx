@@ -36,7 +36,7 @@ long Outcome(ssize_t done, bool zeroIsEnd) {
     return done == 0 && !zeroIsEnd ? 0 : -1;
 }
 
-} // namespace
+}
 
 namespace platform {
 
@@ -46,7 +46,6 @@ int Listen(const std::string &address, std::string &error) {
     if (address.size() >= sizeof name.sun_path) return error = address + " is too long", kNone;
     memcpy(name.sun_path, address.c_str(), address.size());
 
-    // Only one game runs at a time, so a socket that is there was left behind by a crash.
     struct stat st;
     if (!lstat(address.c_str(), &st) && S_ISSOCK(st.st_mode)) unlink(address.c_str());
 
@@ -86,4 +85,4 @@ void StopListening(int listener, const std::string &address) {
     unlink(address.c_str());
 }
 
-} // namespace platform
+}

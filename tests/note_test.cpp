@@ -39,7 +39,6 @@ static note::Files Files(const std::string &video, bool keep) {
     return {{{keep ? video : "", video + ".part-video", video + ".part"}}, {video + ".part-log", video + ".wav", video + ".part-sound"}};
 }
 
-// Behaves like a game that records, until it is killed.
 static int Hold(const char *video) {
     note::Write(Files(video, true));
     puts("holding");

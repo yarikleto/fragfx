@@ -1,7 +1,25 @@
-//! Takes the version from Makefile, and compiles the rules for camera paths, kills and layers that the game library also uses.
 use std::fs;
 
-const SHARED: [&str; 7] = ["campath", "killrules", "layers", "looks", "materials", "pathfile", "text"];
+const SHARED: [&str; 9] =
+    ["campath", "effects", "killrules", "layers", "looks", "materials", "pathfile", "presets", "text"];
+const HEADERS: [&str; 2] = ["effectprogram", "rotation"];
+const SLOW_TO_OPTIMIZE: &str = "effect_symbol_table.cpp";
+
+fn compile_reshade(root: &str) {
+    let folder = format!("{root}/third_party/reshade/source");
+    let files = fs::read_dir(&folder).expect("third_party/reshade").map(|file| file.unwrap().path());
+    let (slow, usual): (Vec<_>, Vec<_>) = files
+        .filter(|file| file.extension().is_some_and(|e| e == "cpp"))
+        .partition(|file| file.ends_with(SLOW_TO_OPTIMIZE));
+    let build = || {
+        let mut build = cc::Build::new();
+        build.cpp(true).std("c++17").warnings(false).flag("-w").flag("-Wno-c++11-narrowing").define("NDEBUG", None);
+        build.include(format!("{root}/third_party/stand-ins"));
+        build
+    };
+    build().files(usual).compile("reshade");
+    build().files(slow).opt_level(1).compile("reshade-symbols");
+}
 
 fn main() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -17,18 +35,23 @@ fn main() {
         .cpp(true)
         .std("c++17")
         .include(&core)
+        .flag(format!("-isystem{root}/third_party/reshade/source"))
         .files(["src/campath.cpp", "src/killrules.cpp", "src/layers.cpp"])
+        .file(format!("{core}/glsl.cpp"))
         .files(SHARED.map(|name| format!("{core}/{name}.cpp")))
         .compile("shared");
+    compile_reshade(root);
     let sources = SHARED.iter().flat_map(|name| [format!("src/core/{name}.cpp"), format!("src/core/{name}.h")]);
+    let headers = HEADERS.map(|name| format!("src/core/{name}.h"));
     let own = [
         "Makefile",
-        "src/core/rotation.h",
+        "third_party",
+        "src/core/glsl.cpp",
         "crates/fragfx-core/src/campath.cpp",
         "crates/fragfx-core/src/killrules.cpp",
         "crates/fragfx-core/src/layers.cpp",
     ];
-    for file in sources.chain(own.map(String::from)) {
+    for file in sources.chain(headers).chain(own.map(String::from)) {
         println!("cargo:rerun-if-changed={root}/{file}");
     }
 }

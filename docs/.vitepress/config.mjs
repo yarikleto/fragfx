@@ -3,7 +3,6 @@ import { defineConfig } from 'vitepress'
 import { readCommands, readHlaeCommands, release } from './source.mjs'
 
 const repo = `https://github.com/${process.env.GITHUB_REPOSITORY ?? 'yarikleto/fragfx'}`
-// The public address; the workflow gets it from GitHub Pages. Local builds and pull requests do not need one.
 const site = process.env.SITE_URL && `${process.env.SITE_URL.replace(/\/$/, '')}/`
 const hlae = readHlaeCommands()
 const base = site ? new URL(site).pathname : '/'
@@ -18,13 +17,11 @@ export default defineConfig({
     plugins: [tailwindcss()],
     define: { __RELEASE__: JSON.stringify(release) },
     esbuild: { jsx: 'automatic' },
-    // The glass in ui/ has no packages of its own.
     resolve: { dedupe: ['react', 'react-dom', '@ui-sdk/core', '@ui-sdk/react'] },
     server: { fs: { allow: ['..'] } },
   },
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }]],
   sitemap: site ? { hostname: site } : undefined,
-  // What search engines and link previews show.
   transformHead({ pageData, title, description }) {
     if (!site || pageData.isNotFound) return []
     const url = site + pageData.relativePath.replace(/(index)?\.md$/, '')
@@ -72,6 +69,7 @@ export default defineConfig({
           { text: 'Your First Recording', link: '/guides/first-recording' },
           { text: 'A Name Behind a Player', link: '/guides/name-behind-a-player' },
           { text: 'One Player in Color', link: '/guides/one-player-in-color' },
+          { text: 'Effects from ReShade Presets', link: '/guides/reshade-effects' },
           { text: 'Render Many Clips', link: '/guides/render-jobs' },
           { text: 'Coming from HLAE', link: '/guides/from-hlae' },
           { text: 'HLAE on macOS and Linux', link: '/guides/hlae-on-macos-and-linux' },
@@ -105,7 +103,6 @@ export default defineConfig({
     search: {
       provider: 'local',
       options: {
-        // The HLAE pages are filled from data, so the search would not find their commands by itself.
         async _render(source, env, md) {
           const html = md.render(source, env)
           if (env.frontmatter?.search === false) return ''

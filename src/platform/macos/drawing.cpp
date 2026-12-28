@@ -82,7 +82,7 @@ template <typename F> bool ReplaceIn(const char *file, const char *symbol, F rep
     return found > 0;
 }
 
-} // namespace
+}
 
 namespace platform {
 
@@ -118,4 +118,4 @@ bool ReplaceOpenGl(const char *name, void *replacement, void **original) {
     return true;
 }
 
-} // namespace platform
+}

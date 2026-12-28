@@ -1,5 +1,4 @@
 <script setup>
-// The commands of the original HLAE for one game, from docs/commands/hlae/<game>.json.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const props = defineProps({ commands: Array })
@@ -18,7 +17,6 @@ const query = ref('')
 const words = computed(() => query.value.toLowerCase().split(/\s+/).filter(Boolean))
 const shown = computed(() => all.value.filter((c) => words.value.every((w) => c.text.includes(w))))
 
-// A link such as #mirv_fov opens that command.
 const opened = ref(new Set())
 const openLinked = () => {
   const name = decodeURIComponent(location.hash.slice(1))

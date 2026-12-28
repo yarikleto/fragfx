@@ -1,4 +1,3 @@
-// The list of layers and what the game has to draw for it, without the game.
 #include "../src/core/layers.h"
 #include "../src/core/materials.h"
 #include "../src/core/text.h"
@@ -112,6 +111,17 @@ int main() {
     Works(list, "rule add mask player=watched look=cover", "clean; mask [player=watched look=cover]; hud");
     Refused(list, "rule add hud look=hide", "hud layer has no rules");
     Expect("kinds with rules", HasRules(Kind::Clean) && HasRules(Kind::Depth) && !HasRules(Kind::Hud));
+    Works(list, "remove all", "");
+    Works(list, "add clean", "clean");
+    Works(list, "set clean effects \"/my presets/film.ini\"", "clean effects=\"/my presets/film.ini\"");
+    list[0].effects.changes = {{"Add.fx", "Amount", "0.5"}};
+    Works(list, "set clean bloom off", "clean bloom=off effects=\"/my presets/film.ini\" change=\"Add.fx Amount 0.5\"");
+    Works(list, "set clean effects /b.ini", "clean bloom=off effects=\"/b.ini\"");
+    Works(list, "set clean effects off", "clean bloom=off");
+    Works(list, "add mask", "clean bloom=off; mask");
+    Refused(list, "set mask effects /b.ini", "record, weapon");
+    Refused(list, "set clean effects \"\"", "path of a preset");
+    Expect("kinds with effects", HasEffects(Kind::Clean) && HasEffects(Kind::World) && !HasEffects(Kind::Players));
     list.clear();
 
     std::string error;
@@ -123,6 +133,11 @@ int main() {
     const std::string withRules = "clean name=\"a [b]\" blur=on [material=\"a b*\" team=ct tint=#ff0000 opacity=0.5] [look=hide]";
     List again;
     Expect("reads rules it wrote", Read(again, withRules, error) && Write(again[0]) == withRules);
+    const std::string withEffects = "world effects=\"/a [b]/film.ini\" folder=\"/more effects\" change=\"Add@Add.fx off\" change=\"My Add.fx Shade 1,0.5,0\" [part=map look=hide]";
+    again.clear();
+    Expect("reads effects it wrote", Read(again, withEffects, error) && Write(again[0]) == withEffects && again[0].effects.changes.size() == 2 && again[0].effects.changes[1].effect == "My Add.fx");
+    for (const auto &[line, part] : {std::pair{"clean name=b change=\"Add.fx Amount 1\"", "need a preset"}, {"clean name=b effects=/a.ini change=Add", "not a change"}, {"hud effects=/a.ini", "settings"}})
+        Expect(std::string("does not read ") + line + ": " + error, !Read(again, line, error) && again.size() == 1 && error.find(part) != std::string::npos);
     Expect("every kind has a value for every setting", [] {
         for (const std::string &kind : KindNames()) {
             List one;
@@ -156,11 +171,13 @@ int main() {
     Expect("the same look twice is drawn once", Passes("clean" + kLook + " , clean name=b weapon=on" + kLook) == 1);
     Expect("another look is not", Passes("clean" + kLook + " , clean name=b [part=sky look=hide]") == 2);
     Expect("distances of a blur that is off change nothing", Passes("clean sharp-to=400") == 0 && Passes("clean blur=on sharp-to=400 , clean name=b blur=on") == 2);
+    Expect("effects cost no drawing", Passes("clean effects=/a.ini , clean name=b , world effects=/a.ini , world name=c") == 1);
+    Expect("effects under the HUD do", Passes("clean effects=/a.ini hud=on") == 1 && Passes("clean effects=/a.ini hud=on , clean name=b effects=/b.ini hud=on") == 2);
     List some;
     for (const char *line : {"clean", "hud record=off", "world"}) Read(some, line, error);
     Expect("layers only for looking at are not drawn for a recording", Drawings(some) == 2 && Recorded(some).size() == 2 && Drawings({some[1]}) == 1);
     using materials::Class;
-    const struct { const char *name, *group, *shader; Class expected; } kMaterials[] = { // as the game has them
+    const struct { const char *name, *group, *shader; Class expected; } kMaterials[] = {
         {"buildings/trim10", "World textures", "LightmappedGeneric", Class::World},
         {"effects/metalrail011a", "World textures", "LightmappedGeneric", Class::World},
         {"models/props/de_vertigo/fanblade", "Model textures", "VertexLitGeneric", Class::World},
@@ -186,6 +203,9 @@ int main() {
         std::string why;
         for (const char *line : {"clean", "mask [part=map look=hide]"}) Read(both, line, why);
         Read(one, "mask [part=map look=hide]", why);
+        List plain, withEffects, others;
+        for (const auto &[into, line] : {std::pair{&plain, "clean"}, {&withEffects, "clean effects=/a.ini"}, {&others, "clean effects=/a.ini change=\"a.fx b 1\""}}) Read(*into, line, why);
+        if (!MakePlan(withEffects).Has(MakePlan(plain)) || MakePlan(plain).Has(MakePlan(withEffects)) || MakePlan(others).Has(MakePlan(withEffects))) return false;
         return MakePlan(both).Has(MakePlan(one)) && !MakePlan(one).Has(MakePlan(both)) && MakePlan(one).Find(one[0].look) && !MakePlan({}).Find(one[0].look);
     }());
     return g_failed != 0;

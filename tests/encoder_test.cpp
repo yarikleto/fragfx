@@ -1,22 +1,17 @@
-// Encodes without the game.
-// Usage: encoder_test <output.mov> [frames] [crf] [speed]
-//        encoder_test values <transparent|gray|exr> <output>   writes one frame of 64x48 with known values
-//        encoder_test mux <video> <wav> <output.mov> <seconds> <slow>
 #include "../src/core/encoder.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
-// Each half of the picture, the lower one first, has 8 areas of 8 x 24 pixels with the values that encoder_test.sh expects.
 static int Values(const std::string &what, const std::string &out) {
     const int w = 64, h = 48;
     std::vector<uint16_t> shades, straight;
     std::vector<float> distances;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-            const int step = (y < h / 2 ? 0 : 8) + x / 8; // 0 to 15
+            const int step = (y < h / 2 ? 0 : 8) + x / 8;
             const uint16_t value = uint16_t(step * 4369);
-            const uint16_t covers = uint16_t(step * 68); // of 1023
+            const uint16_t covers = uint16_t(step * 68);
             shades.push_back(uint16_t(64 + step * 876 / 15));
             for (uint16_t v : {uint16_t(65535), value, uint16_t(65535 - value), uint16_t(covers << 6 | covers >> 4)}) straight.push_back(v);
             distances.push_back(float(step) * 1234.567f + 0.001f);
@@ -51,7 +46,7 @@ int main(int argc, char **argv) {
     std::vector<unsigned char> px(w * h * 4);
     bool ok = !ffmpeg.empty() && pipe.Open(ffmpeg, out, out + ".log", w, h, 60, encoder::Preset::H264, quality, error);
     for (int f = 0; ok && f < frames; f++) {
-        for (int i = 0; i < w * h; i++) { // top half red, bottom half blue, in bottom-up BGRA
+        for (int i = 0; i < w * h; i++) {
             bool top = i >= w * h / 2;
             px[i * 4] = top ? 0 : 255, px[i * 4 + 1] = i % w > w / 2 ? rand() % 256 : 0, px[i * 4 + 2] = top ? 255 : 0, px[i * 4 + 3] = 255;
         }

@@ -5,22 +5,19 @@ import { newStep, studio, studioFinish, studioLatest, studioNow, useStudio, type
 export const roundAt = (match: Match, tick: number) => match.rounds.findLast((r) => r.start <= tick) ?? match.rounds[0]
 export const playerOf = (match: Match, steamId?: string) => (steamId ? match.players.find((p) => p.steamId === steamId) : undefined)
 
-/** Minutes, seconds and tenths. */
 export function clock(seconds: number) {
   const tenths = Math.round(Math.abs(seconds) * 10)
   return `${seconds < 0 && tenths ? '-' : ''}${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}.${tenths % 10}`
 }
 
-const SHORTEST = 4, LONGEST = 180 // seconds that the timeline shows
+const SHORTEST = 4, LONGEST = 180
 
 export type View = ReturnType<typeof useView>
 
-/** The part of the demo that the timeline shows. */
 export function useView(match: Match) {
   const { ticks, tickrate } = match
   const [span, setSpan] = useState(24 * tickrate)
   const [from, setFrom] = useState(() => (studioNow()?.game.tick ?? 0) - 6 * tickrate)
-  /** Where the game is going. */
   const [aim, setAim] = useState<number>()
   const aimNow = useRef(aim)
   aimNow.current = aim
@@ -55,7 +52,6 @@ export function Timeline({ match, view, path, range, onJump }: {
   const { from, span } = view
   const { tickrate } = match
   const lanes = useRef<HTMLDivElement>(null)
-  /** What is being dragged, until the game has it. */
   const [drafts, setDrafts] = useState<{ playhead?: number; points?: Point[]; range?: Range; band?: Range }>({})
   const { points } = path
   const shownPoints = drafts.points ?? points
@@ -109,7 +105,6 @@ export function Timeline({ match, view, path, range, onJump }: {
   }
   const setPoints = (next: Point[], step: number) => ({ do: 'setPath', path: { ...path, points: next }, step }) as const
   const only = (at: number) => points.map((p, i) => ({ ...p, selected: i === at }))
-  /** Moves the point, and with it all selected ones if it is one of them. With Shift it is only added or taken out. */
   const dragPoint = (e: ReactPointerEvent, at: number) => {
     const step = newStep()
     if (e.shiftKey) {
@@ -138,7 +133,6 @@ export function Timeline({ match, view, path, range, onJump }: {
       setDrafts({})
     })
   }
-  /** Over the empty part of the path: a drag selects, a click moves the playhead and ends the selection. */
   const dragBand = (e: ReactPointerEvent) => {
     let band: Range | undefined
     const more = e.shiftKey, start = drag(e, (to) => {

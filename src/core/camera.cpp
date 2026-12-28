@@ -30,28 +30,26 @@ using Words = std::vector<std::string>;
 enum class Mode { Off, Free, Path };
 Mode g_mode = Mode::Off;
 bool g_available = false;
-View g_view;       // what the camera shows, or the game's own view while it is off
-int g_oldMode = 0; // the spectator mode to return to
+View g_view;
+int g_oldMode = 0;
 int g_notPlaying = 0;
-campath::Path g_edited, g_played; // the user's path; the path of a job
+campath::Path g_edited, g_played;
 bool g_followEdited = false;
 int g_version = 0, g_pathDemo = 0;
 flight::Camera g_flight;
 int g_flightVersion = 0;
-std::map<std::string, pathfile::Views> g_viewsOf; // by map
+std::map<std::string, pathfile::Views> g_viewsOf;
 std::string g_map;
 int g_viewsVersion = 0;
 pathdraw::Choice g_drawing;
 std::chrono::steady_clock::time_point g_lastFrame;
 
 double g_pictureTick = 0;
-// After going to a point the demo is a little before or after it. Until it moves, its time is that of the point.
 struct {
     std::optional<double> tick;
     int landed = -1;
 } g_atPoint;
 
-// SDL scancodes. Everything else still reaches the game, so the console key and key bindings keep working.
 constexpr struct { int code; flight::Key key; } kFlyKeys[] = {
     {26, flight::kForward},   {22, flight::kBack},     {4, flight::kLeft},      {7, flight::kRight},      {44, flight::kUp},
     {6, flight::kDown},       {82, flight::kLookUp},   {81, flight::kLookDown}, {80, flight::kLookLeft},  {79, flight::kLookRight},
@@ -59,7 +57,7 @@ constexpr struct { int code; flight::Key key; } kFlyKeys[] = {
 };
 constexpr int kShift = 225;
 enum ActionKey { kK = 14, kL = 15, kV = 25, kReturn = 40 };
-bool g_held[256]; // camera keys that are down and were kept from the game
+bool g_held[256];
 bool g_heldButton[8];
 
 double Clamp(double v, double low, double high) { return std::max(low, std::min(high, v)); }
@@ -92,7 +90,7 @@ void Fly() {
     const auto now = std::chrono::steady_clock::now();
     double seconds = std::min(0.1, std::chrono::duration<double>(now - g_lastFrame).count());
     g_lastFrame = now;
-    if (const double movie = recorder::FrameSeconds()) seconds = movie; // even movement in the video, however slow it renders
+    if (const double movie = recorder::FrameSeconds()) seconds = movie;
     g_flight.Fly(Held(), seconds);
     g_view = g_flight.Shown();
 }
@@ -105,7 +103,6 @@ void UpdateTime() {
     if (!demo.paused || demo.tick != g_atPoint.landed) g_atPoint = {};
 }
 
-// The path is planned in the paused demo or from outside, and only disturbs while it plays.
 void DrawPath(const float *position, const float *angles, float fov) {
     const engine::Demo demo = engine::GetDemo();
     const bool playing = g_mode == Mode::Path && !demo.paused && !PathLeavesView();
@@ -124,7 +121,7 @@ void DrawPath(const float *position, const float *angles, float fov) {
 
 bool OnView(float *position, float *angles, float *fov) {
     static bool ours = false;
-    if (fov) { // the picture; the same view is then used for the sound
+    if (fov) {
         UpdateTime();
         if (g_mode == Mode::Free) Fly();
         ours = g_mode != Mode::Off && !PathLeavesView();
@@ -201,7 +198,6 @@ void PathChanged() {
     if (g_mode == Mode::Path && g_followEdited && g_edited.points.size() < campath::kMinPoints) EnterMode(Mode::Free);
 }
 
-// A new point gets a whole tick, so that adding again at the same place replaces it.
 double NowForPoint() { return g_atPoint.tick.value_or(std::max(0.0, std::floor(g_pictureTick + 0.5))); }
 
 std::string AddPoint() {
@@ -311,7 +307,6 @@ std::string SettingCommand(const Words &words) {
     return "";
 }
 
-// Puts the camera to three numbers, of which * keeps one.
 std::string AimCommand(const Words &words) {
     const bool position = words[0] == "position";
     if (words.size() != 4) return position ? "Usage: afx_cam position <x>|* <y>|* <z>|*" : "Usage: afx_cam angles <pitch>|* <yaw>|* <roll>|*";
@@ -379,7 +374,7 @@ void FollowMap() {
     g_viewsVersion++;
 }
 
-} // namespace
+}
 
 namespace camera {
 
@@ -390,11 +385,8 @@ void OnTick() {
     FollowMap();
     if (!demo.playing) overlay::Clear();
     if (g_mode == Mode::Off) return;
-    // Jumping back in a demo loads it again, so only a longer absence means that it was closed.
     g_notPlaying = demo.playing ? 0 : g_notPlaying + 1;
     if (g_notPlaying > 300) return Off();
-    // Chase mode is the one in which the watched player has a body. The game changes it by itself, for example
-    // when that player dies. Commands run in the next pass, so do not repeat them in every one.
     static int pause = 0;
     static bool left = false;
     const bool leaves = PathLeavesView();
@@ -414,7 +406,7 @@ bool OnEvent(const void *sdlEvent) {
     const uint32_t type = uint32_t(number(0));
     const bool flying = g_mode == Mode::Free && engine::HasInput();
     switch (type) {
-    case 0x300: case 0x301: { // key down, key up
+    case 0x300: case 0x301: {
         const int key = number(16);
         if (key == kK || key == kL || key == kV || key == kReturn) {
             if (type == 0x301) return std::exchange(g_held[key], false);
@@ -423,19 +415,18 @@ bool OnEvent(const void *sdlEvent) {
             return ours && (g_held[key] = Act(key));
         }
         if (key != kShift && std::none_of(std::begin(kFlyKeys), std::end(kFlyKeys), [&](const auto &k) { return k.code == key; })) return false;
-        // A release goes to whoever got the press.
         if (type == 0x301) return std::exchange(g_held[key], false);
         return flying && (g_held[key] = true);
     }
-    case 0x400: // mouse moved
+    case 0x400:
         if (flying) g_flight.Mouse(Held(), number(28), number(32), Sensitivity());
         return flying;
-    case 0x401: case 0x402: { // mouse button down, up: they would change the watched player
+    case 0x401: case 0x402: {
         bool &held = g_heldButton[event[16] & 7];
         if (type == 0x402) return std::exchange(held, false);
         return flying && (held = true);
     }
-    case 0x403: // wheel
+    case 0x403:
         if (flying) g_flight.Wheel(Held(), number(20));
         return flying;
     }
@@ -519,7 +510,6 @@ Status GetStatus() {
 }
 
 std::string Command(const sdk::CCommand &args) {
-    // The game would take words apart at signs like : or '.
     const Words words = text::Words(args.AllArgs());
     const std::string verb = words.empty() ? "" : words[0];
     const Words rest(words.begin() + !words.empty(), words.end());
@@ -533,7 +523,7 @@ std::string Command(const sdk::CCommand &args) {
     if (verb == "off" && rest.empty()) return Off(), "";
     if (verb == "on" && rest.empty()) {
         if (!DemoIsPlaying()) return "play a demo first.";
-        EnterMode(Mode::Free); // from the view on screen, which may be a path's
+        EnterMode(Mode::Free);
         return "";
     }
     if (verb == "set") return SettingCommand(rest);
@@ -583,4 +573,4 @@ std::string PathCommand(const sdk::CCommand &args) {
     return "";
 }
 
-} // namespace camera
+}

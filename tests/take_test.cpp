@@ -1,4 +1,3 @@
-// Records a video and its layers with ffmpeg, but without the game. Every check has a new folder in /tmp.
 #include "../src/core/layerpictures.h"
 #include "../src/core/take.h"
 #include <cstdio>
@@ -56,7 +55,6 @@ static std::string Probe(const std::string &file) {
 static size_t FrameSize(Preset preset) {
     return kWidth * kHeight * (preset == Preset::Transparent ? 8 : preset == Preset::Gray ? 2 : 4);
 }
-// Returns why it ended early.
 static std::string Record(take::Take &take, size_t tracks, int frames) {
     std::string error;
     if (!take.Open(int(kWidth), int(kHeight), error)) return error;
@@ -67,14 +65,12 @@ static std::string Record(take::Take &take, size_t tracks, int frames) {
         if (!take.WriteFrame(pictures, error)) return error;
     return "";
 }
-// Works like ffmpeg, but fails when it completes a file.
 static std::string FailsToComplete(const std::string &folder) {
     const std::string path = folder + ".ffmpeg";
     std::ofstream(path) << "#!/bin/bash\ncase \"$*\" in *pipe:0*) exec \"" << encoder::Ffmpeg() << "\" \"$@\";; esac\nexit 228\n";
     chmod(path.c_str(), 0755);
     return path;
 }
-// Works like ffmpeg, but the disk is full for one of the files.
 static std::string FullDiskFor(const std::string &folder, const std::string &file) {
     const std::string path = folder + ".ffmpeg";
     std::ofstream(path) << "#!/bin/bash\ncase \"$*\" in *pipe:0*\"" << file
