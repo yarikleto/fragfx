@@ -167,6 +167,28 @@ The first layer has only the player of the clip, the second one shows everybody 
 
 `"player": "clip"` is the player whose number stands in the clip, so one list of layers fits all clips. A clip with a `camera` has no such player. Write a SteamID64 there. `variables` can be names and values in curly brackets, as here, or a text as in the console.
 
+#### Effects in layers <Badge type="warning" text="experimental" />
+
+Layers of the kinds `clean` and `world` can use [effects from a ReShade preset](/guides/reshade-effects):
+
+```json
+"layers": [
+  { "kind": "clean", "name": "film", "effects": "film.ini",
+    "effect_folders": ["effects"],
+    "effect_changes": ["FilmGrain@FilmGrain.fx on", "Vignette.fx Amount -0.5"] }
+]
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `effects` | The file of the preset |
+| `effect_folders` | Folders with effect files. FragFX also looks next to the preset |
+| `effect_changes` | Changes for this layer, if you want some: an effect with its file and `on` or `off`, or an effect file, a setting and its value |
+
+A path that does not start with `/` begins at the folder of the job file. If the preset is missing, the CLI does not start the game and names the clip, and the app shows the clip as failed. If a single effect cannot be used, FragFX says so and records the clip without it. `fragfx render --check` tells you the same without rendering.
+
+#### Layers for all clips
+
 `layers` can also stand beside `clips`. Then it is for all clips, except those with a list of their own. `"layers": []` gives a clip none.
 
 A clip is finished only when all its files are there. If something goes wrong, none of them stays.

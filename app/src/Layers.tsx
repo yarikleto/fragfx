@@ -1,13 +1,14 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Player } from './backend'
+import { Effects, targetOfChange } from './Effects'
 import { Looks, type Hit } from './Looks'
 import { Check, Choice, Icon, Slider, TextField } from './parts'
 import { targetOf, type Rule } from './rules'
 
 export type { Rule }
-export type Layer = { kind: string; name?: string; rules?: Rule[] } & Partial<Record<Setting, string>>
-type Setting = 'record' | 'hud' | 'weapon' | 'background' | 'alpha' | 'near' | 'far' | 'curve' | 'as' | 'bloom' | 'blur' | 'sharp-from' | 'sharp-to' | 'blurred-until' | 'blurred-from' | 'blur-size' | 'smoke-veil' | 'hidden-parts' | 'variables'
+export type Layer = { kind: string; name?: string; rules?: Rule[]; effect_folders?: string[]; effect_changes?: string[] } & Partial<Record<Setting, string>>
+type Setting = 'record' | 'hud' | 'weapon' | 'background' | 'alpha' | 'near' | 'far' | 'curve' | 'as' | 'bloom' | 'blur' | 'sharp-from' | 'sharp-to' | 'blurred-until' | 'blurred-from' | 'blur-size' | 'smoke-veil' | 'hidden-parts' | 'variables' | 'effects'
 
 const names: Record<string, [string, string]> = {
   clean: ['No HUD', 'The usual picture without the HUD'],
@@ -85,7 +86,7 @@ export function Layers({ layers: taken, drawings, shown, players, watched, free,
     const next = Object.entries({ ...layer, ...part }).filter(([name, value]) => name === 'kind' || (value !== undefined && value !== usual[name as Setting] && !(name === 'name' && value === layer.kind)))
     const changed = Object.fromEntries(next) as Layer
     setOpen([nameOf(layer), nameOf(changed)])
-    return tell(layers.map((l) => (l === layer ? changed : l)), JSON.stringify([nameOf(layer), Object.keys(part), part.rules?.map(targetOf)]))
+    return tell(layers.map((l) => (l === layer ? changed : l)), JSON.stringify([nameOf(layer), Object.keys(part), part.rules?.map(targetOf), part.effect_changes?.map(targetOfChange)]))
   }
   const remove = (layer: Layer) => {
     if (shown === nameOf(layer)) onShow?.('none')
@@ -135,6 +136,7 @@ export function Layers({ layers: taken, drawings, shown, players, watched, free,
             <Looks layer={layer} usual={usual} players={players} watched={watched} free={free} onChange={(part) => change(layer, usual, part)}
               hits={picking?.layer === name ? picking.hits : undefined} picking={picking?.on && picking.layer === name} onPick={onPick && ((on) => { if (on && !isShown) onShow?.(name); onPick(name, on) })} />
           )}
+          effects={usual.effects && <Effects key={name} layer={layer} live={!!onShow} onChange={(part) => change(layer, usual, part)} />}
           place={layers.indexOf(layer)} count={layers.length} onMove={onShow && ((by) => move(layer, by))} />
       </div>
     )
@@ -171,8 +173,9 @@ export function Layers({ layers: taken, drawings, shown, players, watched, free,
   )
 }
 
-function LayerSettings({ layer, usual, live, full, looks, place, count, onChange, onAdd, onMove }: {
+function LayerSettings({ layer, usual, live, full, looks, effects, place, count, onChange, onAdd, onMove }: {
   looks: ReactNode
+  effects: ReactNode
   layer: Layer
   usual: Layer
   live: boolean
@@ -192,6 +195,7 @@ function LayerSettings({ layer, usual, live, full, looks, place, count, onChange
       {toggle('hud', 'With the HUD', 'on', 'off')}
       {toggle('weapon', 'With the weapon in the hands', 'on', 'off')}
       {looks}
+      {effects}
       {now.background && (
         <>
           <Choice label="Background" value={now.background} onChange={(background) => onChange({ background })} options={[['clear', 'None'], ['green', 'Green'], ['black', 'Black'], ['white', 'White']]} />

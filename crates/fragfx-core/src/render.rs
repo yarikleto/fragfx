@@ -92,6 +92,16 @@ pub fn render(setup: &Setup, job: &Job, options: &Options, on_event: &mut dyn Fn
     let mut problem = None;
     let mut display = None;
     clean_up(on_event);
+    let mut left_out: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for clip in &job.clips {
+        match job.check_effects(clip) {
+            Ok(problems) => drop(left_out.insert(clip.number, problems)),
+            Err(error) => {
+                on_event(Event::Clip { number: clip.number, error: Some(&error) });
+                outcomes.insert(clip.number, Outcome::Failed(error));
+            }
+        }
+    }
     for attempt in 1..=2 {
         let pending: Vec<&Clip> = job.clips.iter().filter(|c| !outcomes.contains_key(&c.number)).collect();
         if pending.is_empty() {
@@ -110,7 +120,11 @@ pub fn render(setup: &Setup, job: &Job, options: &Options, on_event: &mut dyn Fn
         }
     }
     let problem = problem.as_deref().unwrap_or("not rendered");
-    let clips: Vec<_> = job.clips.iter().map(|c| report(job, c, outcomes.remove(&c.number), problem)).collect();
+    let clips = job.clips.iter().map(|c| {
+        let left_out = left_out.remove(&c.number).unwrap_or_default();
+        report(job, c, outcomes.remove(&c.number), problem, left_out)
+    });
+    let clips: Vec<_> = clips.collect();
     let ok = clips.iter().all(|c| c.status == Status::Finished);
     Ok(Report { status: if ok { Status::Finished } else { Status::Failed }, demo: job.demo.path.clone(), clips })
 }
@@ -119,7 +133,7 @@ fn clean_up(on_event: &mut dyn FnMut(Event)) {
     leftovers::clean_up(&settings::folder()).iter().for_each(|text| on_event(Event::Interrupted { text }));
 }
 
-fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str) -> ClipReport {
+fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str, mut warnings: Vec<String>) -> ClipReport {
     let (numbers, other_view) = match outcome {
         Some(Outcome::Done { numbers, other_view }) => (numbers, other_view),
         other => {
@@ -130,7 +144,6 @@ fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str) -> Cl
         }
     };
     let [frames, width, height, first_tick, last_tick] = numbers;
-    let mut warnings = Vec::new();
     if other_view {
         warnings.push(match clip.view {
             View::Path(_) => "the watched player's body may be missing at the start".to_string(),

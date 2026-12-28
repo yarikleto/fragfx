@@ -690,7 +690,7 @@
       {"args": "edit <stream name> man toDepth", "text": "Convert drawDepth24 actions to drawDepth and set captureType normal", "available": "afx_layer set <name> as video" },
       {"args": "edit <stream name> man toDepth24", "text": "Convert drawDepth actions to drawDepth24 and set captureType depth24", "available": "afx_layer set <name> as exr" },
       {"args": "edit <stream name> man toDepth24ZIP", "text": "Convert drawDepth actions to drawDepth24 and set captureType depth24ZIP (might be slower than depth24)", "available": "afx_layer set <name> as exr" },
-      {"args": "edit <stream name> reshade enabled 0|1", "text": "Enable / disable reshade addon on this stream (usually you want to do this on the main stream)"},
+      {"args": "edit <stream name> reshade enabled 0|1", "text": "Enable / disable reshade addon on this stream (usually you want to do this on the main stream)", "available": "afx_layer set <name> effects"},
       {"args": "edit <stream name> invalidateMap", "text": "Invalidates the material map", "available": "afx_layer add <kind>" },
       {"args": "edit <stream name> actionFilter addEx <option>=<value> ...", "text": "Add a filter that can also match entities, not only material names", "available": "afx_layer rule add <name> <option>=<value>"},
       {"args": "edit <stream name> doBloomAndToneMapping <value>", "text": "Control bloom and tone mapping for this stream", "available": "afx_layer set <name> bloom on|off"},

@@ -1,7 +1,9 @@
 #include "layering.h"
 #include "console.h"
+#include "effectdrawing.h"
 #include "engine.h"
 #include "framebuffer.h"
+#include "layereffects.h"
 #include "layerpictures.h"
 #include "passes.h"
 #include "recorder.h"
@@ -25,7 +27,10 @@ constexpr const char *kUsage = "Usage: afx_layer add <kind> [name]\n       afx_l
                                "       afx_layer rule add <name> <option>=<value> ...\n"
                                "       afx_layer rule edit <name> <number> <option>=<value> ...\n"
                                "       afx_layer rule move <name> <number> <number>\n       afx_layer rule remove <name> <number>\n"
-                               "       afx_layer rule list|clear <name>\n       afx_layer pick [<x> <y>]";
+                               "       afx_layer rule list|clear <name>\n       afx_layer pick [<x> <y>]\n"
+                               "       afx_layer effect <layer> list\n       afx_layer effect <layer> <effect> on|off\n"
+                               "       afx_layer effect <layer> <effect> <setting> <value>|default\n       afx_layer effect <layer> save <file>\n"
+                               "       afx_layer effect folder add|remove <folder>";
 constexpr int kMostTicksForPick = 120;
 constexpr const char *kUnsupported = "layers are not available in this game version.";
 constexpr const char *kAll = "all", *kNone = "none", *kQueue = "mat_queue_mode";
@@ -76,6 +81,18 @@ void PickAt(int x, int y) {
     EndWait();
     g_answersClick = layering::Pick(pointed ? std::clamp((x + 0.5) / width, 0.0, 1.0) * 100 : 50, pointed ? std::clamp((y + 0.5) / height, 0.0, 1.0) * 100 : 50, error);
     if (!g_answersClick) console::Print("afx_layer pick: %s\n", error.c_str());
+}
+
+effects::Moment MomentNow() {
+    using Clock = std::chrono::steady_clock;
+    static const Clock::time_point start = Clock::now();
+    static Clock::time_point before = start;
+    static unsigned long long pictures = 0;
+    const Clock::time_point now = Clock::now();
+    const double step = std::chrono::duration<double>(now - std::exchange(before, now)).count();
+    pictures++;
+    if (recorder::IsRecording()) return {recorder::Pictures(), recorder::Seconds(), recorder::PictureSeconds(), !recorder::Pictures(), true};
+    return {pictures, std::chrono::duration<double>(now - start).count(), std::min(step, 0.25), false, false};
 }
 
 layers::List Visible() {
@@ -176,6 +193,8 @@ bool Set(const layers::List &list, std::string &error, From from) {
         for (const looks::Rule &rule : layer.look.rules)
             if (from == From::User && !rule.swap.empty() && !IsInUse(rule.swap) && !passes::HasMaterial(rule.swap)) return error = "the game has no material " + rule.swap + ".", false;
     }
+    if (!layereffects::Allow(g_layers, list, from == From::User, error)) return error += ".", false;
+    effectdrawing::UseClock(MomentNow);
     g_layers = list;
     if (g_shown != kNone && Visible().empty()) g_shown = kNone;
     return true;
@@ -284,7 +303,7 @@ void OnFrame(void *window) {
 }
 
 std::string Command(const sdk::CCommand &args) {
-    const std::vector<std::string> words = text::Words(args.AllArgs());
+    std::vector<std::string> words = text::Words(args.AllArgs());
     std::string error;
     if (words.empty() || (words.size() == 1 && words[0] == "list")) return PrintList(), "";
     if (words[0] == "show") {
@@ -295,8 +314,15 @@ std::string Command(const sdk::CCommand &args) {
     if (words[0] == "pick") return PickCommand(words);
     if (words[0] == "rule" && words.size() == 3 && words[1] == "list") return PrintRules(words[2]);
     layers::List changed = g_layers;
+    if (words[0] == "effect") {
+        if (!layereffects::Command(changed, words, error)) return error.empty() ? kUsage : error + ".";
+        Set(changed, error);
+        return error;
+    }
+    const bool givesPreset = words.size() == 4 && words[0] == "set" && words[2] == "effects" && words[3] != "off";
+    if (givesPreset) words[3] = recorder::ResolvePath(words[3]);
     if (!layers::Edit(changed, words, error)) return error.empty() ? kUsage : error + ".";
-    Set(changed, error);
+    if (Set(changed, error) && givesPreset) layereffects::PrintProblems(*layers::Find(g_layers, words[1]));
     return error;
 }
 

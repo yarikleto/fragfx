@@ -75,12 +75,13 @@ export function TextField({ label, value, placeholder, lines, onChange }: { labe
   )
 }
 
-export function Slider({ label, value, min, max, step, unit, live, control, onChange }: {
+export function Slider({ label, value, min, max, step, digits = step < 1 ? 1 : 0, unit, live, control, onChange }: {
   label: string
   value: number
   min: number
   max: number
   step: number
+  digits?: number
   unit: string
   live?: boolean
   control?: string
@@ -102,7 +103,7 @@ export function Slider({ label, value, min, max, step, unit, live, control, onCh
   return (
     <label className="slider">
       <span>{label}</span>
-      <output>{at.toFixed(step < 1 ? 1 : 0)}{unit === '°' ? unit : ` ${unit}`}</output>
+      <output>{at.toFixed(digits)}{unit === '°' ? unit : ` ${unit}`}</output>
       <input
         type="range" data-control={control} min={min} max={max} step={step} value={at}
         style={{ '--at': `${((at - min) / (max - min)) * 100}%` } as CSSProperties}

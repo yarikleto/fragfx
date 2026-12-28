@@ -49,6 +49,21 @@ bool IsSoundName(const std::string &text) {
            std::none_of(text.begin(), text.end(), [](unsigned char c) { return c < 0x20 || c == '"'; });
 }
 
+std::string Readable(const std::string &text) {
+    std::string out;
+    for (size_t at = 0; at < text.size();) {
+        const auto first = static_cast<unsigned char>(text[at]);
+        const size_t length = first < 0x80 ? 1 : first >= 0xc2 && first < 0xe0 ? 2 : first >= 0xe0 && first < 0xf0 ? 3 : first >= 0xf0 && first < 0xf5 ? 4 : 0;
+        bool isWhole = length && at + length <= text.size();
+        for (size_t i = 1; isWhole && i < length; i++) isWhole = (static_cast<unsigned char>(text[at + i]) & 0xc0) == 0x80;
+        const auto second = static_cast<unsigned char>(at + 1 < text.size() ? text[at + 1] : 0);
+        if ((first == 0xe0 && second < 0xa0) || (first == 0xed && second > 0x9f) || (first == 0xf0 && second < 0x90) || (first == 0xf4 && second > 0x8f)) isWhole = false;
+        out += isWhole ? text.substr(at, length) : "?";
+        at += isWhole ? length : 1;
+    }
+    return out;
+}
+
 bool ReadNumber(const std::string &text, double &value) {
     std::istringstream in(text);
     in.imbue(std::locale::classic());

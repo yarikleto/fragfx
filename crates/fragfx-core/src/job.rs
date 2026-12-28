@@ -195,6 +195,7 @@ impl Settings<'_> {
 
     fn layers(&self) -> Result<Option<Vec<Layer>>, String> {
         let layers = self.values.get(LAYERS).map(layers::from_json).transpose();
+        let layers = layers.map(|all| all.map(|all| layers::with_paths_from(all, self.folder)));
         layers.map_err(|e| format!("{}{LAYERS}{}{e}", self.place, if e.starts_with("must") { " " } else { ", " }))
     }
 
@@ -306,6 +307,14 @@ impl Job {
             }
         }
         Ok(self)
+    }
+
+    pub fn check_effects(&self, clip: &Clip) -> Result<Vec<String>, String> {
+        let place = |problem: &str| format!("clip {}: {LAYERS}, {problem}", clip.number);
+        match layers::check_effects(&clip.look.layers, self.width, self.height) {
+            Ok(problems) => Ok(problems.iter().map(|problem| place(problem)).collect()),
+            Err(problem) => Err(place(&problem)),
+        }
     }
 
     pub fn save(&self, file: &Path) -> Result<(), String> {

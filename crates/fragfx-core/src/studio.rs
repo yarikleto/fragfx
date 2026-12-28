@@ -18,6 +18,7 @@ const SILENCE: Duration = Duration::from_millis(2500);
 const ANSWER: Duration = Duration::from_secs(5);
 const FLIGHT_FILE: &str = "camera.json";
 const LAYERS_FILE: &str = "layers.json";
+const EFFECT_FOLDERS_FILE: &str = "effect-folders.json";
 const MOST_UNDO: usize = 200;
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
@@ -145,6 +146,8 @@ pub struct Shown {
     pub kills: Value,
     pub sounds: Value,
     pub picked: Option<Picked>,
+    pub effects: Value,
+    pub effect_folders: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -174,6 +177,7 @@ struct Inner {
     flight_line: u64,
     views_line: u64,
     layers_line: u64,
+    folders_line: u64,
     layers_refused: bool,
     layers: Vec<Layer>,
     picks_in: Option<String>,
@@ -212,11 +216,12 @@ impl Studio {
         on_record_key: impl Fn() + Send + Sync + 'static,
     ) -> Arc<Studio> {
         let flight = std::fs::read(folder.join(FLIGHT_FILE)).unwrap_or_default();
-        let inner = Inner {
+        let mut inner = Inner {
             flight: serde_json::from_slice(&flight).unwrap_or_default(),
             layers: read(&folder.join(LAYERS_FILE), |text| serde_json::from_slice(text).ok()),
             ..Inner::default()
         };
+        inner.shown.effect_folders = read(&folder.join(EFFECT_FOLDERS_FILE), |text| serde_json::from_slice(text).ok());
         let studio = Arc::new(Studio {
             address,
             folder: folder.into(),
@@ -311,6 +316,10 @@ impl Studio {
                 "hello" if value == crate::VERSION => {
                     s.shown.link = Link::On;
                     s.send_flight();
+                    if !s.shown.effect_folders.is_empty() {
+                        let folders = format!("@effect-folders {}", s.shown.effect_folders.join("|"));
+                        s.folders_line = s.send(&folders).unwrap_or_default();
+                    }
                     if !s.layers.is_empty() {
                         let kept = format!("@kept-layers {}", layers::all_words(&s.layers, "|"));
                         s.layers_line = s.send(&kept).unwrap_or_default();
@@ -318,6 +327,16 @@ impl Studio {
                 }
                 "hello" => s.shown.link = Link::OtherVersion,
                 _ if !s.link_is_on() => {}
+                "effects" => {
+                    s.shown.effects = value["layers"].clone();
+                    if s.last_answer >= s.folders_line
+                        && let Ok(folders) = Vec::deserialize(&value["folders"])
+                        && s.shown.effect_folders != folders
+                    {
+                        s.shown.effect_folders = folders;
+                        write(&self.folder.join(EFFECT_FOLDERS_FILE), &json!(s.shown.effect_folders));
+                    }
+                }
                 "state" => {
                     if let Ok(mut state) = GameState::deserialize(value) {
                         state.moving |= s.last_answer < s.move_line;
@@ -472,6 +491,22 @@ impl Studio {
             s.shown.game.layers = layers;
         });
         Ok(())
+    }
+
+    pub fn set_effect_folders(&self, folders: &[String]) -> Result<(), String> {
+        if folders.iter().any(|folder| folder.contains(['|', '"', '\n', '\r'])) {
+            return Err("The names of these folders must not contain quotes, | or line breaks.".into());
+        }
+        if self.shown().link == Link::On {
+            self.ask(&format!("@effect-folders {}", folders.join("|")))?;
+        }
+        self.change(|s| s.shown.effect_folders = folders.to_vec());
+        write(&self.folder.join(EFFECT_FOLDERS_FILE), &json!(folders));
+        Ok(())
+    }
+
+    pub fn save_effects(&self, layer: &str, file: &Path) -> Result<(), String> {
+        self.ask(&format!("@save-effects \"{layer}\" \"{}\"", file.display()))
     }
 
     pub fn show_layer(&self, name: &str) -> Result<(), String> {
@@ -750,6 +785,7 @@ impl Inner {
         (self.opening, self.settled, self.game_path) = (false, false, None);
         (self.views_settled, self.game_views, self.shown.flight) = (false, None, Value::Null);
         (self.flight_line, self.views_line, self.layers_line, self.pick_line) = (0, 0, 0, 0);
+        (self.folders_line, self.shown.effects) = (0, Value::Null);
         self.layers_refused = false;
         (self.next_line, self.path_line, self.move_line, self.last_answer) = (0, 0, 0, 0);
     }
@@ -1272,6 +1308,39 @@ mod tests {
         game.state(json!({"layers": [far], "tick": 5}));
         until(&studio, |s| s.game.tick == 5);
         assert_eq!(studio.lock().layers.len(), 1);
+    }
+
+    #[test]
+    fn folders_with_effects_are_kept() {
+        let place = place();
+        let folders = |shown: &Shown| shown.effect_folders.clone();
+        {
+            let studio = place.studio();
+            studio.set_effect_folders(&["/a b".into()]).unwrap();
+            assert!(studio.set_effect_folders(&["/a|b".into()]).unwrap_err().contains("quotes"));
+        }
+        let studio = place.studio();
+        assert_eq!(folders(&studio.shown()), ["/a b"]);
+        let mut game = place.game();
+        assert_eq!(game.next(), "@effect-folders /a b");
+        let film = json!({"layer": "clean", "problem": null, "effects": [], "files": []});
+        game.say(&json!({"effects": {"folders": ["/a b", "/c"], "layers": [film]}}));
+        assert_eq!(folders(&until(&studio, |s| s.effect_folders.len() == 2)), ["/a b", "/c"]);
+        assert_eq!(studio.shown().effects, json!([film]));
+        let asked = studio.clone();
+        let done = thread::spawn(move || asked.save_effects("far away", Path::new("/x/new one.ini")));
+        assert_eq!(
+            game.next_with(Some("cannot write /x/new one.ini.")),
+            "@save-effects \"far away\" \"/x/new one.ini\""
+        );
+        assert_eq!(done.join().unwrap().unwrap_err(), "cannot write /x/new one.ini.");
+        let asked = studio.clone();
+        let done = thread::spawn(move || asked.set_effect_folders(&[]));
+        assert_eq!(game.next(), "@effect-folders");
+        done.join().unwrap().unwrap();
+        let kept: Vec<String> =
+            read(&place.folder.path().join(EFFECT_FOLDERS_FILE), |text| serde_json::from_slice(text).ok());
+        assert_eq!((kept.len(), studio.shown().effect_folders.len()), (0, 0));
     }
 
     #[test]

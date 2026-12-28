@@ -69,6 +69,7 @@ export default defineConfig({
           { text: 'Your First Recording', link: '/guides/first-recording' },
           { text: 'A Name Behind a Player', link: '/guides/name-behind-a-player' },
           { text: 'One Player in Color', link: '/guides/one-player-in-color' },
+          { text: 'Effects from ReShade Presets', link: '/guides/reshade-effects' },
           { text: 'Render Many Clips', link: '/guides/render-jobs' },
           { text: 'Coming from HLAE', link: '/guides/from-hlae' },
           { text: 'HLAE on macOS and Linux', link: '/guides/hlae-on-macos-and-linux' },

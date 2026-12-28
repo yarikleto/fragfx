@@ -84,6 +84,7 @@ A stream of `mirv_streams` is a [layer](/commands/afx_layer) here. The usual vid
 | `edit name doBloomAndToneMapping 0`, `doDepthOfField 1` | `set name bloom off`, `set name blur on` |
 | `edit name smokeOverlayAlphaFactor 0` | `set name smoke-veil 0` |
 | `edit name attachCommands "mat_postprocess_enable 0"` | `set name variables mat_postprocess_enable=0` |
+| `edit name reshade enabled 1` | `set name effects <preset>`. FragFX [reads the preset itself](/guides/reshade-effects), so you do not install ReShade |
 | `record matPostprocessEnable 0` | `afx_record set mat_postprocess_enable 0` |
 
 A stream of HLAE has an action for each class of things and a list of filters besides. A layer has one list of [rules](/commands/afx_layer#rules) for all of it, and the first rule that fits counts. Color map files for outlines are not read; outlines get their color by team or player instead.

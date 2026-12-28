@@ -84,11 +84,11 @@ class RenderTest(unittest.TestCase):
         c.update(changes)
         return {k: v for k, v in c.items() if v is not None}
 
-    def start(self, job, fake="ok", timeout="30", running="steam_osx"):
+    def start(self, job, fake="ok", timeout="30", running="steam_osx", more=()):
         self.write("job.json", job if isinstance(job, bytes) else json.dumps(job).encode())
         env = dict(os.environ, HOME=self.dir, PATH=self.dir + ":" + os.environ["PATH"], RUNNING=running, GAME_DIR=self.dir,
                    FAKE=fake, FAKE_DIR=self.dir)
-        return subprocess.Popen([FRAGFX, "render", self.path("job.json"), "--timeout", timeout, "--keep-display"], env=env,
+        return subprocess.Popen([FRAGFX, "render", self.path("job.json"), "--timeout", timeout, "--keep-display", *more], env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def render(self, job, *args, **kwargs):
@@ -412,6 +412,32 @@ class RenderTest(unittest.TestCase):
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 2)
         self.assertIn("choose another file with --result", r.stderr)
+
+    def test_effects(self):
+        os.mkdir(self.path("fx"))
+        self.write("fx/Black.fx", b"void V(uint i : SV_VertexID, out float4 p : SV_Position) { p = float4(i == 2 ? 3 : -1, i == 1 ? 3 : -1, 0, 1); }\n"
+                                  b"float4 P(float4 p : SV_Position) : SV_Target { return 0; }\n"
+                                  b"technique Black { pass { VertexShader = V; PixelShader = P; } }\n")
+        self.write("film.ini", b"Techniques=Black@Black.fx,Gone@Gone.fx\n")
+        film = {"kind": "clean", "effects": "film.ini", "effect_folders": ["fx"], "effect_changes": ["Black@Black.fx on"]}
+        job = {"demo": "ok.dem", "clips": [self.clip(layers=[film])]}
+        told = "clip 1: layers, number 1: the effect Gone is left out: it needs the file Gone.fx"
+        r = self.render(job, more=["--check"])
+        self.assertEqual((r.returncode, self.starts()), (0, 0))
+        self.assertIn(told, r.stderr)
+        r = self.render(job)
+        self.assertEqual((r.returncode, self.starts()), (0, 1))
+        self.assertEqual(r.stderr.count(told + ", which"), 1, r.stderr)
+        self.assertIn(told, self.result()["clips"][0]["warning"])
+        line = next(l for l in self.read("plan1").splitlines() if l.startswith("layer clean"))
+        for part in [f'effects="{self.path("film.ini")}"', f'folder="{self.path("fx")}"', 'change="Black@Black.fx on"']:
+            self.assertIn(part, line)
+        film["effects"] = "gone.ini"
+        job["clips"] = [self.clip(2, layers=[film])]
+        r = self.render(job)
+        self.assertEqual((r.returncode, self.starts()), (2, 1))
+        self.assertIn("Invalid job: clip 1: layers, number 1: ", r.stderr)
+        self.assertIn(self.path("gone.ini"), r.stderr)
 
     def test_nobody_reads_the_output(self):
         process = self.start({"demo": "ok.dem", "clips": [self.clip()]})

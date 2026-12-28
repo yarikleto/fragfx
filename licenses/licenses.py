@@ -39,10 +39,15 @@ def web():
     yield "liquid-glass", "2107a38", "MIT", "https://github.com/bilalgursen/liquid-glass", os.path.join(ROOT, "ui/liquid-glass")
 
 
+def library():
+    yield "reshade (compiler for effect files)", "5d48777", "BSD-3-Clause", "https://github.com/crosire/reshade", \
+        os.path.join(ROOT, "third_party/reshade")
+
+
 def main(targets):
     users = {}
     print("FragFX contains these libraries. Their license texts follow the list.\n")
-    for name, version, license_name, repository, folder in sorted([*rust(targets), *web()]):
+    for name, version, license_name, repository, folder in sorted([*rust(targets), *web(), *library()]):
         files = [f for f in glob.glob(folder + "/*")
                  if os.path.isfile(f) and os.path.basename(f).upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE"))]
         files = files or glob.glob(os.path.join(HERE, os.path.basename(repository) + ".txt"))

@@ -40,6 +40,8 @@ bool IsRecording();
 bool IsStarted();
 const layers::List &Layers();
 double Seconds();
+unsigned long long Pictures();
+double PictureSeconds();
 void PlayDemoAtStart();
 void SetDemoTick(int tick);
 double FrameSeconds();

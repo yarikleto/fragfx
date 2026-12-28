@@ -7,7 +7,7 @@
 namespace layers {
 namespace {
 
-const std::vector<std::string> kLookSettings = {"bloom", "blur", "sharp-from", "sharp-to", "blurred-until", "blurred-from", "blur-size", "smoke-veil", "hidden-parts", "variables"};
+const std::vector<std::string> kLookSettings = {"bloom", "blur", "sharp-from", "sharp-to", "blurred-until", "blurred-from", "blur-size", "smoke-veil", "hidden-parts", "variables", "effects"};
 std::vector<std::string> AndLooks(std::vector<std::string> settings) {
     settings.insert(settings.end(), kLookSettings.begin(), kLookSettings.end());
     return settings;
@@ -27,6 +27,7 @@ const struct {
 };
 const std::vector<std::string> kBackgrounds = {"clear", "black", "white", "green"}, kCurves = {"linear", "log", "inverse"},
                                kAlphas = {"straight", "premultiplied"}, kForms = {"video", "exr"}, kOnOff = {"off", "on"};
+const std::string kOff = "off";
 constexpr double kFarthest = 100000;
 constexpr size_t kLongestName = 40;
 
@@ -78,7 +79,10 @@ bool Change(Layer &layer, const std::string &setting, const std::string &value, 
     if (bool *on = Switch(layer, setting)) *on = choice;
     else if (setting == "background") layer.background = Background(choice);
     else if (setting == "curve") layer.curve = Curve(choice);
-    else if (setting == "variables") return looks::ReadVariables(value, layer.look.variables, error);
+    else if (setting == "effects") {
+        if (value != kOff && !presets::IsPath(value)) return error = "effects must be the path of a preset, or off", false;
+        layer.effects = {value == kOff ? "" : value, {}, {}};
+    } else if (setting == "variables") return looks::ReadVariables(value, layer.look.variables, error);
     else {
         const Range range = NumberOf(layer, setting);
         double number;
@@ -153,6 +157,7 @@ bool IsTransparent(const Layer &layer) {
 
 bool IsForLooks(const std::string &setting) { return IndexOf(kLookSettings, setting) >= 0; }
 bool HasRules(Kind kind) { return AllowedIn(kind) != looks::Allowed::None; }
+bool HasEffects(Kind kind) { return kind == Kind::Clean || kind == Kind::World; }
 std::vector<std::string> SettingsOf(Kind kind) { return kKinds[int(kind)].settings; }
 
 std::vector<std::string> Choices(const std::string &setting) {
@@ -167,6 +172,7 @@ std::vector<std::string> Choices(const std::string &setting) {
 std::string Value(const Layer &layer, const std::string &setting) {
     if (const Range range = NumberOf(const_cast<Layer &>(layer), setting); range.value) return looks::WriteNumber(*range.value);
     if (setting == "variables") return looks::Write(layer.look.variables);
+    if (setting == "effects") return layer.effects.IsOff() ? kOff : layer.effects.preset;
     if (setting == "background") return kBackgrounds[size_t(layer.background)];
     if (setting == "curve") return kCurves[size_t(layer.curve)];
     const bool *on = Switch(const_cast<Layer &>(layer), setting);
@@ -226,11 +232,18 @@ bool Read(List &list, const std::string &line, std::string &error) {
     if (words.empty()) return error = "a layer needs a kind: " + Join(KindNames()), false;
     std::string name;
     std::vector<std::pair<std::string, std::string>> settings;
+    std::vector<std::string> folders;
+    std::vector<presets::Change> changes;
     for (size_t i = 1; i < words.size(); i++) {
         const size_t equals = words[i].find('=');
         if (equals == std::string::npos) return error = "'" + words[i] + "' needs a value, like " + words[i] + "=...", false;
         const std::string setting = words[i].substr(0, equals), value = words[i].substr(equals + 1);
-        if (setting != "name") settings.push_back({setting, value});
+        presets::Change change;
+        if (setting == "folder" && !presets::IsPath(value)) return error = "'" + value + "' cannot be a folder with effects", false;
+        if (setting == "folder") folders.push_back(value);
+        else if (setting == "change" && !presets::ReadChange(value, change)) return error = "'" + value + "' is not a change of an effect", false;
+        else if (setting == "change") changes.push_back(change);
+        else if (setting != "name") settings.push_back({setting, value});
         else if ((name = value).empty()) return error = "the name of a layer must not be empty", false;
     }
     List changed = list;
@@ -239,6 +252,9 @@ bool Read(List &list, const std::string &line, std::string &error) {
     for (const auto &[setting, value] : settings)
         if (!Change(added, setting, value, error)) return false;
     if (!IsRight(added, error)) return false;
+    if (added.effects.IsOff() && (!folders.empty() || !changes.empty())) return error = "changes of effects need a preset: effects=<preset>", false;
+    if (folders.size() > presets::kMostFolders || changes.size() > presets::kMostChanges) return error = "there are too many folders or changes of effects", false;
+    added.effects.folders = folders, added.effects.changes = changes;
     for (const std::string &rule : rules) {
         std::vector<std::string> change = text::Words(rule);
         change.insert(change.begin(), "add");
@@ -262,7 +278,9 @@ std::vector<std::pair<std::string, std::string>> Parts(const Layer &layer) {
 std::string Write(const Layer &layer) {
     std::string words = KindName(layer.kind);
     for (const auto &[name, value] : Parts(layer))
-        if (name != "kind") words += " " + name + "=" + (name == "name" ? "\"" + value + "\"" : value);
+        if (name != "kind") words += " " + name + "=" + (name == "name" || name == "effects" ? "\"" + value + "\"" : value);
+    for (const std::string &folder : layer.effects.folders) words += " folder=\"" + folder + "\"";
+    for (const presets::Change &change : layer.effects.changes) words += " change=\"" + presets::Write(change) + "\"";
     for (const looks::Rule &rule : layer.look.rules) words += " [" + looks::Write(rule) + "]";
     return words;
 }
@@ -275,15 +293,20 @@ std::string FileOf(const Layer &layer, const std::string &video) {
 
 looks::Look WorldLookOf(const Layer &layer) { return looks::KeepsWorld(layer.look) ? looks::Look{} : layer.look; }
 
+Base BaseOf(const Layer &layer) { return layer.kind == Kind::World ? Base::World : layer.weapon ? Base::Clean : Base::WithoutWeapon; }
+
 Plan MakePlan(const List &list) {
     Plan plan;
-    auto of = [&](const looks::Look &look) -> Scene & {
-        if (!plan.Find(look)) plan.scenes.push_back({look});
-        return const_cast<Scene &>(*plan.Find(look));
+    auto of = [&](const looks::Look &look, const presets::Choice &effects = {}) -> Scene & {
+        if (!plan.Find(look, effects)) {
+            plan.scenes.emplace_back();
+            plan.scenes.back().look = look, plan.scenes.back().effects = effects;
+        }
+        return const_cast<Scene &>(*plan.Find(look, effects));
     };
     for (const Layer &layer : list) {
         if (layer.kind == Kind::Players) of(WorldLookOf(layer)).world = true;
-        Scene &scene = of(layer.look);
+        Scene &scene = layer.hud ? of(layer.look, layer.effects) : of(layer.look);
         switch (layer.kind) {
         case Kind::Clean:
             (layer.weapon ? scene.clean : scene.withoutWeapon) = true;
@@ -303,14 +326,18 @@ Plan MakePlan(const List &list) {
         case Kind::PlayersDepth: scene.players = true; [[fallthrough]];
         case Kind::Depth: (layer.weapon ? scene.depth : scene.depthWithoutWeapon) = true; break;
         }
+        if (layer.hud || layer.effects.IsOff()) continue;
+        const Made made{BaseOf(layer), layer.effects};
+        if (std::find(scene.made.begin(), scene.made.end(), made) == scene.made.end()) scene.made.push_back(made);
     }
     return plan;
 }
 
-const Scene *Plan::Find(const looks::Look &look) const {
-    const auto at = std::find_if(scenes.begin(), scenes.end(), [&](const Scene &scene) { return looks::Same(scene.look, look); });
+const Scene *Plan::Find(const looks::Look &look, const presets::Choice &effects) const {
+    const auto at = std::find_if(scenes.begin(), scenes.end(), [&](const Scene &scene) { return scene.effects == effects && looks::Same(scene.look, look); });
     return at == scenes.end() ? nullptr : &*at;
 }
+const Scene *Plan::Of(const Layer &layer) const { return layer.hud ? Find(layer.look, layer.effects) : Find(layer.look); }
 
 bool Plan::DrawsMain(const Scene &scene) const {
     return &scene != scenes.data() && (scene.usual || scene.clean || ((scene.depth || scene.depthWithoutWeapon) && !scene.players));
@@ -326,12 +353,13 @@ bool Scene::Has(const Scene &other) const {
     for (const auto part : {&Scene::usual, &Scene::clean, &Scene::depth, &Scene::depthWithoutWeapon, &Scene::withoutWeapon, &Scene::withoutWeaponHud,
                             &Scene::world, &Scene::worldHud, &Scene::worldDepth, &Scene::players, &Scene::hud})
         if (other.*part && !(this->*part)) return false;
-    return true;
+    return std::all_of(other.made.begin(), other.made.end(), [&](const Made &one) { return std::find(made.begin(), made.end(), one) != made.end(); });
 }
+bool Scene::Has(Base base) const { return base == Base::Clean ? usual || clean : base == Base::World ? world : withoutWeapon; }
 
 bool Plan::Has(const Plan &other) const {
     return std::all_of(other.scenes.begin(), other.scenes.end(), [&](const Scene &scene) {
-        const Scene *mine = Find(scene.look);
+        const Scene *mine = Find(scene.look, scene.effects);
         return mine && mine->Has(scene);
     });
 }

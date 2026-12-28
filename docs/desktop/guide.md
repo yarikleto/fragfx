@@ -226,7 +226,19 @@ Open **Picture** in the settings of the layer:
 
 The names of the game for its own picture settings go into **Game variables**. They count only for this layer. **Game variables** below **Sounds** are for every recording. Afterwards the game has its old values again.
 
-Under the list you see how many times the game draws each picture while it records. The more often, the longer a recording takes. **Players** and **HUD** also make [large files](/commands/afx_layer#speed-and-size).
+#### Effects of a layer <Badge type="warning" text="experimental" />
+
+The layers **No HUD** and **Map** can have effects that were made for ReShade, such as film grain or other colors. Open **Effects** in the settings of the layer. [Effects from ReShade Presets](/guides/reshade-effects) shows where to get effects, and every step.
+
+- **Choose a preset** opens a preset, a file that ends with `.ini`. The list shows its effects.
+- The switch next to an effect turns it on and off. The button beside it opens its settings. **As in the preset** takes back a setting that you changed.
+- If an effect cannot be used, the reason stands below it. The other effects still work.
+- **Folders with effects** are the places where FragFX looks for effect files, besides the folder of the preset. The app keeps them for the next start.
+- **Save as a new preset** writes your changes into a file. The preset that you opened does not change, unless you choose the same file.
+
+In **Match** you choose only the preset, and all clips get it as it is. To change it, use Studio and save a new preset there. If the file of the preset is gone when you render, the clip is not recorded and **Export** says why. If only single effects are missing, the clip is recorded without them, and **Export** names them.
+
+Under the list of layers you see how many times the game draws each picture while it records. The more often, the longer a recording takes. **Players** and **HUD** also make [large files](/commands/afx_layer#speed-and-size).
 
 FragFX keeps the layers of Studio for the next start. The ones in **Match** are apart from them: they are for the clips that you make there from then on. **Export** shows the layers of each clip.
 

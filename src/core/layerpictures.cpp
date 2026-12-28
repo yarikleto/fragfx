@@ -23,19 +23,19 @@ struct Shared {
             for (Scene &scene : scenes)
                 for (bool *known : {&scene.has[0], &scene.has[1], &scene.hasCut[0], &scene.hasCut[1]}) *known = false;
         }
-        return scenes[size_t(&f.Of(layer.look) - f.scenes.data())];
+        return scenes[size_t(&f.Of(layer) - f.scenes.data())];
     }
     const cutout::Shades &Coverage(const Layer &layer, const passes::Frame &f) {
         Scene &scene = Of(layer, f);
         cutout::Shades &coverage = scene.coverage[layer.weapon];
-        if (!std::exchange(scene.has[layer.weapon], true)) coverage = cutout::Coverage(f.Of(layer.look).figures, layer.weapon);
+        if (!std::exchange(scene.has[layer.weapon], true)) coverage = cutout::Coverage(f.Of(layer).figures, layer.weapon);
         return coverage;
     }
     const cutout::Straight &Cut(const Layer &layer, const passes::Frame &f) {
         const cutout::Shades &covers = Coverage(layer, f);
         Scene &scene = Of(layer, f);
         cutout::Straight &cut = scene.cut[layer.weapon];
-        const passes::Pictures &own = f.Of(layer.look);
+        const passes::Pictures &own = f.Of(layer);
         if (!std::exchange(scene.hasCut[layer.weapon], true))
             cut = cutout::CutPlayers(covers, layer.weapon ? own.clean : own.withoutWeapon, f.Of(layers::WorldLookOf(layer)).world);
         return cut;
@@ -43,11 +43,11 @@ struct Shared {
 } g_shared;
 
 cutout::Straight Transparent(const Layer &layer, const passes::Frame &f) {
-    return layer.kind == Kind::Hud ? cutout::CutHud(f.Of(layer.look).hud) : g_shared.Cut(layer, f);
+    return layer.kind == Kind::Hud ? cutout::CutHud(f.Of(layer).hud) : g_shared.Cut(layer, f);
 }
 
 cutout::Distances DistancesOf(const Layer &layer, const passes::Frame &f) {
-    const passes::Pictures &p = f.Of(layer.look);
+    const passes::Pictures &p = f.Of(layer);
     const auto &depth = layer.kind == Kind::WorldDepth ? p.worldDepth : layer.weapon ? p.depth : p.depthWithoutWeapon;
     cutout::Distances distances = cutout::ToDistances(depth, f.nearest, f.farthest);
     if (layer.kind == Kind::PlayersDepth) cutout::KeepPlayers(distances, p.figures, layer.weapon, f.farthest);
@@ -61,7 +61,8 @@ cutout::Bgra Gray(const cutout::Shades &shades) {
 }
 
 cutout::Bgra Opaque(const Layer &layer, const passes::Frame &f) {
-    const passes::Pictures &p = f.Of(layer.look);
+    if (const cutout::Bgra *made = f.MadeFor(layer)) return *made;
+    const passes::Pictures &p = f.Of(layer);
     switch (layer.kind) {
     case Kind::Clean: return layer.weapon ? layer.hud ? p.usual : p.clean : layer.hud ? p.withoutWeaponHud : p.withoutWeapon;
     case Kind::World: return layer.hud ? p.worldHud : p.world;

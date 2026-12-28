@@ -65,4 +65,5 @@ To let the color disappear slowly, use the keyframes of the filter: a high **Lev
 ## Next
 
 - Read what else you can do with a layer: [Change what a layer shows](/desktop/guide#change-what-a-layer-shows).
+- [Effects from ReShade Presets](/guides/reshade-effects) gives a layer film grain, other colors and more.
 - [A Name Behind a Player](/guides/name-behind-a-player) uses the map as a third file.

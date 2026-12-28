@@ -1,0 +1,27 @@
+#pragma once
+#include_next <charconv>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <xlocale.h>
+
+namespace std {
+template <typename... Rest> auto fragfx_from_chars(const char *first, const char *last, Rest &&...rest) {
+    return from_chars(first, last, static_cast<Rest &&>(rest)...);
+}
+inline from_chars_result fragfx_from_chars(const char *first, const char *last, float &value) {
+    const string text(first, last);
+    char *end = nullptr;
+    const float read = strtof_l(text.c_str(), &end, LC_C_LOCALE);
+    if (end == text.c_str()) return {first, errc::invalid_argument};
+    value = read;
+    return {first + (end - text.c_str()), errc()};
+}
+inline to_chars_result fragfx_to_chars(char *first, char *last, float value, chars_format, int digits) {
+    const int size = snprintf_l(first, size_t(last - first), LC_C_LOCALE, "%.*e", digits, double(value));
+    if (size < 0 || size >= last - first) return {last, errc::value_too_large};
+    return {first + size, errc()};
+}
+}
+#define from_chars fragfx_from_chars
+#define to_chars fragfx_to_chars

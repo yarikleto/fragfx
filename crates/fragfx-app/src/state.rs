@@ -421,9 +421,10 @@ impl App {
     }
 
     pub fn make_clips(&self, kills: &[usize]) -> Result<usize, String> {
+        let folders = self.studio.shown().effect_folders;
         self.change(|a| {
             a.shown.problem = None;
-            let settings = a.shown.settings.clips.clone();
+            let settings = with_folders(&a.shown.settings.clips, &folders);
             let (_, m) = a.demo.clone().ok_or("no demo is open")?;
             let planned = clips::plan(&m, kills, &settings);
             if planned.is_empty() {
@@ -432,6 +433,19 @@ impl App {
             add_to_made(a, |list| list.add(&planned, &settings))?;
             Ok(planned.len())
         })
+    }
+
+    pub fn effect_problems(&self, layer: Layer) -> Vec<String> {
+        let folders = self.studio.shown().effect_folders;
+        let clips = self.lock().shown.settings.clips.clone();
+        let layers = layers::with_effect_folders(&[layer], &folders);
+        layers.iter().flat_map(|layer| layers::effect_problems(layer, clips.width, clips.height)).collect()
+    }
+
+    pub fn change_effect_folders(&self, change: impl FnOnce(&mut Vec<String>)) -> Result<(), String> {
+        let mut folders = self.studio.shown().effect_folders;
+        change(&mut folders);
+        self.studio.set_effect_folders(&folders)
     }
 
     pub fn use_as_clip(&self, camera_path: bool) -> Result<(), String> {
@@ -444,11 +458,12 @@ impl App {
         };
         self.change(|a| {
             a.shown.problem = None;
-            let settings = a.shown.settings.clips.clone();
+            let settings = with_folders(&a.shown.settings.clips, &studio.effect_folders);
             let (_, m) = a.demo.clone().ok_or("no demo is open")?;
             let mut look = settings.look(&view)?;
             if let Some(now) = studio.game.look() {
-                look = Look { game_settings: look.game_settings, ..now };
+                let layers = layers::with_effect_folders(&now.layers, &studio.effect_folders);
+                look = Look { game_settings: look.game_settings, layers, ..now };
             }
             add_to_made(a, |list| list.add_part(&m, Part { start, end, view, look }, &settings))
         })
@@ -645,7 +660,11 @@ impl App {
 
     fn render_all(&self, setup: &Setup) {
         while !self.cancelled.load(Ordering::Relaxed) {
-            let Some((id, job)) = self.change(next_job) else { break };
+            let Some((id, mut job)) = self.change(next_job) else { break };
+            let folders = self.studio.shown().effect_folders;
+            for clip in &mut job.clips {
+                clip.look.layers = layers::with_effect_folders(&clip.look.layers, &folders);
+            }
             self.render_job(setup, id, &job);
         }
         self.change(|a| (a.shown.rendering, a.shown.stopping) = (false, false));
@@ -703,6 +722,10 @@ impl App {
             }
         });
     }
+}
+
+fn with_folders(settings: &ClipSettings, folders: &[String]) -> ClipSettings {
+    ClipSettings { layers: layers::with_effect_folders(&settings.layers, folders), ..settings.clone() }
 }
 
 fn add_message(a: &mut Inner, text: &str) {

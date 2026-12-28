@@ -2,6 +2,7 @@
 #include "../platform/class_table.h"
 #include "../platform/drawing.h"
 #include "blur.h"
+#include "effectdrawing.h"
 #include "engine.h"
 #include "exposure.h"
 #include "framebuffer.h"
@@ -99,8 +100,11 @@ bool g_hasFrame = false;
 struct Copies {
     Copy usual, clean, withoutWeapon, withoutWeaponHud, world, worldHud, stages[kStages][2], hud[2];
     Copy depth{Copy::Depth}, depthWithoutWeapon{Copy::Depth}, worldDepth{Copy::Depth};
+    std::deque<Copy> made;
 };
 std::deque<Copies> g_copies;
+std::vector<effectdrawing::Use> g_uses;
+constexpr int kUnderHud = 3;
 
 struct {
     size_t place = 0;
@@ -176,6 +180,34 @@ int RuleFor(Known &known) {
         if (rule.model.empty() || text::Fits(rule.model, owner->model)) return int(i);
     }
     return -1;
+}
+
+std::vector<effectdrawing::Use> UsesOf(const layers::Plan &plan) {
+    std::vector<effectdrawing::Use> uses;
+    for (const layers::Scene &scene : plan.scenes) {
+        for (const layers::Made &made : scene.made) uses.push_back({made.effects, scene.look, int(made.base)});
+        if (scene.effects.IsOff()) continue;
+        for (const layers::Base base : {layers::Base::Clean, layers::Base::WithoutWeapon, layers::Base::World})
+            if (scene.Has(base)) uses.push_back({scene.effects, scene.look, int(base) + kUnderHud});
+    }
+    return uses;
+}
+
+GLuint DrawEffects(const layers::Scene &scene, const presets::Choice &effects, layers::Base base, bool underHud) {
+    const int pass = int(base) + (underHud ? kUnderHud : 0);
+    const auto use = std::find_if(g_uses.begin(), g_uses.end(), [&](const effectdrawing::Use &one) { return one.pass == pass && one.choice == effects && looks::Same(one.look, scene.look); });
+    return effectdrawing::Draw(size_t(use - g_uses.begin()), *g_main, g_frame.width, g_frame.height);
+}
+
+void AddEffects(layers::Base base) {
+    const layers::Scene &scene = *g_now.scene;
+    std::deque<Copy> &into = g_now.To().made;
+    if (into.size() < scene.made.size()) into.resize(scene.made.size());
+    for (size_t i = 0; i < scene.made.size(); i++)
+        if (scene.made[i].base == base) into[i].Take(DrawEffects(scene, scene.made[i].effects, base, false), g_frame.width, g_frame.height);
+    if (scene.effects.IsOff()) return;
+    const GLuint made = DrawEffects(scene, scene.effects, base, true);
+    if (made != *g_main) framebuffer::Put(made, *g_main, g_frame.width, g_frame.height);
 }
 
 void Take(Copy &copy) { copy.Take(*g_main, g_frame.width, g_frame.height); }
@@ -302,6 +334,8 @@ void OnPreHud(void *self, const void *view) {
     }
     if (g_pass == Pass::World && scene.worldDepth) Take(to.worldDepth);
     if (g_pass != Pass::Players && scene.look.blur) blur::Draw(*g_main, g_frame.width, g_frame.height, g_frame.nearest, g_frame.farthest, scene.look);
+    if (g_pass != Pass::Players)
+        AddEffects(g_pass == Pass::Main ? layers::Base::Clean : g_pass == Pass::World ? layers::Base::World : layers::Base::WithoutWeapon);
     if (g_pass == Pass::Main && scene.clean) Take(to.clean);
     if (g_pass == Pass::WithoutWeapon) Take(to.withoutWeapon);
     if (g_pass == Pass::World) Take(to.world);
@@ -398,7 +432,8 @@ void DrawScenes(const Call &call) {
 
 void Answer(const Call &call) {
     const passes::Question asked = *std::exchange(g_question, std::nullopt);
-    const layers::Scene scene{asked.look};
+    layers::Scene scene;
+    scene.look = asked.look;
     auto pixel = [](double percent, int size) { return std::clamp(int(percent * size / 100), 0, size - 1); };
     const painting::Question question{pixel(asked.across, g_frame.width), pixel(asked.down, g_frame.height), *g_main, [](float depth) {
         static float before = -1;
@@ -440,6 +475,9 @@ bool ReadCopies() {
                                           both(from.stages[kWeapon], to.figures.weapon))) &&
                           (!s.hud || both(from.hud, to.hud));
         if (!read) return false;
+        to.made.resize(s.made.size());
+        for (size_t one = 0; one < s.made.size(); one++)
+            if (one >= from.made.size() || !from.made[one].Read(to.made[one])) return false;
     }
     return true;
 }
@@ -455,6 +493,7 @@ void OnRenderView(void *self, View *view, const void *hud, int clear, int what) 
     g_main.reset();
     g_maybeMain.reset();
     if (g_copies.size() < g_plan.scenes.size()) g_copies.resize(g_plan.scenes.size());
+    effectdrawing::NextPicture(g_uses);
     platform::HoldHudClock(true);
     Begin(g_plan.scenes[0], 0, true);
     g_exposure = exposure::Get();
@@ -515,11 +554,12 @@ void Want(const layers::Plan &plan) {
     g_wanted = true;
     if (g_plan.Has(plan) && plan.Has(g_plan)) return;
     g_plan = plan;
+    g_uses = UsesOf(plan);
     g_version++;
     painting::Rest();
 }
 void Stop() {
-    if (std::exchange(g_wanted, false)) painting::Rest();
+    if (std::exchange(g_wanted, false)) painting::Rest(), effectdrawing::Rest();
     g_hasFrame = false;
     g_question.reset();
 }

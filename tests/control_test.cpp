@@ -5,13 +5,17 @@
 #include "../src/core/engine.h"
 #include "../src/core/hud.h"
 #include "../src/core/killfeed.h"
+#include "../src/core/effectdrawing.h"
+#include "../src/core/layereffects.h"
 #include "../src/core/layering.h"
+#include "../src/core/text.h"
 #include "../src/core/mute.h"
 #include "../src/core/playback.h"
 #include "../src/core/recorder.h"
 #include <cerrno>
 #include <cstdarg>
 #include <cstdio>
+#include <filesystem>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -55,6 +59,17 @@ bool Watch() { return g_supported; }
 const std::deque<Seen> &Last() { return g_last; }
 }
 static layers::List g_layers;
+static std::vector<std::string> g_folders;
+static std::string g_savedAs;
+namespace effectdrawing {
+void UseFolders(const std::vector<std::string> &folders) { g_folders = folders; }
+const std::vector<std::string> &Folders() { return g_folders; }
+std::string ProblemOf(const presets::Choice &, const std::string &effect) { return effect == "Half@Add.fx" ? "OpenGL refuses it" : ""; }
+}
+namespace layereffects {
+bool LoadFor(const layers::Layer &layer, effects::Loaded &loaded, std::string &error) { return effects::Load(layer.effects, g_folders, {}, loaded, error); }
+bool Save(layers::Layer &layer, std::string path, bool mayReplace, std::string &) { return g_savedAs = layer.name + ">" + path + (mayReplace ? "!" : ""), layer.effects = {path, {}, {}}, true; }
+}
 namespace layering {
 const layers::List &Now() { return g_layers; }
 static bool g_kept = false;
@@ -155,7 +170,7 @@ static std::string Say(int fd, const std::string &text, int milliseconds = 60) {
     for (ssize_t n; (n = read(fd, data, sizeof data)) > 0;) all.append(data, size_t(n));
     return all;
 }
-static bool Has(const std::string &text, const char *part) { return text.find(part) != std::string::npos; }
+static bool Has(const std::string &text, const std::string &part) { return text.find(part) != std::string::npos; }
 static int Count(const std::string &text, const std::string &part) {
     int count = 0;
     for (size_t at = 0; (at = text.find(part, at)) != std::string::npos; at += part.size()) count++;
@@ -256,6 +271,21 @@ int main(int argc, char **argv) {
     Expect("knows layers from the last start", layering::g_kept && g_layers.size() == 3);
     Expect("refuses wrong layers", Has(Say(a, "29 @layers world|smoke\n"), "\"answer\":29,\"problem\":\"unknown kind of layer 'smoke'") && g_layers.size() == 3);
     Expect("removes all layers", Has(Say(a, "29 @layers\n"), "\"layers\":[],\"shownLayer\":\"none\",\"drawings\":1") && g_layers.empty());
+    const std::string samples = std::filesystem::absolute("tests/effects").string();
+    own = Say(a, "29 @effect-folders /a b|/c\n");
+    Expect("sets and tells the folders with effects", g_folders.size() == 2 && Has(own, "{\"effects\":{\"folders\":[\"/a b\",\"/c\"],\"layers\":[]}}"));
+    own = Say(a, "29 @layers clean name=\"my film\" effects=\"" + samples + "/film.ini\" change=\"Add.fx Amount 0.5\"\n");
+    Expect("tells the preset and its changes", Has(own, "\"name\":\"my film\",\"effects\":\"" + samples + "/film.ini\",\"effect_changes\":[\"Add.fx Amount 0.5\"]}]"));
+    Expect("tells the effects", Has(own, "\"layers\":[{\"layer\":\"my film\",\"problem\":null,\"effects\":[{\"id\":\"Half@Add.fx\",\"name\":\"Half\",\"label\":\"\",\"file\":\"Add.fx\",\"on\":true,\"problem\":\"OpenGL refuses it\"}") &&
+                                       Has(own, "{\"id\":\"Add@Add.fx\",\"name\":\"Add\",\"label\":\"Add light\",\"file\":\"Add.fx\",\"on\":true,\"problem\":null}]"));
+    Expect("tells the settings", Has(own, "\"files\":[{\"name\":\"Add.fx\",\"settings\":[{\"name\":\"Amount\",\"label\":\"How much\",\"help\":\"Adds light\",\"category\":\"\",\"type\":\"fraction\",\"value\":[0.5],\"usual\":[0.2],"
+                                          "\"limits\":[0,1],\"step\":0.01,\"choices\":[],\"color\":false}"));
+    Expect("tells the effects once", !Has(Say(a, "", 100), "\"effects\":{"));
+    own = Say(a, "29 @save-effects \"my film\" \"/x/new one.ini\"\n30 @save-effects hud /x\n");
+    Expect("saves a preset", g_savedAs == "my film>/x/new one.ini!" && Has(own, "\"answer\":29,\"problem\":null") && Has(own, "\"answer\":30,\"problem\":\"this layer has no preset.\""));
+    Expect("tells a preset that is gone", Has(own, "\"layer\":\"my film\",\"problem\":\"") && Has(own, "\"effects\":[],\"files\":[]"));
+    Say(a, "29 @layers\n");
+    Expect("bytes that are no text", text::Readable("a\xffo\xcc\x88\xc3") == "a?o\xcc\x88?");
     own = Say(a, "29 @variables r_drawdecals=0,fog_enable=1\n30 @variables sv_cheats=1\n");
     Expect("sets and tells the variables of recordings", Has(own, "\"variables\":\"r_drawdecals=0,fog_enable=1\"") && Has(own, "\"answer\":30,\"problem\":\"'sv_cheats' is not"));
     Expect("waits for a click", Has(Say(a, "31 @pick 1\n"), "\"picking\":true") && Has(Say(a, "32 @pick 0\n"), "\"picking\":false"));
@@ -266,6 +296,7 @@ int main(int argc, char **argv) {
                                                           "\"player\":\"76561198000000001\",\"name\":\"a b\"},{\"part\":\"map\"") && !Has(Say(a, "", 100), "picked"));
     Expect("tells about the record key", control::RecordKey() && Has(Say(a, ""), "{\"key\":\"record\"}"));
 
+    while (!Say(b, "").empty()) {}
     g_done.clear();
     Say(a, "30 @record 60 5 h264 20 /my videos/x.mp4\n");
     Expect("records", g_done == "record /my videos/x.mp4 300 h264 20;" && !g_idle);

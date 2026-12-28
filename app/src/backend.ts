@@ -109,7 +109,7 @@ export const backend = {
   closeProblem: () => invoke('close_problem'),
   showInFolder: (job: number, clip: number) => invoke('show_in_folder', { job, clip }),
   drag: (job: number, clip: number) => invoke('drag', { job, clip }),
-  open: (place: 'steam' | 'guide' | 'help' | 'release') => invoke('open', { place }),
+  open: (place: 'steam' | 'guide' | 'effects' | 'help' | 'release') => invoke('open', { place }),
 }
 
 export function useBackend() {

@@ -2,6 +2,7 @@
 #include "cutout.h"
 #include "layers.h"
 #include "materials.h"
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,7 @@ struct Pictures {
     std::vector<float> depth, depthWithoutWeapon, worldDepth;
     cutout::Figures figures;
     cutout::Both hud;
+    std::vector<cutout::Bgra> made;
 };
 struct Frame {
     unsigned long long number = 0;
@@ -20,6 +22,12 @@ struct Frame {
     double nearest = 0, farthest = 0;
     std::vector<Pictures> scenes;
     const Pictures &Of(const looks::Look &look) const { return scenes[size_t(plan.Find(look) - plan.scenes.data())]; }
+    const Pictures &Of(const layers::Layer &layer) const { return scenes[size_t(plan.Of(layer) - plan.scenes.data())]; }
+    const cutout::Bgra *MadeFor(const layers::Layer &layer) const {
+        if (layer.hud || layer.effects.IsOff()) return nullptr;
+        const std::vector<layers::Made> &all = plan.Of(layer)->made;
+        return &Of(layer).made[size_t(std::find(all.begin(), all.end(), layers::Made{layers::BaseOf(layer), layer.effects}) - all.begin())];
+    }
 };
 
 struct Hit {

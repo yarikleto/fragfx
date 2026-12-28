@@ -1,5 +1,6 @@
 #pragma once
 #include "looks.h"
+#include "presets.h"
 #include <string>
 #include <utility>
 #include <vector>
@@ -18,6 +19,7 @@ struct Layer {
     Curve curve = Curve::Linear;
     double near = 10, far = 3000;
     looks::Look look;
+    presets::Choice effects;
 };
 using List = std::vector<Layer>;
 
@@ -33,6 +35,7 @@ std::string Value(const Layer &layer, const std::string &setting);
 std::vector<std::string> Choices(const std::string &setting);
 bool IsForLooks(const std::string &setting);
 bool HasRules(Kind kind);
+bool HasEffects(Kind kind);
 
 bool Edit(List &list, const std::vector<std::string> &words, std::string &error);
 bool Read(List &list, const std::string &words, std::string &error);
@@ -41,17 +44,28 @@ std::string Write(const Layer &layer);
 std::string FileOf(const Layer &layer, const std::string &video);
 const Layer *Find(const List &list, const std::string &name);
 
+enum class Base { Clean, WithoutWeapon, World };
+Base BaseOf(const Layer &layer);
+struct Made {
+    Base base;
+    presets::Choice effects;
+    bool operator==(const Made &other) const { return base == other.base && effects == other.effects; }
+};
 struct Scene {
     looks::Look look;
+    presets::Choice effects;
     bool usual = false, clean = false, depth = false, depthWithoutWeapon = false;
     bool withoutWeapon = false, withoutWeaponHud = false;
     bool world = false, worldHud = false, worldDepth = false;
     bool players = false, hud = false;
+    std::vector<Made> made;
     bool Has(const Scene &other) const;
+    bool Has(Base base) const;
 };
 struct Plan {
     std::vector<Scene> scenes = {{}};
-    const Scene *Find(const looks::Look &look) const;
+    const Scene *Find(const looks::Look &look, const presets::Choice &effects = {}) const;
+    const Scene *Of(const Layer &layer) const;
     bool DrawsMain(const Scene &scene) const;
     int Passes() const;
     bool Has(const Plan &other) const;

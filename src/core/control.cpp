@@ -3,9 +3,11 @@
 #include "background.h"
 #include "camera.h"
 #include "console.h"
+#include "effectdrawing.h"
 #include "engine.h"
 #include "hud.h"
 #include "killfeed.h"
+#include "layereffects.h"
 #include "layering.h"
 #include "mute.h"
 #include "playback.h"
@@ -29,6 +31,7 @@ constexpr auto kPause = std::chrono::milliseconds(5);
 constexpr auto kStatePause = std::chrono::milliseconds(33);
 constexpr auto kStatePauseInRecording = std::chrono::milliseconds(200);
 constexpr auto kHeartbeat = std::chrono::milliseconds(1000);
+constexpr auto kEffectsPause = std::chrono::milliseconds(1000);
 constexpr auto kPatience = std::chrono::seconds(5);
 constexpr size_t kLongestLine = 4 << 20;
 
@@ -41,7 +44,7 @@ struct Client {
     int pathVersion = -1, flightVersion = -1, viewsVersion = -1, picked = layering::LastPicked().id;
     long pathFrom = 0;
     bool wantsKills = false, wantsSounds = false;
-    std::string kills, sounds;
+    std::string kills, sounds, effects;
     bool over = false;
 };
 
@@ -91,8 +94,51 @@ std::string WriteMembers(const std::vector<std::pair<std::string, std::string>> 
 
 std::string WriteLayer(const layers::Layer &layer) {
     const std::string settings = WriteMembers(layers::Parts(layer));
-    if (layer.look.rules.empty()) return "{" + settings + "}";
-    return "{" + settings + ",\"rules\":" + Join(layer.look.rules, [](const looks::Rule &rule) { return "{" + WriteMembers(looks::Options(rule)) + "}"; }) + "}";
+    std::string lists;
+    if (!layer.effects.folders.empty()) lists += ",\"effect_folders\":" + Join(layer.effects.folders, Quote);
+    if (!layer.effects.changes.empty()) lists += ",\"effect_changes\":" + Join(layer.effects.changes, [](const presets::Change &change) { return Quote(presets::Write(change)); });
+    if (!layer.look.rules.empty()) lists += ",\"rules\":" + Join(layer.look.rules, [](const looks::Rule &rule) { return "{" + WriteMembers(looks::Options(rule)) + "}"; });
+    return "{" + settings + lists + "}";
+}
+
+std::string Words(const std::string &text) { return Quote(text::Readable(text)); }
+std::string Value(double value) { return std::isfinite(value) ? looks::WriteNumber(value) : "0"; }
+std::string Values(const std::vector<double> &values) { return Join(values, Value); }
+std::string OrNull(const std::string &text) { return text.empty() ? "null" : Words(text); }
+
+std::string WriteSetting(const effects::Setting &setting) {
+    constexpr const char *kTypes[] = {"switch", "whole", "fraction"};
+    return "{\"name\":" + Words(setting.name) + ",\"label\":" + Words(setting.label) + ",\"help\":" + Words(setting.help) + ",\"category\":" + Words(setting.category) +
+           ",\"type\":\"" + kTypes[int(setting.type)] + "\",\"value\":" + Values(setting.value) + ",\"usual\":" + Values(setting.usual) + ",\"limits\":" +
+           (setting.HasLimits() ? Values({setting.least, setting.most}) : "null") + ",\"step\":" + Value(setting.step) +
+           ",\"choices\":" + Join(setting.choices, Words) + ",\"color\":" + YesNo(setting.isColor) + "}";
+}
+
+std::string WriteEffects(const layers::Layer &layer) {
+    effects::Loaded loaded;
+    std::string error;
+    layereffects::LoadFor(layer, loaded, error);
+    return "{\"layer\":" + Quote(layer.name) + ",\"problem\":" + OrNull(error) + ",\"effects\":" + Join(loaded.effects, [&](const effects::Effect &effect) {
+        const std::string problem = effect.problem.empty() ? effectdrawing::ProblemOf(layer.effects, effect.Id()) : effect.problem;
+        return "{\"id\":" + Words(effect.Id()) + ",\"name\":" + Words(effect.name) + ",\"label\":" + Words(effect.label) + ",\"file\":" + Words(effect.file) +
+               ",\"on\":" + YesNo(effect.on) + ",\"problem\":" + (effect.on ? OrNull(problem) : "null") + "}";
+    }) + ",\"files\":" + Join(loaded.files, [](const effects::File &file) {
+        return "{\"name\":" + Words(file.name) + ",\"settings\":" + Join(file.settings, WriteSetting) + "}";
+    }) + "}";
+}
+
+const std::string &EffectsMessage() {
+    static std::string known, message;
+    static Clock::time_point when;
+    layers::List with;
+    std::string now;
+    for (const layers::Layer &layer : layering::Now())
+        if (!layer.effects.IsOff()) with.push_back(layer), now += layers::Write(layer) + "|";
+    for (const std::string &folder : effectdrawing::Folders()) now += folder + "|";
+    const bool looksAgain = !with.empty() && recorder::IsIdle() && Clock::now() - when > kEffectsPause;
+    if (!message.empty() && now == known && !looksAgain) return message;
+    known = now, when = Clock::now();
+    return message = "{\"effects\":{\"folders\":" + Join(effectdrawing::Folders(), Quote) + ",\"layers\":" + Join(with, WriteEffects) + "}}";
 }
 
 std::string State() {
@@ -229,6 +275,20 @@ std::string Special(Client &c, long number, const std::string &line) {
             if (!layers::Read(list, layer, error)) return error + ".";
         layering::Set(list, error, verb == "@layers" ? layering::From::User : layering::From::Before);
         return error;
+    } else if (verb == "@effect-folders") {
+        std::vector<std::string> folders;
+        std::istringstream all(rest());
+        for (std::string folder; std::getline(all, folder, '|');)
+            if (presets::IsPath(folder) && folders.size() < presets::kMostFolders) folders.push_back(folder);
+        effectdrawing::UseFolders(folders);
+    } else if (verb == "@save-effects") {
+        const std::vector<std::string> names = text::Words(rest());
+        layers::List list = layering::Now();
+        const layers::Layer *layer = names.size() == 2 ? layers::Find(list, names[0]) : nullptr;
+        if (!layer || layer->effects.IsOff()) return "this layer has no preset.";
+        if (!layereffects::Save(const_cast<layers::Layer &>(*layer), names[1], true, error)) return error + ".";
+        layering::Set(list, error);
+        return error;
     } else if (verb == "@pick") {
         int on = 0;
         words >> on;
@@ -291,6 +351,8 @@ void Report(Client &c, Clock::time_point now, const std::string &state) {
     if (std::exchange(c.viewsVersion, camera::ViewsVersion()) != camera::ViewsVersion())
         Tell(c, ViewsMessage());
     if (std::exchange(c.picked, layering::LastPicked().id) != layering::LastPicked().id) Tell(c, PickedMessage());
+    if (c.out.empty() && !c.state.empty())
+        if (const std::string &effects = EffectsMessage(); effects != c.effects) Tell(c, c.effects = effects);
     if (c.out.empty() && c.wantsKills)
         if (std::string kills = KillsMessage(); kills != c.kills) Tell(c, c.kills = kills);
     if (c.out.empty() && c.wantsSounds)

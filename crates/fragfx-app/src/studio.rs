@@ -5,6 +5,7 @@ use fragfx_core::layers::Layer;
 use fragfx_core::settings::StudioWindow;
 use fragfx_core::studio::{CameraSetting, Shown};
 use serde::Deserialize;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, LogicalSize, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -46,6 +47,7 @@ pub enum Action {
     ShowPoint { position: usize },
     PlayPath { on: bool },
     Undo,
+    RemoveEffectFolder { folder: String },
     SetRange { range: Option<[i64; 2]> },
     Record,
     UseAsClip { camera_path: bool },
@@ -90,6 +92,7 @@ pub fn studio(app: State<Arc<App>>, window: WebviewWindow, action: Action) -> bo
         Action::ShowPoint { position } => studio.show_point(position),
         Action::PlayPath { on } => studio.play_path(on),
         Action::Undo => studio.undo(),
+        Action::RemoveEffectFolder { folder } => app.change_effect_folders(|all| all.retain(|one| *one != folder)),
         Action::SetRange { range } => {
             studio.set_range(range);
             Ok(())
@@ -140,6 +143,42 @@ pub fn open_camera_file(app: State<Arc<App>>, window: WebviewWindow, kind: FileK
             FileKind::Views => app.studio.open_views(&file),
         });
     }
+}
+
+const PRESET: &str = "Preset for ReShade";
+
+#[tauri::command(async)]
+pub fn choose_preset(window: WebviewWindow) -> Option<PathBuf> {
+    let dialog = window.dialog().file().set_parent(&window).add_filter(PRESET, &["ini", "txt"]);
+    dialog.blocking_pick_file().and_then(crate::path)
+}
+
+#[tauri::command(async)]
+pub fn save_preset(app: State<Arc<App>>, window: WebviewWindow, layer: String, name: String) -> bool {
+    let dialog = window.dialog().file().set_parent(&window).add_filter(PRESET, &["ini"]).set_file_name(name);
+    let Some(file) = dialog.blocking_save_file().and_then(crate::path) else { return false };
+    let saved = app.studio.save_effects(&layer, &file);
+    let worked = saved.is_ok();
+    app.show_if_failed(saved);
+    worked
+}
+
+#[tauri::command(async)]
+pub fn add_effect_folder(app: State<Arc<App>>, window: WebviewWindow) {
+    let Some(folder) = window.dialog().file().set_parent(&window).blocking_pick_folder().and_then(crate::path) else {
+        return;
+    };
+    let folder = folder.to_string_lossy().into_owned();
+    app.show_if_failed(app.change_effect_folders(|all| {
+        if !all.contains(&folder) {
+            all.push(folder);
+        }
+    }));
+}
+
+#[tauri::command(async)]
+pub fn effect_problems(app: State<Arc<App>>, layer: Layer) -> Vec<String> {
+    app.effect_problems(layer)
 }
 
 #[tauri::command(async)]

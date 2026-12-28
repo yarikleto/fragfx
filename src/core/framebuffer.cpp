@@ -96,6 +96,11 @@ void Copy::PutBack(GLuint into) {
     Transfer(framebuffer_, into, width_, height_, GL_COLOR_BUFFER_BIT);
 }
 
+void Put(GLuint from, GLuint into, int width, int height) {
+    KeepState keep;
+    Transfer(from, into, width, height, GL_COLOR_BUFFER_BIT);
+}
+
 void Fill(GLuint framebuffer, bool white) {
     KeepState keep;
     glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, framebuffer);

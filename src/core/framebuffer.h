@@ -34,6 +34,7 @@ private:
     int width_ = 0, height_ = 0;
 };
 
+void Put(GLuint from, GLuint into, int width, int height);
 void Fill(GLuint framebuffer, bool white);
 void ShowPicking(int width, int height, bool middle);
 void Show(const std::vector<uint8_t> &bgra, int width, int height, GLuint into, int intoWidth, int intoHeight);

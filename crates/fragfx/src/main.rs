@@ -121,8 +121,19 @@ fn render(
             return ExitCode::from(2);
         }
     };
+    let checked: Result<Vec<_>, _> = job.clips.iter().map(|clip| job.check_effects(clip)).collect();
+    let left_out = match checked {
+        Ok(problems) => problems.concat(),
+        Err(problem) => {
+            warn!("Invalid job: {problem}");
+            return ExitCode::from(2);
+        }
+    };
     let demo = &job.demo;
     say!("{}, {} ticks, {:.0} per second, {} clip(s)", demo.map, demo.ticks, demo.tickrate, job.clips.len());
+    for problem in left_out {
+        warn!("{problem}");
+    }
     let result = result.unwrap_or_else(|| beside(file, ".result.json"));
     let folder = result.parent().filter(|f| !f.as_os_str().is_empty()).unwrap_or(Path::new("."));
     if !fragfx_core::can_write(folder) {

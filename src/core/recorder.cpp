@@ -3,6 +3,7 @@
 #include "console.h"
 #include "encoder.h"
 #include "engine.h"
+#include "layereffects.h"
 #include "layering.h"
 #include "layerpictures.h"
 #include "opengl.h"
@@ -222,6 +223,7 @@ bool Begin(const std::string &file, const Settings &settings, bool hold, std::st
         console::Print("afx_record: keep the game window in front, or the recording will have no sound.\n");
     g_usualVariables = variables::Change(g_variables);
     g_state = State::Arming;
+    for (const layers::Layer &layer : recorded) layereffects::PrintProblems(layer);
     console::Print("afx_record: recording to %s\n", out.c_str());
     return true;
 }
@@ -236,6 +238,8 @@ const layers::List &Layers() {
     return IsIdle() ? none : g_layers;
 }
 double Seconds() { return g_frames / double(g_fps); }
+unsigned long long Pictures() { return g_frames; }
+double PictureSeconds() { return 1.0 / g_fps; }
 void PlayDemoAtStart() { g_playDemo = true; }
 void SetDemoTick(int tick) { g_demoTick = tick; }
 double FrameSeconds() { return g_state == State::Idle ? 0 : 1.0 / g_gameFps; }

@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useSyncExternalStore } from 'react'
 import type { Hud, Sound } from './backend'
+import type { LayerEffects } from './Effects'
 import type { Layer } from './Layers'
 import type { Hit } from './Looks'
 
@@ -60,6 +61,8 @@ export type StudioState = {
   kills: SeenKill[] | null
   sounds: HeardSound[] | null
   picked: { layer: string; hits: Hit[] } | null
+  effects: LayerEffects[] | null
+  effectFolders: string[]
 }
 type Action =
   | { do: 'open' | 'jump'; tick: number }
@@ -70,6 +73,7 @@ type Action =
   | { do: 'showLayer'; name: string }
   | { do: 'pick'; layer: string; on: boolean }
   | { do: 'comeBack' }
+  | { do: 'removeEffectFolder'; folder: string }
   | { do: 'setVariables'; variables: string }
   | { do: 'killsOf'; player: string | null }
   | { do: 'keepKills'; on: boolean }
@@ -97,7 +101,7 @@ function keepSame<T extends object>(old: T, now: T, parts: (keyof T)[]) {
 }
 const show = (state: StudioState) => {
   if (current) {
-    keepSame(current, state, ['path', 'views', 'flight', 'range', 'recorded', 'kills', 'sounds', 'picked'])
+    keepSame(current, state, ['path', 'views', 'flight', 'range', 'recorded', 'kills', 'sounds', 'picked', 'effects', 'effectFolders'])
     keepSame(current.game, state.game, ['muted', 'mutedNames', 'rules', 'layers', 'position', 'angles'])
   }
   current = state

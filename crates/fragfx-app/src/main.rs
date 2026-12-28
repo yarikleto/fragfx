@@ -187,6 +187,7 @@ fn open(app: State<Arc<App>>, handle: AppHandle, place: &str) {
     let address = match place {
         "steam" => "steam://open/main".to_string(),
         "guide" => format!("{SITE}/guides/render-jobs"),
+        "effects" => format!("{SITE}/guides/reshade-effects"),
         "help" => format!("{SITE}/desktop/#before-you-start"),
         "release" => format!("{PROJECT}/releases/latest"),
         _ => return,
@@ -295,6 +296,10 @@ fn main() {
             studio::save_camera_file,
             studio::open_camera_file,
             studio::show_recording,
+            studio::choose_preset,
+            studio::save_preset,
+            studio::add_effect_folder,
+            studio::effect_problems,
             studio::studio_window
         ])
         .build(tauri::generate_context!())
