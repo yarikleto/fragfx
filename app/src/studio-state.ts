@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event'
 import { useSyncExternalStore } from 'react'
 import type { Hud, Sound } from './backend'
 import type { Layer } from './Layers'
+import type { Hit } from './Looks'
 
 export type StoredView = { position: [number, number, number]; angles: [number, number, number]; fov: number }
 /** The tick can lie between two. */
@@ -56,6 +57,10 @@ export type StudioState = {
     drawings: number
     recording: string
     seconds: number
+    /** For recordings: name=value,... or none. */
+    variables: string
+    /** The next click in the game's window picks what is there. */
+    picking: boolean
   }
   path: CameraPath
   views: Record<string, StoredView>
@@ -66,6 +71,7 @@ export type StudioState = {
   /** Only while they are watched. */
   kills: SeenKill[] | null
   sounds: HeardSound[] | null
+  picked: { layer: string; hits: Hit[] } | null
 }
 type Action =
   | { do: 'open' | 'jump'; tick: number }
@@ -74,6 +80,9 @@ type Action =
   | { do: 'hud'; choice: Hud }
   | { do: 'setLayers'; layers: Layer[] }
   | { do: 'showLayer'; name: string }
+  | { do: 'pick'; layer: string; on: boolean }
+  | { do: 'comeBack' }
+  | { do: 'setVariables'; variables: string }
   | { do: 'killsOf'; player: string | null }
   | { do: 'keepKills'; on: boolean }
   | { do: 'markKillsOf'; player: string | null }
@@ -101,7 +110,7 @@ function keepSame<T extends object>(old: T, now: T, parts: (keyof T)[]) {
 const show = (state: StudioState) => {
   // Parts that stayed the same must stay the same object, or everything would be drawn again.
   if (current) {
-    keepSame(current, state, ['path', 'views', 'flight', 'range', 'recorded', 'kills', 'sounds'])
+    keepSame(current, state, ['path', 'views', 'flight', 'range', 'recorded', 'kills', 'sounds', 'picked'])
     keepSame(current.game, state.game, ['muted', 'mutedNames', 'rules', 'layers', 'position', 'angles'])
   }
   current = state
@@ -133,12 +142,14 @@ export const newStep = () => ++lastStep
 /** For sliders and dragging: while one change is on its way, only the newest of the next ones is kept. */
 const waiting = new Map<string, Action | null>()
 export async function studioLatest(key: string, action: Action) {
-  if (waiting.has(key)) return void waiting.set(key, action)
+  if (waiting.has(key)) return waiting.set(key, action), true
+  let done = true
   for (let next: Action | null = action; next; next = waiting.get(key) ?? null) {
     waiting.set(key, null)
-    await studio(next).catch(() => {})
+    done = await studio(next).catch(() => false)
   }
   waiting.delete(key)
+  return done
 }
 
 /** The last of such changes. It takes the place of one that still waits, and is done when the promise is. */

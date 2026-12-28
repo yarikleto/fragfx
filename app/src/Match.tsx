@@ -82,7 +82,7 @@ export function MatchView({ match, name, settings, clips, drawings, filesOver, i
           <HudChoice value={settings.hud} onChange={(hud) => change({ hud })} />
           <details className="more">
             <summary>Layers{settings.layers.length > 0 && ` (${settings.layers.length})`}</summary>
-            <Layers layers={settings.layers} drawings={drawings} onChange={(layers) => change({ layers })} />
+            <Layers layers={settings.layers} drawings={drawings} players={match.players} onChange={async (layers) => !!(await change({ layers }))} />
           </details>
           <Deaths planned={planned} />
           <GlassButton size="lg" material="tinted" className="wide main-action" disabled={!planned.length} onClick={make}>

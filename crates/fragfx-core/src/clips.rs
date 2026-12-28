@@ -484,7 +484,7 @@ mod tests {
         let next = |clips| recording(&m, &demo, 115 * RATE, &path, &[], &chosen, clips).unwrap();
         assert!(next(&[]).ends_with("r02_camera 2.mov") && next(&waiting).ends_with("r02_camera 3.mov"));
 
-        let hud = Layer { kind: "hud".into(), settings: Vec::new() };
+        let hud = Layer { kind: "hud".into(), settings: Vec::new(), rules: Vec::new() };
         std::fs::write(folder.path().join("my demo/r02_camera 2 hud.mov"), "").unwrap();
         let next = recording(&m, &demo, 115 * RATE, &path, std::slice::from_ref(&hud), &chosen, &[]).unwrap();
         assert!(next.ends_with("r02_camera 3.mov"));

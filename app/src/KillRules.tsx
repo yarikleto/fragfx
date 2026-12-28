@@ -1,9 +1,8 @@
 // The window in which a rule for the kill feed, or a made-up kill, is put together.
 import { GlassButton } from '@ui/liquid-glass/glass-button'
-import { GlassCard } from '@ui/liquid-glass/glass-card'
 import { useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import type { Match } from './backend'
+import { Window } from './parts'
 import type { KillOptions } from './studio-state'
 import { playerOf } from './Timeline'
 
@@ -80,48 +79,44 @@ export function KillEditor({ match, edited, onSave, onClose }: { match: Match; e
   const marks = people.map(([key, label]) => choice(`mark-${key}`, `Red frame for the ${label.toLowerCase()}`, yesNo, 'As it is'))
   const seconds = text('seconds', 'Seconds on the screen', 'As usual')
   const group = (title: string, fields: ReactNode) => <fieldset className="fields"><legend>{title}</legend>{fields}</fieldset>
-  return createPortal(
-    <>
-      <div className="shade" onClick={onClose} />
-      <GlassCard role="dialog" aria-label={fake ? 'Made-up kill' : 'Rule for the kill feed'} tintAmount="tinted" className="editor rounded-[22px]">
-        <form className="scroll" onSubmit={(e) => { e.preventDefault(); save() }} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-          <h2 tabIndex={-1} ref={(title) => title?.focus()}>{fake ? 'Made-up kill' : position === undefined ? 'New rule' : `Rule ${position + 1}`}</h2>
-          <datalist id="weapons">{weapons.map((weapon) => <option key={weapon} value={weapon} />)}</datalist>
-          {fake ? (
-            <>
-              {group('The kill', <>
-                {people.map(([key, label]) => choice(key, label, everybody, key === 'victim' ? 'Choose a player' : 'Nobody'))}
-                {text('weapon', 'Weapon', 'ak47', 'weapons')}
-                {iconFields('', 'No')}
-              </>)}
-              {group('How it looks', <>{names}{seconds}{marks}</>)}
-            </>
-          ) : (
-            <>
-              {group('For which kills', <>
-                {people.map(([key, label]) => choice(key, label, [...everybody, ...others], 'Anybody'))}
-                {text('weapon', 'Weapon, * for any text', 'Any', 'weapons')}
-                {iconFields('', 'Any')}
-              </>)}
-              {group('What happens to them', <>
-                {choice('show', 'Show them', [['no', 'No, hide them'], ['yes', 'Yes']], 'As usual')}
-                {names}
-                {text('set-weapon', 'Another weapon', 'As it is', 'weapons')}
-                {seconds}
-                {iconFields('set-', 'As it is')}
-                {marks}
-                {people.map(([key, label]) => choice(`set-${key}`, `Another ${label.toLowerCase()}`, everybody, 'As it is'))}
-                {choice('continue', 'Then try the next rules', yesNo, 'No')}
-              </>)}
-            </>
-          )}
-          <div className="pair">
-            <GlassButton size="md" type="button" onClick={onClose}>Cancel</GlassButton>
-            <GlassButton size="md" type="submit" material="tinted" className="main-action">{fake ? 'Show it now' : 'Save rule'}</GlassButton>
-          </div>
-        </form>
-      </GlassCard>
-    </>,
-    document.body,
+  return (
+    <Window label={fake ? 'Made-up kill' : 'Rule for the kill feed'} onClose={onClose}>
+      <form className="scroll" onSubmit={(e) => { e.preventDefault(); save() }}>
+        <h2>{fake ? 'Made-up kill' : position === undefined ? 'New rule' : `Rule ${position + 1}`}</h2>
+        <datalist id="weapons">{weapons.map((weapon) => <option key={weapon} value={weapon} />)}</datalist>
+        {fake ? (
+          <>
+            {group('The kill', <>
+              {people.map(([key, label]) => choice(key, label, everybody, key === 'victim' ? 'Choose a player' : 'Nobody'))}
+              {text('weapon', 'Weapon', 'ak47', 'weapons')}
+              {iconFields('', 'No')}
+            </>)}
+            {group('How it looks', <>{names}{seconds}{marks}</>)}
+          </>
+        ) : (
+          <>
+            {group('For which kills', <>
+              {people.map(([key, label]) => choice(key, label, [...everybody, ...others], 'Anybody'))}
+              {text('weapon', 'Weapon, * for any text', 'Any', 'weapons')}
+              {iconFields('', 'Any')}
+            </>)}
+            {group('What happens to them', <>
+              {choice('show', 'Show them', [['no', 'No, hide them'], ['yes', 'Yes']], 'As usual')}
+              {names}
+              {text('set-weapon', 'Another weapon', 'As it is', 'weapons')}
+              {seconds}
+              {iconFields('set-', 'As it is')}
+              {marks}
+              {people.map(([key, label]) => choice(`set-${key}`, `Another ${label.toLowerCase()}`, everybody, 'As it is'))}
+              {choice('continue', 'Then try the next rules', yesNo, 'No')}
+            </>)}
+          </>
+        )}
+        <div className="pair">
+          <GlassButton size="md" type="button" onClick={onClose}>Cancel</GlassButton>
+          <GlassButton size="md" type="submit" material="tinted" className="main-action">{fake ? 'Show it now' : 'Save rule'}</GlassButton>
+        </div>
+      </form>
+    </Window>
   )
 }

@@ -33,8 +33,9 @@ export const controls = {
   'open-path': { title: 'Open a camera path from a file', place: 'studio', does: ['afx_path load <file>'] },
   hud: { title: 'HUD: full, kill feed, crosshair or none', place: 'studio', does: ['afx_hud full', 'afx_hud killfeed', 'afx_hud crosshair', 'afx_hud none', 'afx_hud'] },
   layers: {
-    title: 'Layers: map, players, HUD, mask or distance as files of their own', place: 'studio',
-    does: ['afx_layer add <kind> [name]', 'afx_layer remove <name>|all', 'afx_layer list', 'afx_layer move <name> <place>', 'afx_layer show <name>|all|none', 'afx_layer set <name> <setting> <value>'],
+    title: 'Layers: map, players, HUD, mask or distance as files of their own, their colors and rules', place: 'studio',
+    does: ['afx_layer add <kind> [name]', 'afx_layer remove <name>|all', 'afx_layer list', 'afx_layer move <name> <place>', 'afx_layer show <name>|all|none', 'afx_layer set <name> <setting> <value>',
+      'afx_layer rule add <name> <option>=<value> ...', 'afx_layer rule edit <name> <number> <option>=<value> ...', 'afx_layer rule move <name> <number> <number>', 'afx_layer rule remove <name> <number>', 'afx_layer rule list|clear <name>', 'afx_layer pick [<x> <y>]'],
   },
   'kills-of': { title: 'Kill feed with the kills of one player', place: 'studio', does: ['afx_killfeed player <player>', 'afx_killfeed all', 'afx_killfeed'] },
   'keep-kills': { title: 'Kills stay in the kill feed', place: 'studio', does: ['afx_killfeed keep on|off'] },
@@ -51,6 +52,7 @@ export const controls = {
   'mute-sound': { title: 'Mute a sound by its name', place: 'studio', does: ['afx_mute add <name>', 'afx_mute remove <name>|<number>', 'afx_mute list'] },
   'last-sounds': { title: 'Last sounds, to mute them', place: 'studio', does: ['afx_mute show on|off'] },
   record: { title: 'Record what the game shows', place: 'studio', does: ['afx_record start <file> [fps] [h264|prores] [slow] [crf]', 'afx_record stop'] },
+  'record-variables': { title: 'Game variables while recording', place: 'studio', does: ['afx_record set <variable> <value>|default', 'afx_record set default', 'afx_record set'] },
   'speed-of-clip': { title: 'Slow motion', place: 'match', does: [] },
   version: { title: 'Version of FragFX', place: 'game', does: ['afx_version'] },
 } as const satisfies Record<string, { title: string; place: 'match' | 'studio' | 'export' | 'game'; does: readonly string[]; hlae?: readonly string[] }>

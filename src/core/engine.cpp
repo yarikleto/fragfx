@@ -471,19 +471,27 @@ bool GetCvar(const char *name, std::string &value) {
     return true;
 }
 
-bool OverrideCvar(const char *name, int value) {
+bool GetCvarNumber(const char *name, double &value) {
     ConVarView *var = FindVar(name);
     if (!var) return false;
+    const uint32_t key = uint32_t(reinterpret_cast<uintptr_t>(var)), bits = var->floatValue ^ key;
+    float number;
+    memcpy(&number, &bits, sizeof number);
+    if (!std::isfinite(number) || int(var->intValue ^ key) != int(number)) return false; // not stored the way this code expects
+    value = number;
+    return true;
+}
+
+bool OverrideCvar(const char *name, double value) {
+    double current;
+    if (!GetCvarNumber(name, current)) return false;
+    ConVarView *var = FindVar(name);
     const uint32_t key = uint32_t(reinterpret_cast<uintptr_t>(var));
-    const int current = int(var->intValue ^ key);
-    float asFloat;
-    uint32_t bits = var->floatValue ^ key;
-    memcpy(&asFloat, &bits, sizeof asFloat);
-    if (asFloat != float(current)) return false; // not stored the way this code expects
-    asFloat = float(value);
-    memcpy(&bits, &asFloat, sizeof bits);
+    const float number = float(value);
+    uint32_t bits;
+    memcpy(&bits, &number, sizeof bits);
     var->floatValue = bits ^ key;
-    var->intValue = uint32_t(value) ^ key;
+    var->intValue = uint32_t(int(number)) ^ key;
     return true;
 }
 
@@ -553,10 +561,12 @@ std::vector<Player> GetPlayers() {
     const std::vector<int> keys = SpectatorKeys();
     for (int slot = 1; slot <= kMostPlayers && Client(); slot++) {
         PlayerInfo info;
-        if (ReadPlayer(slot, info)) players.push_back({info.isBot ? 0 : info.steamId, info.name, info.userId, keys[size_t(slot)]});
+        if (ReadPlayer(slot, info)) players.push_back({info.isBot ? 0 : info.steamId, info.name, info.userId, keys[size_t(slot)], slot});
     }
     return players;
 }
+
+void *GetEntity(int place) { return Entity(place); }
 
 uint64_t GetWatchedPlayer() {
     PlayerInfo info;

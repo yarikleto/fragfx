@@ -38,7 +38,7 @@ struct Client {
     Clock::time_point moved = Clock::now();
     std::string state;
     Clock::time_point stateSent;
-    int pathVersion = -1, flightVersion = -1, viewsVersion = -1;
+    int pathVersion = -1, flightVersion = -1, viewsVersion = -1, picked = layering::LastPicked().id;
     long pathFrom = 0;
     bool wantsKills = false, wantsSounds = false;
     std::string kills, sounds; // as they were sent last
@@ -79,16 +79,21 @@ std::string WriteOptions(const killrules::Options &options) {
     return "[" + all + "]";
 }
 
-template <typename List, typename F> std::string Join(const List &list, F write) {
+template <typename List, typename F> std::string JoinWith(const List &list, F write) {
     std::string all;
     for (const auto &entry : list) all += (all.empty() ? "" : ",") + write(entry);
-    return "[" + all + "]";
+    return all;
+}
+template <typename List, typename F> std::string Join(const List &list, F write) { return "[" + JoinWith(list, write) + "]"; }
+
+std::string WriteMembers(const std::vector<std::pair<std::string, std::string>> &values) {
+    return JoinWith(values, [](const auto &value) { return Quote(value.first) + ":" + Quote(value.second); });
 }
 
 std::string WriteLayer(const layers::Layer &layer) {
-    std::string all;
-    for (const auto &[name, value] : layers::Parts(layer)) all += (all.empty() ? "{" : ",") + Quote(name) + ":" + Quote(value);
-    return all + "}";
+    const std::string settings = WriteMembers(layers::Parts(layer));
+    if (layer.look.rules.empty()) return "{" + settings + "}";
+    return "{" + settings + ",\"rules\":" + Join(layer.look.rules, [](const looks::Rule &rule) { return "{" + WriteMembers(looks::Options(rule)) + "}"; }) + "}";
 }
 
 std::string State() {
@@ -109,7 +114,8 @@ std::string State() {
            ",\"mark\":\"" + std::to_string(kills.mark) + "\",\"killSeconds\":" + Number(kills.seconds) + ",\"ownKillSeconds\":" +
            Number(kills.ownSeconds) + ",\"rules\":" + Join(kills.rules, WriteOptions) + ",\"numbers\":\"" + killfeed::Numbers() +
            "\",\"layers\":" + Join(layering::Now(), WriteLayer) + ",\"shownLayer\":" + Quote(layering::Shown()) + ",\"drawings\":" +
-           std::to_string(layers::Drawings(layering::Now())) + ",\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) + "}}";
+           std::to_string(layers::Drawings(layering::Now())) + ",\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) +
+           ",\"variables\":" + Quote(looks::Write(recorder::VariablesNow())) + ",\"picking\":" + YesNo(layering::WaitsForClick()) + "}}";
 }
 
 std::string KillsMessage() {
@@ -125,6 +131,17 @@ std::string KillsMessage() {
             if (seen.kill.flags[f]) flags.push_back(killrules::kFlagNames[f]);
         return kill + ",\"weapon\":" + Quote(seen.kill.weapon) + ",\"icons\":" + Join(flags, Quote) + ",\"shown\":" + YesNo(seen.shown) +
                ",\"rule\":" + std::to_string(seen.rule) + "}";
+    }) + "}";
+}
+
+std::string PickedMessage() {
+    const std::vector<engine::Player> players = engine::GetPlayers();
+    return "{\"picked\":" + Join(layering::LastPicked().hits, [&](const passes::Hit &hit) {
+        std::string text = "{\"part\":" + Quote(materials::PartNames()[size_t(hit.part)]) + ",\"material\":" + Quote(hit.material) + ",\"group\":" + Quote(hit.group) +
+                           ",\"shader\":" + Quote(hit.shader) + ",\"model\":" + Quote(hit.model);
+        for (const engine::Player &player : players)
+            if (player.place == hit.player) text += ",\"player\":\"" + (player.steamId ? std::to_string(player.steamId) : "#" + std::to_string(player.userId)) + "\",\"name\":" + Quote(player.name);
+        return text + "}";
     }) + "}";
 }
 
@@ -213,6 +230,15 @@ std::string Special(Client &c, long number, const std::string &line) {
             if (!layers::Read(list, layer, error)) return error + ".";
         layering::Set(list, error);
         return error;
+    } else if (verb == "@pick") {
+        int on = 0;
+        words >> on;
+        layering::WaitForClick(on, error);
+        return error;
+    } else if (verb == "@variables") {
+        looks::Variables variables;
+        if (!looks::ReadVariables(rest(), variables, error)) return error + ".";
+        return recorder::SetVariables(variables);
     } else if (verb == "@watch") {
         int kills = 0, sounds = 0;
         words >> kills >> sounds;
@@ -265,6 +291,7 @@ void Report(Client &c, Clock::time_point now, const std::string &state) {
     if (std::exchange(c.flightVersion, camera::FlightVersion()) != camera::FlightVersion()) Tell(c, FlightMessage());
     if (std::exchange(c.viewsVersion, camera::ViewsVersion()) != camera::ViewsVersion())
         Tell(c, ViewsMessage());
+    if (std::exchange(c.picked, layering::LastPicked().id) != layering::LastPicked().id) Tell(c, PickedMessage());
     if (c.out.empty() && c.wantsKills)
         if (std::string kills = KillsMessage(); kills != c.kills) Tell(c, c.kills = kills);
     if (c.out.empty() && c.wantsSounds)

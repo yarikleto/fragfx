@@ -42,6 +42,15 @@ pub enum Action {
     ShowLayer {
         name: String,
     },
+    Pick {
+        layer: String,
+        on: bool,
+    },
+    /// The window comes back in front of the game.
+    ComeBack,
+    SetVariables {
+        variables: String,
+    },
     KillsOf {
         player: Option<String>,
     },
@@ -118,7 +127,7 @@ pub fn studio_state(app: State<Arc<App>>) -> Shown {
 
 /// Whether it worked. A problem is shown.
 #[tauri::command(async)]
-pub fn studio(app: State<Arc<App>>, action: Action) -> bool {
+pub fn studio(app: State<Arc<App>>, window: WebviewWindow, action: Action) -> bool {
     let studio = &app.studio;
     let result = match action {
         Action::Open { tick } => studio.open_at(tick),
@@ -129,6 +138,9 @@ pub fn studio(app: State<Arc<App>>, action: Action) -> bool {
         Action::Hud { choice } => studio.hud(&choice),
         Action::SetLayers { layers } => studio.set_layers(&layers),
         Action::ShowLayer { name } => studio.show_layer(&name),
+        Action::Pick { layer, on } => studio.pick(&layer, on),
+        Action::ComeBack => window.set_focus().map_err(|e| e.to_string()),
+        Action::SetVariables { variables } => studio.set_variables(&variables),
         Action::KillsOf { player } => studio.kills_of(player.as_deref()),
         Action::KeepKills { on } => studio.keep_kills(on),
         Action::MarkKillsOf { player } => studio.mark_kills_of(player.as_deref()),

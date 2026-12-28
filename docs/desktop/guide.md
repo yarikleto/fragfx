@@ -198,7 +198,33 @@ A layer is a part of the picture as a file of its own: only the players, or only
 | Distance | Near is dark and far is bright. Editing programs use it for fog or for a blurred background |
 | Distance, map only; Distance, players only | The same for one part of the picture |
 
-The button next to the eye opens the settings of a layer. You can leave out the weapon in the hands, choose a green background for a program that cannot read transparency, set which distances are black and white, or give the file another name. **Add another one with other settings** gives you the same layer twice, for example with two distances. You can have up to 8 layers.
+The button next to the eye opens the settings of a layer. The arrow at the top brings you back. You can leave out the weapon in the hands, choose a green background for a program that cannot read transparency, set which distances are black and white, or give the file another name. **Copy this layer** gives you the same layer twice, for example with two distances. You can have up to 8 layers.
+
+The arrow that turns back at the top undoes the last change of the layers, and so does <kbd>⌘</kbd> <kbd>Z</kbd> while the settings of a layer are open.
+
+#### Change what a layer shows <Badge type="warning" text="experimental" />
+
+Under **What it shows** you choose for each part of the picture how it looks: as usual, hidden, see-through, or in one color. For players there are also **Team colors**. A click on the colored box changes the color.
+
+In the layer **Players** you first choose who is in it: everybody, the player that you watch, or players by name. Everybody else leaves a hole where they stand in front. [One player in color](/guides/one-player-in-color) shows an example with every step.
+
+- **Pick something in the game** is for everything else, such as a poster on a wall. The game's window gets an orange frame. Click the thing there, and FragFX shows what it is. Then you hide it, or give it a color. <kbd>Esc</kbd> stops. If the free camera has the mouse, a cross shows the middle of the picture, and a click takes what is there.
+- **All rules** shows what your choices have become. A rule says what it is for and how it is drawn. The first rule that fits is used, so rules for single things belong at the top. You can change, move and delete rules, or write your own. [All about rules](/commands/afx_layer#rules)
+- **Make them exact** appears when you use one color. The game puts a glow and a color correction over everything, so your color comes out a little different. This button switches both off for the layer.
+
+#### Change the picture of a layer <Badge type="warning" text="experimental" />
+
+Open **Picture** in the settings of the layer:
+
+| Setting | What it does |
+| --- | --- |
+| Glow and color correction, off for exact colors | Uncheck it to get exactly the colors that you chose |
+| Blur what is far away | Blurs like the lens of a real camera. You choose until where the picture is sharp, from where it is most blurred, and how strong the blur is. Distances are in units of the game: a player is 72 units tall |
+| Blur what is very near too | The same for what is directly in front of the camera |
+| Gray veil inside smoke | The gray picture that you see when you stand in smoke. Less of it lets you see through |
+| Also draw the map behind walls | For a camera that flies through walls and sees holes in the map |
+
+The names of the game for its own picture settings go into **Game variables**. They count only for this layer. **Game variables** below **Sounds** are for every recording. Afterwards the game has its old values again.
 
 Under the list you see how many times the game draws each picture while it records. The more often, the longer a recording takes. **Players** and **HUD** also make [large files](/commands/afx_layer#speed-and-size).
 

@@ -6,20 +6,74 @@
 #include "passes.h"
 #include "recorder.h"
 #include "text.h"
+#include "variables.h"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <dlfcn.h>
+#include <optional>
 #include <utility>
 
 namespace {
 
 constexpr const char *kUsage = "Usage: afx_layer add <kind> [name]\n       afx_layer remove <name>|all\n       afx_layer list\n"
                                "       afx_layer move <name> <place>\n       afx_layer show <name>|all|none\n"
-                               "       afx_layer set <name> <setting> <value>";
+                               "       afx_layer set <name> <setting> <value>\n"
+                               "       afx_layer rule add <name> <option>=<value> ...\n"
+                               "       afx_layer rule edit <name> <number> <option>=<value> ...\n"
+                               "       afx_layer rule move <name> <number> <number>\n       afx_layer rule remove <name> <number>\n"
+                               "       afx_layer rule list|clear <name>\n       afx_layer pick [<x> <y>]";
+constexpr int kMostTicksForPick = 120;
 constexpr const char *kUnsupported = "layers are not available in this game version.";
 constexpr const char *kAll = "all", *kNone = "none", *kQueue = "mat_queue_mode";
 
 layers::List g_layers;
 std::string g_shown = kNone;
+int g_ticksForPick = 0; // until there must be an answer
+layering::Picked g_picked;
+std::atomic<bool> g_waitsForClick{false};
+std::atomic<void *> g_window{nullptr};
+std::string g_title; // of the game's window, while it says something else
+bool g_heldButton = false, g_heldEscape = false;
+
+template <typename Function> Function Sdl(const char *name) { return reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, name)); }
+
+std::string SetTitle(const std::string &title) {
+    static const auto get = Sdl<const char *(*)(void *)>("SDL_GetWindowTitle");
+    static const auto set = Sdl<void (*)(void *, const char *)>("SDL_SetWindowTitle");
+    if (!get || !set || !g_window) return "";
+    const std::string old = get(g_window);
+    set(g_window, title.c_str());
+    return old;
+}
+
+void EndWait() {
+    if (g_waitsForClick.exchange(false)) SetTitle(g_title);
+}
+
+// While the game holds the mouse, there is no pointer, and the middle of the picture counts. A click that brings the
+// game to the front lets it take the mouse before the click arrives, so only a mouse that it has held for a while counts.
+bool HoldsMouse() {
+    using Clock = std::chrono::steady_clock;
+    static std::optional<Clock::time_point> since;
+    if (!engine::HasInput()) return since.reset(), false;
+    if (!since) since = Clock::now();
+    return Clock::now() - *since > std::chrono::milliseconds(300);
+}
+
+void PickAt(int x, int y) {
+    static const auto windowSize = Sdl<void (*)(void *, int *, int *)>("SDL_GetWindowSize");
+    int width = 0, height = 0;
+    if (windowSize && g_window) windowSize(g_window, &width, &height);
+    const bool pointed = !HoldsMouse() && width > 0 && height > 0;
+    std::string error;
+    EndWait();
+    if (!layering::Pick(pointed ? std::clamp((x + 0.5) / width, 0.0, 1.0) * 100 : 50, pointed ? std::clamp((y + 0.5) / height, 0.0, 1.0) * 100 : 50, error))
+        console::Print("afx_layer pick: %s\n", error.c_str());
+}
 
 layers::List Visible() {
     if (g_shown == kAll) return g_layers;
@@ -47,12 +101,57 @@ void PrintList() {
     for (size_t i = 0; i < g_layers.size(); i++) {
         const layers::Layer &layer = g_layers[i];
         std::string line = std::to_string(i + 1) + ": " + layer.name + (layer.name == layers::KindName(layer.kind) ? "" : std::string(" (") + layers::KindName(layer.kind) + ")");
-        for (const std::string &setting : layers::SettingsOf(layer.kind)) line += ", " + setting + " " + layers::Value(layer, setting);
+        layers::Layer usual{};
+        usual.kind = layer.kind;
+        for (const std::string &setting : layers::SettingsOf(layer.kind)) {
+            const std::string value = layers::Value(layer, setting);
+            if (!layers::IsForLooks(setting) || value != layers::Value(usual, setting)) line += ", " + setting + " " + value;
+        }
+        if (const size_t rules = layer.look.rules.size()) line += ", " + std::to_string(rules) + (rules == 1 ? " rule" : " rules");
         console::Print("%s\n", line.c_str());
     }
     const int drawings = layers::Drawings(g_layers);
     if (drawings > 1) console::Print("While recording, the game draws each picture %d times.\n", drawings);
     if (g_shown != kNone) console::Print("Shown in the window: %s\n", g_shown.c_str());
+}
+
+std::string PrintRules(const std::string &name) {
+    const layers::Layer *layer = layers::Find(g_layers, name);
+    if (!layer) {
+        std::string error;
+        layers::List ignored = g_layers;
+        layers::Edit(ignored, {"remove", name}, error);
+        return error + ".";
+    }
+    const looks::Rules &rules = layer->look.rules;
+    if (rules.empty()) console::Print("The layer %s has no rules.\n", layer->name.c_str());
+    for (size_t i = 0; i < rules.size(); i++) console::Print("%zu: %s\n", i + 1, looks::Write(rules[i]).c_str());
+    return "";
+}
+
+void OnPicked(const std::vector<passes::Hit> &hits) {
+    g_ticksForPick = 0;
+    g_picked.id++, g_picked.hits = hits;
+    if (hits.empty()) return console::Print("afx_layer pick: nothing is drawn here.\n");
+    console::Print("From front to back:\n");
+    const std::vector<engine::Player> players = engine::GetPlayers();
+    for (const passes::Hit &hit : hits) {
+        std::string line = "  part=" + materials::PartNames()[size_t(hit.part)];
+        for (const engine::Player &player : players)
+            if (player.place == hit.player) line += " player=#" + std::to_string(player.userId) + " (" + player.name + ")";
+        line += " material=" + hit.material + " group=\"" + hit.group + "\" shader=" + hit.shader;
+        if (!hit.model.empty()) line += " model=" + hit.model;
+        console::Print("%s\n", line.c_str());
+    }
+}
+
+std::string PickCommand(const std::vector<std::string> &words) {
+    double across = 50, down = 50;
+    std::string error;
+    if (words.size() == 3 && (!text::ReadNumber(words[1], across) || !text::ReadNumber(words[2], down))) return kUsage;
+    if (words.size() != 1 && words.size() != 3) return kUsage;
+    layering::Pick(across, down, error);
+    return error;
 }
 
 } // namespace
@@ -64,6 +163,8 @@ const std::string &Shown() { return g_shown; }
 
 bool Set(const layers::List &list, std::string &error) {
     if (!list.empty() && !passes::Hook()) return error = kUnsupported, false;
+    for (const layers::Layer &layer : list)
+        if (!passes::AllowRules(layer.look.rules, error) || !variables::Exist(layer.look.variables, error)) return error += ".", false;
     g_layers = list;
     if (g_shown != kNone && Visible().empty()) g_shown = kNone;
     return true;
@@ -81,30 +182,84 @@ bool Show(const std::string &name, std::string &error) {
     return true;
 }
 
+bool Pick(double across, double down, std::string &error) {
+    const engine::Demo demo = engine::GetDemo();
+    if (across < 0 || across > 100 || down < 0 || down > 100) return error = "the place must be in percent, from 0 to 100, from the left and from the top.", false;
+    if (!demo.playing || !demo.inGame) return error = "play a demo first.", false;
+    if (!recorder::IsIdle()) return error = "wait until the recording is done.", false;
+    const layers::List visible = Visible();
+    passes::Question question{{}, false, across, down, OnPicked};
+    if (visible.size() == 1) {
+        question.look = visible[0].look;
+        question.world = visible[0].kind == layers::Kind::World || visible[0].kind == layers::Kind::WorldDepth;
+    }
+    if (!passes::Hook() || !passes::Ask(question)) return error = "picking is not available in this game version.", false;
+    g_ticksForPick = kMostTicksForPick;
+    return true;
+}
+const Picked &LastPicked() { return g_picked; }
+
+bool WaitForClick(bool on, std::string &error) {
+    if (!on) return EndWait(), true;
+    const engine::Demo demo = engine::GetDemo();
+    if (!demo.playing || !demo.inGame) return error = "play a demo first.", false;
+    if (!recorder::IsIdle()) return error = "wait until the recording is done.", false;
+    if (!passes::Hook()) return error = "picking is not available in this game version.", false;
+    if (const auto setHint = Sdl<int (*)(const char *, const char *)>("SDL_SetHint"))
+        for (const char *name : {"SDL_MOUSE_FOCUS_CLICKTHROUGH", "SDL_MAC_MOUSE_FOCUS_CLICKTHROUGH"}) setHint(name, "1");
+    if (!g_waitsForClick.exchange(true)) g_title = SetTitle("Click what you want to pick. Esc stops.");
+    return true;
+}
+bool WaitsForClick() { return g_waitsForClick; }
+
+bool OnEvent(const void *sdlEvent) {
+    auto *event = static_cast<const unsigned char *>(sdlEvent);
+    auto number = [&](int offset) { int32_t v; memcpy(&v, event + offset, sizeof v); return v; };
+    constexpr int kEscape = 41;
+    switch (uint32_t(number(0))) {
+    case 0x300: // key down
+        if (number(16) != kEscape) return false;
+        if (!g_waitsForClick) return g_heldEscape;
+        EndWait();
+        return g_heldEscape = true;
+    case 0x301: return number(16) == kEscape && std::exchange(g_heldEscape, false);
+    case 0x401: // mouse button down
+        if (!g_waitsForClick) return false;
+        PickAt(number(20), number(24));
+        return g_heldButton = true;
+    case 0x402: return std::exchange(g_heldButton, false);
+    }
+    return false;
+}
+
 void OnTick() {
     if (g_shown != kNone && !engine::GetDemo().playing) g_shown = kNone;
+    if (g_waitsForClick && (!engine::GetDemo().playing || !recorder::IsIdle())) EndWait();
     layers::List drawn = Visible();
     const layers::List &recorded = recorder::Layers();
-    if (drawn.empty() && recorded.empty()) {
+    if (g_ticksForPick && !--g_ticksForPick) console::Print("afx_layer pick: the game did not draw a picture.\n");
+    if (drawn.empty() && recorded.empty() && !g_ticksForPick) {
         passes::Stop();
         return DrawOnMainThread(false);
     }
     DrawOnMainThread(true);
     // The frames before a recording are not drawn several times, because the clip begins at a certain moment.
     if (recorder::IsStarted()) drawn.insert(drawn.end(), recorded.begin(), recorded.end());
-    if (drawn.empty()) return passes::Stop();
+    if (drawn.empty() && !g_ticksForPick) return passes::Stop();
     passes::ShowInstead(Instead);
     passes::Want(layers::MakePlan(drawn));
 }
 
 void OnFrame(void *window) {
+    g_window = window;
+    static const auto drawableSize = Sdl<void (*)(void *, int *, int *)>("SDL_GL_GetDrawableSize");
+    int width = 0, height = 0;
+    if (drawableSize) drawableSize(window, &width, &height);
+    if (g_waitsForClick && width > 0 && height > 0) framebuffer::ShowPicking(width, height, HoldsMouse());
     if (g_shown == kNone || recorder::IsIdle()) return;
     const layers::List visible = Visible();
     const passes::Frame *frame = passes::Latest(layers::MakePlan(visible));
     if (!frame || visible.empty()) return;
-    static const auto drawableSize = reinterpret_cast<void (*)(void *, int *, int *)>(dlsym(RTLD_DEFAULT, "SDL_GL_GetDrawableSize"));
-    int width = 0, height = 0;
-    if (drawableSize) drawableSize(window, &width, &height);
     if (width > 0 && height > 0) framebuffer::Show(layerpictures::ForWindow(visible, *frame), frame->width, frame->height, 0, width, height);
 }
 
@@ -117,6 +272,8 @@ std::string Command(const sdk::CCommand &args) {
         Show(words[1], error);
         return error;
     }
+    if (words[0] == "pick") return PickCommand(words);
+    if (words[0] == "rule" && words.size() == 3 && words[1] == "list") return PrintRules(words[2]);
     layers::List changed = g_layers;
     if (!layers::Edit(changed, words, error)) return error.empty() ? kUsage : error + ".";
     Set(changed, error);

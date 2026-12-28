@@ -309,6 +309,10 @@ impl Job {
             let settings = Settings { values, place, folder };
             let mut clip = job.read_clip(i + 1, &settings)?;
             clip.look.layers = settings.layers()?.unwrap_or_else(|| usual_layers.clone());
+            if layers::need_player(&clip.look.layers) && !matches!(clip.view, View::Player(_)) {
+                let why = "a rule for the player \"clip\" needs a clip with player, not with camera";
+                return Err(format!("clip {}: {LAYERS}: {why}", clip.number));
+            }
             if let Some(twice) = clip.files().iter().find(|file| !outputs.insert(same_file(file))) {
                 return Err(format!("clip {}: output {} is used twice", clip.number, twice.display()));
             }
@@ -612,7 +616,8 @@ pub(crate) mod tests {
                 {"tick": 1500, "killer": "key:4", "victim": "#5", "weapon": "awp", "headshot": true},
             ],
             "mute_sounds": ["weapons/ak47", "*music*"],
-            "layers": ["players", {"kind": "depth", "name": "far away", "far": 5000}],
+            "layers": ["players", {"kind": "depth", "name": "far away", "far": 5000},
+                {"kind": "world", "blur": true, "variables": {"r_drawdecals": 0}, "rules": [{"player": "clip", "tint": "#ff8000"}, {"part": "map", "look": "hide"}]}],
             "game_settings": {"viewmodel_fov": 68, "cl_crosshairsize": "2.5"},
         });
         let old = json!({"start": 1000, "end": 2000, "player": "76561198000000000", "output": "b.mp4"});

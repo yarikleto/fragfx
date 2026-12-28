@@ -60,7 +60,7 @@ int HookPollEvent(void *event) {
     stats::ticks++;
     int available;
     do available = g_pollEvent(event);
-    while (available && event && camera::OnEvent(event)); // events for the camera are kept from the game
+    while (available && event && (layering::OnEvent(event) || camera::OnEvent(event))); // events for the camera are kept from the game
     return available;
 }
 

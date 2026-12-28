@@ -1,11 +1,19 @@
 #include "passes.h"
 #include "../platform/class_table.h"
 #include "../platform/drawing.h"
+#include "blur.h"
 #include "engine.h"
+#include "exposure.h"
 #include "framebuffer.h"
-#include "materials.h"
+#include "owners.h"
+#include "painting.h"
+#include "players.h"
 #include "sdk.h"
+#include "text.h"
+#include "variables.h"
+#include <algorithm>
 #include <cstring>
+#include <deque>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -16,7 +24,10 @@ using framebuffer::Copy;
 using materials::Class;
 using platform::Act;
 
-enum ViewRenderSlot { kRenderView = 6, kPreHud = 40 };
+enum ViewRenderSlot { kRenderView = 6, kGetDrawnThing = 28, kPreHud = 40, kDrawVeil = 42, kShowsHiddenParts = 43 };
+constexpr int kDrawOverAll = 29;    // of VEngineRenderView014
+constexpr int kFindMaterial = 84;   // of VMaterialSystem080
+constexpr size_t kVeilPlace = 0x648; // in the view: how gray it is, from 0 to 1
 enum RenderContextSlot { kBind = 9, kDepthRange = 11 };
 enum MaterialSlot { kGetName = 0, kGetTextureGroupName = 1, kGetShaderName = 49 };
 enum WhatToDraw { kDrawHeldWeapon = 1, kDrawHud = 2 };
@@ -40,17 +51,23 @@ using RenderViewFn = void (*)(void *, View *, const void *, int, int);
 using PreHudFn = void (*)(void *, const void *);
 using BindFn = void (*)(void *, void *, void *);
 using DepthRangeFn = void (*)(void *, float, float);
+using DrawVeilFn = void (*)(void *, bool);
+using ShowsHiddenPartsFn = bool (*)(void *);
+using DrawOverAllFn = void (*)(void *, uint8_t *, void *, bool);
+DrawVeilFn g_drawVeil = nullptr;
+ShowsHiddenPartsFn g_showsHiddenParts = nullptr;
+DrawOverAllFn g_drawOverAll = nullptr;
 RenderViewFn g_renderView = nullptr;
 PreHudFn g_preHud = nullptr;
 BindFn g_bind = nullptr;
 DepthRangeFn g_depthRange = nullptr;
 
-enum class Pass { Usual, WithoutWeapon, World, Players, Hud };
+enum class Pass { Main, WithoutWeapon, World, Players, Hud };
 enum Stage { kPlayers, kEffects, kWeapon, kStages };
 
 // The game can draw with a thread of its own. What that one does is not touched.
 thread_local bool t_drawing = false;
-Pass g_pass = Pass::Usual;
+Pass g_pass = Pass::Main;
 int g_stage = kPlayers;
 bool g_overWhite = false, g_beforeHud = true, g_cleared = false, g_weaponSeen = false;
 void *g_target = nullptr, *g_mainTarget = nullptr;
@@ -58,14 +75,26 @@ std::optional<Class> g_drawn; // what the material that is set now draws
 std::optional<GLuint> g_main; // the picture that becomes the window
 std::optional<GLuint> g_maybeMain;
 
+constexpr uint64_t kUnknown = ~0ull;
 struct Known {
-    std::string name;
+    std::string name, group, shader;
+    materials::Part part;
     Class is;
+    unsigned version = 0;       // of the plan that the next line belongs to
+    std::vector<uint64_t> fits; // for each scene, a bit for each rule that can fit
 };
 std::unordered_map<void *, Known> g_known;
+const Known *g_material = nullptr;
+void *g_wantsMaterial = nullptr, *g_view = nullptr;
+looks::Shown g_shown = looks::Shown::Show; // as the rules say
+bool g_drawsVeil = false;
 
 layers::Plan g_plan;
+unsigned g_version = 1;
+exposure::State g_exposure; // that the usual picture began with
 bool g_wanted = false;
+std::optional<passes::Question> g_question;
+std::vector<passes::Hit> g_hits;
 const cutout::Bgra *(*g_instead)() = nullptr;
 passes::Frame g_frame;
 bool g_hasFrame = false;
@@ -74,9 +103,85 @@ struct Copies {
     Copy usual, clean, withoutWeapon, withoutWeaponHud, world, worldHud, stages[kStages][2], hud[2];
     Copy depth{Copy::Depth}, depthWithoutWeapon{Copy::Depth}, worldDepth{Copy::Depth};
 };
-Copies &All() {
-    static Copies copies;
-    return copies;
+std::deque<Copies> g_copies; // for each scene
+
+// The scene that is drawn now, with what its rules need for this frame.
+struct {
+    size_t place = 0;
+    const layers::Scene *scene = nullptr;
+    bool drawsMain = true;
+    std::vector<int> players; // that a rule is about; -1: not in the match
+    std::vector<painting::Paint> paints;
+    std::vector<void *> swaps;
+
+    Copies &To() const { return g_copies[place]; }
+    const looks::Look &Look() const { return scene->look; }
+} g_now;
+
+void *FindMaterial(const std::string &name) {
+    static void *system = [] {
+        auto factory = platform::FindFactory("materialsystem");
+        return factory ? factory("VMaterialSystem080", nullptr) : nullptr;
+    }();
+    void *material = system ? sdk::VCall<void *, const char *, const char *, bool, const char *>(system, kFindMaterial, name.c_str(), "Other textures", false, nullptr) : nullptr;
+    const char *found = material ? sdk::VCall<const char *>(material, kGetName) : nullptr;
+    return found && !strcasecmp(found, name.c_str()) ? material : nullptr;
+}
+
+painting::Paint PaintOf(const looks::Rule &rule) {
+    painting::Paint paint;
+    auto put = [](const looks::Color &color, float (&into)[4]) { into[0] = float(color.red), into[1] = float(color.green), into[2] = float(color.blue); };
+    if (rule.color) put(*rule.color, paint.color), paint.color[3] = 1;
+    if (rule.tint) put(*rule.tint, paint.tint);
+    paint.tint[3] = float(rule.opacity);
+    return paint;
+}
+
+void Begin(const layers::Scene &scene, size_t place, bool drawsMain) {
+    const looks::Rules &rules = scene.look.rules;
+    g_now.place = place, g_now.scene = &scene, g_now.drawsMain = drawsMain;
+    g_now.players.assign(rules.size(), 0);
+    g_now.paints.clear();
+    g_now.swaps.clear();
+    const bool aboutPlayers = std::any_of(rules.begin(), rules.end(), [](const looks::Rule &rule) { return rule.player.has_value(); });
+    const std::vector<engine::Player> inMatch = aboutPlayers ? engine::GetPlayers() : std::vector<engine::Player>{};
+    for (size_t i = 0; i < rules.size(); i++) {
+        g_now.paints.push_back(PaintOf(rules[i]));
+        g_now.swaps.push_back(rules[i].swap.empty() ? nullptr : FindMaterial(rules[i].swap));
+        if (!rules[i].player) continue;
+        const engine::Player *player = players::Find(inMatch, *rules[i].player);
+        g_now.players[i] = player ? player->place : -1;
+    }
+}
+
+owners::Owner OwnerNow() {
+    // During a trail the game still names what it drew before.
+    if (materials::IsTrail(g_material->name.c_str())) return {};
+    return owners::Of(sdk::VCall<void *>(g_view, kGetDrawnThing), g_wantsMaterial);
+}
+
+// The first rule that fits, or -1.
+int RuleFor(Known &known) {
+    const looks::Rules &rules = g_now.Look().rules;
+    if (rules.empty() || !g_beforeHud) return -1;
+    if (std::exchange(known.version, g_version) != g_version) known.fits.assign(g_plan.scenes.size() + 1, kUnknown);
+    uint64_t &fits = known.fits[g_now.place];
+    if (fits == kUnknown) {
+        fits = 0;
+        for (size_t i = 0; i < rules.size(); i++)
+            fits |= uint64_t(looks::Fits(rules[i], known.part, known.name.c_str(), known.group.c_str(), known.shader.c_str())) << i;
+    }
+    std::optional<owners::Owner> owner;
+    for (size_t i = 0; i < rules.size(); i++) {
+        if (!(fits >> i & 1)) continue;
+        const looks::Rule &rule = rules[i];
+        if (!rule.NeedsOwner()) return int(i);
+        if (!owner) owner = OwnerNow();
+        if (rule.player && owner->player != g_now.players[i]) continue;
+        if (rule.team != looks::Team::Any && owner->team != int(rule.team)) continue;
+        if (rule.model.empty() || text::Fits(rule.model, owner->model)) return int(i);
+    }
+    return -1;
 }
 
 void Take(Copy &copy) { copy.Take(*g_main, g_frame.width, g_frame.height); }
@@ -84,15 +189,15 @@ void Take(Copy &copy) { copy.Take(*g_main, g_frame.width, g_frame.height); }
 // In a pass for players the parts are copied one after the other, each alone on black or white.
 void NextStage(int stage) {
     for (; g_stage < stage; g_stage++) {
-        Take(All().stages[g_stage][g_overWhite]);
+        Take(g_now.To().stages[g_stage][g_overWhite]);
         framebuffer::Fill(*g_main, g_overWhite);
     }
 }
 
-Act Decide(Class is) {
+Act DecideByPass(Class is) {
     const bool figure = is == Class::Figure;
     switch (g_pass) {
-    case Pass::Usual:
+    case Pass::Main:
     case Pass::WithoutWeapon: return Act::Show;
     case Pass::World: return figure || is == Class::Glow ? Act::Hide : Act::Show;
     case Pass::Hud: return g_beforeHud ? Act::Hide : Act::Show;
@@ -102,6 +207,14 @@ Act Decide(Class is) {
     if (is == Class::Screen || is == Class::Glow) return Act::Hide;
     if (is == Class::Effect) return g_stage == kWeapon ? Act::Hide : Act::Show;
     return is == Class::Special ? Act::Show : Act::Cover;
+}
+
+Act Decide(Class is) {
+    const Act act = DecideByPass(is);
+    // A players layer is the difference between two pictures. Who is covered must leave the same gap in both.
+    if (g_pass == Pass::World && is == Class::Figure && g_shown == looks::Shown::Cover) return Act::Cover;
+    if (act == Act::Hide || g_shown == looks::Shown::Show) return act;
+    return g_shown == looks::Shown::Hide ? Act::Hide : Act::Cover;
 }
 
 Act BeforeDrawing() {
@@ -129,45 +242,79 @@ const uint32_t *OnClear() {
     return &color;
 }
 
-void OnBind(void *context, void *material, void *proxy) {
-    g_bind(context, material, proxy);
-    if (!t_drawing || !material) return;
+Known &Learn(void *material) {
     const char *name = sdk::VCall<const char *>(material, kGetName);
     Known &known = g_known[material];
     if (known.name.empty() || known.name != name) { // another map can put another material into the same place
         const char *group = sdk::VCall<const char *>(material, kGetTextureGroupName), *shader = sdk::VCall<const char *>(material, kGetShaderName);
-        known = {name, materials::ClassOf(name, group ? group : "", shader ? shader : "")};
+        known = {name, group ? group : "", shader ? shader : "", {}, {}, 0, {}};
+        known.part = materials::PartOf(name, known.group.c_str(), known.shader.c_str());
+        known.is = materials::ClassOf(name, known.group.c_str(), known.shader.c_str());
     }
-    g_drawn = known.is;
+    return known;
 }
+
+void OnBind(void *context, void *material, void *wants) {
+    if (!t_drawing || !material) return g_bind(context, material, wants);
+    Known &known = Learn(material);
+    g_drawn = known.is, g_material = &known, g_wantsMaterial = wants;
+    const int place = RuleFor(known);
+    const looks::Rule *rule = place < 0 ? nullptr : &g_now.Look().rules[size_t(place)];
+    g_shown = rule ? rule->shown : looks::Shown::Show;
+    const bool isColored = rule && g_shown == looks::Shown::Show && (rule->color || rule->tint || rule->opacity < 1);
+    painting::Use(isColored ? &g_now.paints[size_t(place)] : nullptr);
+    void *other = rule ? g_now.swaps[size_t(place)] : nullptr;
+    const char *shader = other ? sdk::VCall<const char *>(other, kGetShaderName) : nullptr;
+    g_bind(context, shader && materials::CanSwap(known.shader.c_str(), shader) ? other : material, wants);
+}
+
+// The passes that see everything a depth layer needs.
+bool GivesDepth() { return g_pass == Pass::Main || (g_pass == Pass::Players && !g_overWhite && !g_now.drawsMain); }
 
 void OnDepthRange(void *context, float from, float to) {
     if (t_drawing && g_main && to > kLeastWeaponDepth && to < kMostWeaponDepth && !g_weaponSeen) {
         g_weaponSeen = true;
         if (g_pass == Pass::Players) NextStage(kWeapon);
-        if (g_pass == Pass::Usual && g_plan.depthWithoutWeapon) Take(All().depthWithoutWeapon);
+        if (GivesDepth() && g_now.scene->depthWithoutWeapon) Take(g_now.To().depthWithoutWeapon);
     }
     g_depthRange(context, from, to);
 }
+
+void OnDrawVeil(void *self, bool value) {
+    g_drawsVeil = t_drawing;
+    g_drawVeil(self, value);
+    g_drawsVeil = false;
+}
+void OnDrawOverAll(void *self, uint8_t *color, void *material, bool value) {
+    const uint8_t opacity = color[3];
+    if (g_drawsVeil && t_drawing) color[3] = uint8_t(opacity * g_now.Look().smokeVeil);
+    g_drawOverAll(self, color, material, value);
+    color[3] = opacity;
+}
+bool OnShowsHiddenParts(void *self) { return (t_drawing && g_now.Look().hiddenParts) || g_showsHiddenParts(self); }
 
 // Everything but the HUD is drawn.
 void OnPreHud(void *self, const void *view) {
     g_preHud(self, view);
     if (!t_drawing) return;
     g_beforeHud = false;
+    g_shown = looks::Shown::Show;
+    painting::Use(nullptr);
+    painting::Ask(nullptr);
     if (g_pass == Pass::Hud) return platform::Fill(g_overWhite ? kWhite : kBlack);
     if (!g_main) g_main = g_maybeMain; // inside a wall the camera sees no part of the map
-    if (!g_main) return;
-    Copies &all = All();
-    if (g_pass == Pass::Usual) {
-        if (g_plan.clean) Take(all.clean);
-        if (g_plan.depth) Take(all.depth);
-        if (g_plan.depthWithoutWeapon && !g_weaponSeen) Take(all.depthWithoutWeapon);
-    } else if (g_pass == Pass::WithoutWeapon) Take(all.withoutWeapon);
-    else if (g_pass == Pass::World) {
-        Take(all.world);
-        if (g_plan.worldDepth) Take(all.worldDepth);
+    if (!g_main || g_now.place == g_copies.size()) return;
+    Copies &to = g_now.To();
+    const layers::Scene &scene = *g_now.scene;
+    if (GivesDepth()) {
+        if (scene.depth) Take(to.depth);
+        if (scene.depthWithoutWeapon && !g_weaponSeen) Take(to.depthWithoutWeapon);
     }
+    if (g_pass == Pass::World && scene.worldDepth) Take(to.worldDepth);
+    if (g_pass != Pass::Players && scene.look.blur) blur::Draw(*g_main, g_frame.width, g_frame.height, g_frame.nearest, g_frame.farthest, scene.look);
+    if (g_pass == Pass::Main && scene.clean) Take(to.clean);
+    if (g_pass == Pass::WithoutWeapon) Take(to.withoutWeapon);
+    if (g_pass == Pass::World) Take(to.world);
 }
 
 struct Call {
@@ -181,48 +328,132 @@ struct Call {
         g_beforeHud = true, g_cleared = g_weaponSeen = false;
         g_mainTarget = g_target = nullptr;
         g_drawn.reset();
+        g_shown = looks::Shown::Show;
+        exposure::Set(g_exposure);
         t_drawing = true;
         g_renderView(self, view, hud, clear, what & ~without);
         if (pass == Pass::Players) NextStage(kStages);
         t_drawing = false;
+        painting::Use(nullptr);
+        painting::Ask(nullptr);
     }
 };
 
+// Changes the game for the passes of a scene, and changes it back.
+class Changed {
+public:
+    Changed(const Call &call, const looks::Look &look, bool namesOwners)
+        : view_(*call.view), veil_(*reinterpret_cast<float *>(static_cast<char *>(call.self) + kVeilPlace)), flags_(view_.flags), usualVeil_(veil_) {
+        if (!look.bloom) view_.flags = uint16_t(flags_ & ~kBloomAndToneMapping);
+        veil_ *= float(look.smokeVeil);
+        owners::NameEverything(namesOwners);
+        usual_ = variables::Change(look.variables);
+    }
+    ~Changed() {
+        variables::Change(usual_);
+        owners::NameEverything(false);
+        veil_ = usualVeil_;
+        view_.flags = flags_;
+    }
+    Changed(const Changed &) = delete;
+
+private:
+    View &view_;
+    float &veil_;
+    const uint16_t flags_;
+    const float usualVeil_;
+    looks::Variables usual_;
+};
+
+bool NeedsOwners(const looks::Look &look) {
+    return std::any_of(look.rules.begin(), look.rules.end(), [](const looks::Rule &rule) { return rule.NeedsOwner(); });
+}
+
 void DrawPasses(const Call &call) {
-    Copies &all = All();
-    if (g_plan.withoutWeapon) {
-        call.Draw(Pass::WithoutWeapon, false, kDrawHeldWeapon | (g_plan.withoutWeaponHud ? 0 : kDrawHud));
-        if (g_plan.withoutWeaponHud) Take(all.withoutWeaponHud);
+    const layers::Scene &scene = *g_now.scene;
+    Copies &to = g_now.To();
+    if (g_now.drawsMain && g_now.place) {
+        call.Draw(Pass::Main, false, scene.usual ? 0 : kDrawHud);
+        if (scene.usual) Take(to.usual);
     }
-    if (g_plan.world) {
-        call.Draw(Pass::World, false, g_plan.worldHud ? 0 : kDrawHud);
-        if (g_plan.worldHud) Take(all.worldHud);
+    if (scene.withoutWeapon) {
+        call.Draw(Pass::WithoutWeapon, false, kDrawHeldWeapon | (scene.withoutWeaponHud ? 0 : kDrawHud));
+        if (scene.withoutWeaponHud) Take(to.withoutWeaponHud);
     }
-    if (g_plan.players) {
+    if (scene.world) {
+        call.Draw(Pass::World, false, scene.worldHud ? 0 : kDrawHud);
+        if (scene.worldHud) Take(to.worldHud);
+    }
+    if (scene.players) {
         const uint16_t flags = call.view->flags;
         call.view->flags = uint16_t(flags & ~kBloomAndToneMapping);
         for (const bool white : {false, true}) call.Draw(Pass::Players, white, kDrawHud);
         call.view->flags = flags;
     }
-    if (g_plan.hud)
+    if (scene.hud)
         for (const bool white : {false, true}) {
             call.Draw(Pass::Hud, white, 0);
-            Take(all.hud[white]);
+            Take(to.hud[white]);
         }
 }
 
+void DrawScenes(const Call &call) {
+    if (std::any_of(g_plan.scenes.begin(), g_plan.scenes.end(), [](const layers::Scene &scene) { return NeedsOwners(scene.look); })) owners::Learn();
+    for (size_t i = 0; i < g_plan.scenes.size(); i++) {
+        const layers::Scene &scene = g_plan.scenes[i];
+        Begin(scene, i, g_plan.DrawsMain(scene) || !i);
+        const Changed changed(call, scene.look, NeedsOwners(scene.look));
+        DrawPasses(call);
+    }
+}
+
+void Answer(const Call &call) {
+    const passes::Question asked = *std::exchange(g_question, std::nullopt);
+    const layers::Scene scene{asked.look};
+    auto pixel = [](double percent, int size) { return std::clamp(int(percent * size / 100), 0, size - 1); };
+    // The game's picture has its top row first.
+    const painting::Question question{pixel(asked.across, g_frame.width), pixel(asked.down, g_frame.height), *g_main, [](float depth) {
+        static float before = -1;
+        if (g_hits.empty()) before = -1;
+        if (!g_material || g_material->part == materials::Part::None) return;
+        const bool isSolid = depth != std::exchange(before, depth);
+        if (isSolid) g_hits.clear();
+        if (g_shown == looks::Shown::Cover) return;
+        const owners::Owner owner = OwnerNow();
+        const passes::Hit hit{g_material->part, g_material->name, g_material->group, g_material->shader, owner.model, owner.player};
+        const bool isKnown = !g_hits.empty() && g_hits[0].material == hit.material && g_hits[0].player == hit.player;
+        if (!isKnown) g_hits.insert(g_hits.begin(), hit);
+    }};
+    g_hits.clear();
+    g_version++;
+    owners::Learn();
+    Begin(scene, g_plan.scenes.size(), true);
+    {
+        const Changed changed(call, scene.look, true);
+        painting::Ask(&question);
+        call.Draw(asked.world ? Pass::World : Pass::Main, false, kDrawHud);
+    }
+    asked.answer(g_hits);
+}
+
 bool ReadCopies() {
-    Copies &all = All();
-    passes::Frame &f = g_frame;
-    const layers::Plan &p = g_plan;
     auto both = [](Copy (&copies)[2], cutout::Both &into) { return copies[0].Read(into.black) && copies[1].Read(into.white); };
-    return (!p.usual || all.usual.Read(f.usual)) && (!p.clean || all.clean.Read(f.clean)) && (!p.depth || all.depth.Read(f.depth)) &&
-           (!p.depthWithoutWeapon || all.depthWithoutWeapon.Read(f.depthWithoutWeapon)) &&
-           (!p.withoutWeapon || all.withoutWeapon.Read(f.withoutWeapon)) && (!p.withoutWeaponHud || all.withoutWeaponHud.Read(f.withoutWeaponHud)) &&
-           (!p.world || all.world.Read(f.world)) && (!p.worldHud || all.worldHud.Read(f.worldHud)) && (!p.worldDepth || all.worldDepth.Read(f.worldDepth)) &&
-           (!p.players || (both(all.stages[kPlayers], f.figures.players) && both(all.stages[kEffects], f.figures.effects) &&
-                           both(all.stages[kWeapon], f.figures.weapon))) &&
-           (!p.hud || both(all.hud, f.hud));
+    g_frame.scenes.resize(g_plan.scenes.size());
+    for (size_t i = 0; i < g_plan.scenes.size(); i++) {
+        const layers::Scene &s = g_plan.scenes[i];
+        Copies &from = g_copies[i];
+        passes::Pictures &to = g_frame.scenes[i];
+        const bool read = (!s.usual || from.usual.Read(to.usual)) && (!s.clean || from.clean.Read(to.clean)) && (!s.depth || from.depth.Read(to.depth)) &&
+                          (!s.depthWithoutWeapon || from.depthWithoutWeapon.Read(to.depthWithoutWeapon)) &&
+                          (!s.withoutWeapon || from.withoutWeapon.Read(to.withoutWeapon)) &&
+                          (!s.withoutWeaponHud || from.withoutWeaponHud.Read(to.withoutWeaponHud)) && (!s.world || from.world.Read(to.world)) &&
+                          (!s.worldHud || from.worldHud.Read(to.worldHud)) && (!s.worldDepth || from.worldDepth.Read(to.worldDepth)) &&
+                          (!s.players || (both(from.stages[kPlayers], to.figures.players) && both(from.stages[kEffects], to.figures.effects) &&
+                                          both(from.stages[kWeapon], to.figures.weapon))) &&
+                          (!s.hud || both(from.hud, to.hud));
+        if (!read) return false;
+    }
+    return true;
 }
 
 void OnRenderView(void *self, View *view, const void *hud, int clear, int what) {
@@ -230,19 +461,30 @@ void OnRenderView(void *self, View *view, const void *hud, int clear, int what) 
     g_hasFrame = false;
     if (!g_wanted || !(what & kDrawHud) || !demo.playing || !demo.inGame) return g_renderView(self, view, hud, clear, what);
     const Call call{self, view, hud, clear, what};
+    g_view = self;
     g_frame.width = view->width, g_frame.height = view->height;
     g_frame.nearest = view->nearest, g_frame.farthest = view->farthest;
     g_main.reset();
     g_maybeMain.reset();
+    if (g_copies.size() < g_plan.scenes.size()) g_copies.resize(g_plan.scenes.size());
     platform::HoldHudClock(true);
-    call.Draw(Pass::Usual, false, 0);
+    Begin(g_plan.scenes[0], 0, true);
+    g_exposure = exposure::Get();
+    call.Draw(Pass::Main, false, 0);
     // Without the main picture the game still draws with another thread, or shows a loading screen.
     if (g_main) {
-        Take(All().usual);
+        Copy &usual = g_copies[0].usual;
+        Take(usual);
         engine::StopFrameTime(true);
-        DrawPasses(call);
+        const bool drawsMore = g_plan.Passes() || g_question;
+        const exposure::State next = exposure::Get();
+        const looks::Variables usualMeasuring = variables::Change({{"mat_dynamic_tonemapping", 0}});
+        DrawScenes(call);
+        if (g_question) Answer(call);
+        variables::Change(usualMeasuring);
+        exposure::Set(next);
         engine::StopFrameTime(false);
-        if (g_plan.Passes()) All().usual.PutBack(*g_main);
+        if (drawsMore) usual.PutBack(*g_main);
         g_hasFrame = ReadCopies();
         g_frame.plan = g_plan;
         g_frame.number++;
@@ -260,15 +502,44 @@ bool Hook() {
     static bool tried = false, hooked = false;
     if (std::exchange(tried, true)) return hooked;
     void **view = platform::FindClassTable("client", "13CCSViewRender", 0), **context = platform::FindClassTable("materialsystem", "17CMatRenderContext", 0);
-    if (!view || !context || !engine::StopFrameTime(true)) return false;
+    auto engineFactory = platform::FindFactory("engine");
+    void *overAll = engineFactory ? engineFactory("VEngineRenderView014", nullptr) : nullptr;
+    if (!view || !context || !overAll || !exposure::Find(view[kRenderView]) || !engine::StopFrameTime(true)) return false;
     engine::StopFrameTime(false);
     return hooked = platform::WatchDrawing({BeforeDrawing, AfterDrawing, OnTarget, OnClear}) && platform::Replace(context + kBind, OnBind, g_bind) &&
                     platform::Replace(context + kDepthRange, OnDepthRange, g_depthRange) && platform::Replace(view + kPreHud, OnPreHud, g_preHud) &&
+                    platform::Replace(view + kDrawVeil, OnDrawVeil, g_drawVeil) &&
+                    platform::Replace(view + kShowsHiddenParts, OnShowsHiddenParts, g_showsHiddenParts) &&
+                    platform::Replace(*static_cast<void ***>(overAll) + kDrawOverAll, OnDrawOverAll, g_drawOverAll) &&
                     platform::Replace(view + kRenderView, OnRenderView, g_renderView);
 }
 
-void Want(const layers::Plan &plan) { g_plan = plan, g_wanted = true; }
-void Stop() { g_wanted = g_hasFrame = false; }
+bool AllowRules(const looks::Rules &rules, std::string &error) {
+    for (const looks::Rule &rule : rules) {
+        if (rule.NeedsOwner() && !owners::Hook()) return error = "rules for players, teams and models are not available in this game version", false;
+        if (rule.ChangesColors() && !painting::Hook()) return error = "rules with colors are not available in this game version", false;
+        if (!rule.swap.empty() && !FindMaterial(rule.swap)) return error = "the game has no material " + rule.swap, false;
+    }
+    return true;
+}
+
+void Want(const layers::Plan &plan) {
+    g_wanted = true;
+    if (g_plan.Has(plan) && plan.Has(g_plan)) return;
+    g_plan = plan;
+    g_version++;
+    painting::Rest();
+}
+void Stop() {
+    if (std::exchange(g_wanted, false)) painting::Rest();
+    g_hasFrame = false;
+    g_question.reset();
+}
+bool Ask(const Question &question) {
+    if (!owners::Hook() || !painting::Hook()) return false;
+    g_question = question;
+    return true;
+}
 const Frame *Latest(const layers::Plan &needed) { return g_hasFrame && g_frame.plan.Has(needed) ? &g_frame : nullptr; }
 void ShowInstead(const cutout::Bgra *(*picture)()) { g_instead = picture; }
 

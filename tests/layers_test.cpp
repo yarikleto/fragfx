@@ -72,6 +72,7 @@ int main() {
     Refused(list, "set depth weapon maybe", "off, on");
     Refused(list, "set depth far 0", "from 1 to 100000");
     Refused(list, "set depth far x", "from 1 to 100000");
+    Refused(list, "set players bloom off", "record, weapon, background, alpha");
     Refused(list, "set depth near 3000", "near must be smaller than far");
     Refused(list, "set depth curve round", "linear, log, inverse");
     for (int i = int(list.size()); i < int(kMost); i++) {
@@ -81,11 +82,47 @@ int main() {
     Refused(list, "add hud", "at most 8");
     Works(list, "remove all", "");
 
+    Works(list, "add clean", "clean");
+    Works(list, "set clean bloom off", "clean bloom=off");
+    Works(list, "set clean sharp-to 400", "clean bloom=off sharp-to=400");
+    Works(list, "set clean blur on", "clean bloom=off blur=on sharp-to=400");
+    Works(list, "set clean smoke-veil 0.25", "clean bloom=off blur=on sharp-to=400 smoke-veil=0.25");
+    Works(list, "set clean hidden-parts on", "clean bloom=off blur=on sharp-to=400 smoke-veil=0.25 hidden-parts=on");
+    Works(list, "set clean variables mat_postprocess_enable=0,r_drawdecals=0",
+          "clean bloom=off blur=on sharp-to=400 smoke-veil=0.25 hidden-parts=on variables=mat_postprocess_enable=0,r_drawdecals=0");
+    Refused(list, "set clean blurred-until 5", "must grow in this order");
+    Refused(list, "set clean blurred-from 300", "sharp-to 400");
+    Refused(list, "set clean blur-size 11", "from 0 to 10");
+    Refused(list, "set clean smoke-veil 2", "from 0 to 1");
+    Refused(list, "set clean variables sv_cheats=1", "not a variable of the picture");
+    Works(list, "remove all", "");
+    Works(list, "add clean", "clean");
+    Works(list, "rule add clean part=map color=#000000", "clean [part=map color=#000000]");
+    Works(list, "rule add clean look=hide", "clean [part=map color=#000000] [look=hide]");
+    Works(list, "rule move CLEAN 2 1", "clean [look=hide] [part=map color=#000000]");
+    Works(list, "rule edit clean 1 part=sky", "clean [part=sky look=hide] [part=map color=#000000]");
+    Works(list, "rule remove clean 1", "clean [part=map color=#000000]");
+    for (const char *line : {"rule", "rule add", "rule add clean", "rule paint clean", "rule move clean 1", "rule clear clean all"}) Refused(list, line, "");
+    Refused(list, "rule add fog look=hide", "There are: clean");
+    Refused(list, "rule remove clean 2", "from 1 to 1");
+    Works(list, "rule clear clean", "clean");
+    Works(list, "add mask", "clean; mask");
+    Works(list, "add hud", "clean; mask; hud");
+    Refused(list, "rule add mask part=map color=#000000", "only show, hide or cover");
+    Works(list, "rule add mask player=watched look=cover", "clean; mask [player=watched look=cover]; hud");
+    Refused(list, "rule add hud look=hide", "hud layer has no rules");
+    Expect("kinds with rules", HasRules(Kind::Clean) && HasRules(Kind::Depth) && !HasRules(Kind::Hud));
+    list.clear();
+
     std::string error;
     Expect("reads both limits together", Read(list, "depth near=4000 far=5000", error) && All(list) == "depth near=4000 far=5000");
     Expect("reads what it wrote", Read(list, "players name=\"my players\" weapon=off", error) && Write(list[1]) == "players name=\"my players\" weapon=off");
-    for (const auto &[line, part] : {std::pair{"depth name=b near=5 far=4", "smaller"}, {"depth name=", "empty"}, {"depth name=b far", "value"}, {"depth name=b hud=on", "settings"}, {"", "kind"}, {"fog", "unknown"}})
+    for (const auto &[line, part] : {std::pair{"depth name=b near=5 far=4", "smaller"}, {"depth name=", "empty"}, {"depth name=b far", "value"}, {"depth name=b hud=on", "settings"}, {"", "kind"}, {"fog", "unknown"}, {"clean name=b [part=map", "end with ]"},
+                                     {"clean name=b []", "rule 1: it is empty"}, {"clean name=b [look=hide] [part=wall]", "rule 2: part must be one of"}, {"mask name=b [opacity=0]", "only show"}})
         Expect(std::string("does not read ") + line + ": " + error, !Read(list, line, error) && list.size() == 2 && error.find(part) != std::string::npos);
+    const std::string withRules = "clean name=\"a [b]\" blur=on [material=\"a b*\" team=ct tint=#ff0000 opacity=0.5] [look=hide]";
+    List again;
+    Expect("reads rules it wrote", Read(again, withRules, error) && Write(again[0]) == withRules);
     Expect("every kind has a value for every setting", [] {
         for (const std::string &kind : KindNames()) {
             List one;
@@ -106,6 +143,19 @@ int main() {
     Expect("the HUD needs two", Passes("hud , hud name=b background=black") == 2);
     Expect("all kinds", Passes("clean , world , players , hud , mask , depth , world-depth , players-depth") == 5);
     Expect("without the weapon", Passes("clean weapon=off , players weapon=off") == 4);
+    const std::string kLook = " [part=map look=hide]", kPlayer = " [player=watched] [part=players look=cover]";
+    Expect("a look needs a drawing of its own", Passes("clean" + kLook) == 1 && Passes("clean bloom=off") == 1 && Passes("clean hidden-parts=on hud=on") == 1);
+    Expect("clean and depth share it", Passes("clean" + kLook + " , depth" + kLook) == 1 && Passes("depth" + kLook) == 1);
+    Expect("the world with a look", Passes("world" + kLook + " , world-depth" + kLook) == 1 && Passes("world" + kLook + " , world name=b") == 2);
+    Expect("mask with a look", Passes("mask" + kLook + " , players-depth" + kLook) == 2);
+    Expect("players with a look need all", Passes("players" + kLook) == 4);
+    Expect("then the others cost nothing more",
+           Passes("players" + kLook + " , clean" + kLook + " , depth" + kLook + " , world" + kLook + " , world-depth" + kLook + " , mask" + kLook + " , players-depth" + kLook) == 4);
+    Expect("covered players need a world of their own", Passes("players" + kPlayer + " , players name=b") == 7 && Passes("players" + kPlayer + " , world") == 5);
+    Expect("other rules for players share the usual world", Passes("players [player=watched color=#ff0000] , players name=b") == 6 && Passes("players [part=figures look=hide] , world") == 4);
+    Expect("the same look twice is drawn once", Passes("clean" + kLook + " , clean name=b weapon=on" + kLook) == 1);
+    Expect("another look is not", Passes("clean" + kLook + " , clean name=b [part=sky look=hide]") == 2);
+    Expect("distances of a blur that is off change nothing", Passes("clean sharp-to=400") == 0 && Passes("clean blur=on sharp-to=400 , clean name=b blur=on") == 2);
     List some;
     for (const char *line : {"clean", "hud record=off", "world"}) Read(some, line, error);
     Expect("layers only for looking at are not drawn for a recording", Drawings(some) == 2 && Recorded(some).size() == 2 && Drawings({some[1]}) == 1);
@@ -131,5 +181,12 @@ int main() {
         {"engine/occlusionproxy", "Precached", "Occlusion_DX9", Class::Special},
     };
     for (const auto &m : kMaterials) Expect(m.name, materials::ClassOf(m.name, m.group, m.shader) == m.expected);
+    Expect("plans tell what they have", [] {
+        List both, one;
+        std::string why;
+        for (const char *line : {"clean", "mask [part=map look=hide]"}) Read(both, line, why);
+        Read(one, "mask [part=map look=hide]", why);
+        return MakePlan(both).Has(MakePlan(one)) && !MakePlan(one).Has(MakePlan(both)) && MakePlan(one).Find(one[0].look) && !MakePlan({}).Find(one[0].look);
+    }());
     return g_failed != 0;
 }

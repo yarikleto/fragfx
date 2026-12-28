@@ -1,20 +1,23 @@
 #include "layers.h"
 #include "text.h"
 #include <algorithm>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <iterator>
 
 namespace layers {
 namespace {
 
+const std::vector<std::string> kLookSettings = {"bloom", "blur", "sharp-from", "sharp-to", "blurred-until", "blurred-from", "blur-size", "smoke-veil", "hidden-parts", "variables"};
+std::vector<std::string> AndLooks(std::vector<std::string> settings) {
+    settings.insert(settings.end(), kLookSettings.begin(), kLookSettings.end());
+    return settings;
+}
 const struct {
     const char *name;
     std::vector<std::string> settings;
 } kKinds[] = {
-    {"clean", {"record", "hud", "weapon"}},
-    {"world", {"record", "hud"}},
+    {"clean", AndLooks({"record", "hud", "weapon"})},
+    {"world", AndLooks({"record", "hud"})},
     {"players", {"record", "weapon", "background", "alpha"}},
     {"hud", {"record", "background", "alpha"}},
     {"mask", {"record", "weapon"}},
@@ -24,7 +27,7 @@ const struct {
 };
 const std::vector<std::string> kBackgrounds = {"clear", "black", "white", "green"}, kCurves = {"linear", "log", "inverse"},
                                kAlphas = {"straight", "premultiplied"}, kForms = {"video", "exr"}, kOnOff = {"off", "on"};
-constexpr double kNearest = 1, kFarthest = 100000;
+constexpr double kFarthest = 100000;
 constexpr size_t kLongestName = 40;
 
 std::string Join(const std::vector<std::string> &words) {
@@ -38,11 +41,21 @@ int IndexOf(const std::vector<std::string> &words, const std::string &word) {
     return at == words.end() ? -1 : int(at - words.begin());
 }
 
-std::string Number(double value) {
-    char digits[32];
-    snprintf(digits, sizeof digits, "%.6g", value);
-    std::replace(digits, digits + strlen(digits), ',', '.'); // the game may have set another decimal separator
-    return digits;
+struct Range {
+    double *value;
+    double least, most;
+};
+Range NumberOf(Layer &layer, const std::string &setting) {
+    looks::Look &look = layer.look;
+    if (setting == "near") return {&layer.near, 1, kFarthest};
+    if (setting == "far") return {&layer.far, 1, kFarthest};
+    if (setting == "sharp-from") return {&look.sharpFrom, 0, kFarthest};
+    if (setting == "sharp-to") return {&look.sharpTo, 0, kFarthest};
+    if (setting == "blurred-until") return {&look.blurredUntil, 0, kFarthest};
+    if (setting == "blurred-from") return {&look.blurredFrom, 0, kFarthest};
+    if (setting == "blur-size") return {&look.blurSize, 0, 10};
+    if (setting == "smoke-veil") return {&look.smokeVeil, 0, 1};
+    return {};
 }
 
 bool *Switch(Layer &layer, const std::string &setting) {
@@ -50,6 +63,9 @@ bool *Switch(Layer &layer, const std::string &setting) {
     if (setting == "hud") return &layer.hud;
     if (setting == "weapon") return &layer.weapon;
     if (setting == "alpha") return &layer.premultiplied;
+    if (setting == "bloom") return &layer.look.bloom;
+    if (setting == "blur") return &layer.look.blur;
+    if (setting == "hidden-parts") return &layer.look.hiddenParts;
     return setting == "as" ? &layer.exr : nullptr;
 }
 
@@ -62,18 +78,30 @@ bool Change(Layer &layer, const std::string &setting, const std::string &value, 
     if (bool *on = Switch(layer, setting)) *on = choice;
     else if (setting == "background") layer.background = Background(choice);
     else if (setting == "curve") layer.curve = Curve(choice);
+    else if (setting == "variables") return looks::ReadVariables(value, layer.look.variables, error);
     else {
+        const Range range = NumberOf(layer, setting);
         double number;
-        if (!text::ReadNumber(value, number) || number < kNearest || number > kFarthest)
-            return error = setting + " must be a number from 1 to 100000", false;
-        (setting == "near" ? layer.near : layer.far) = number;
+        if (!text::ReadNumber(value, number) || number < range.least || number > range.most)
+            return error = setting + " must be a number from " + looks::WriteNumber(range.least) + " to " + std::to_string(int(range.most)), false;
+        *range.value = number;
     }
     return true;
 }
 
 bool IsRight(const Layer &layer, std::string &error) {
-    if (layer.near < layer.far) return true;
-    return error = "near must be smaller than far, but near is " + Number(layer.near) + " and far is " + Number(layer.far), false;
+    auto number = looks::WriteNumber;
+    if (layer.near >= layer.far)
+        return error = "near must be smaller than far, but near is " + number(layer.near) + " and far is " + number(layer.far), false;
+    const looks::Look &look = layer.look;
+    if (look.blurredUntil <= look.sharpFrom && look.sharpFrom <= look.sharpTo && look.sharpTo <= look.blurredFrom) return true;
+    return error = "the distances of the blur must grow in this order: blurred-until " + number(look.blurredUntil) + ", sharp-from " + number(look.sharpFrom) +
+                   ", sharp-to " + number(look.sharpTo) + ", blurred-from " + number(look.blurredFrom), false;
+}
+
+looks::Allowed AllowedIn(Kind kind) {
+    if (kind == Kind::Hud) return looks::Allowed::None;
+    return kind == Kind::Mask || IsDepth(kind) ? looks::Allowed::Shown : looks::Allowed::All;
 }
 
 bool Same(const std::string &a, const std::string &b) {
@@ -124,6 +152,8 @@ bool IsTransparent(const Layer &layer) {
     return (layer.kind == Kind::Players || layer.kind == Kind::Hud) && layer.background == Background::Clear;
 }
 
+bool IsForLooks(const std::string &setting) { return IndexOf(kLookSettings, setting) >= 0; }
+bool HasRules(Kind kind) { return AllowedIn(kind) != looks::Allowed::None; }
 std::vector<std::string> SettingsOf(Kind kind) { return kKinds[int(kind)].settings; }
 
 std::vector<std::string> Choices(const std::string &setting) {
@@ -131,12 +161,13 @@ std::vector<std::string> Choices(const std::string &setting) {
     if (setting == "curve") return kCurves;
     if (setting == "alpha") return kAlphas;
     if (setting == "as") return kForms;
-    return setting == "near" || setting == "far" ? std::vector<std::string>{} : kOnOff;
+    Layer any{};
+    return Switch(any, setting) ? kOnOff : std::vector<std::string>{};
 }
 
 std::string Value(const Layer &layer, const std::string &setting) {
-    if (setting == "near") return Number(layer.near);
-    if (setting == "far") return Number(layer.far);
+    if (const Range range = NumberOf(const_cast<Layer &>(layer), setting); range.value) return looks::WriteNumber(*range.value);
+    if (setting == "variables") return looks::Write(layer.look.variables);
     if (setting == "background") return kBackgrounds[size_t(layer.background)];
     if (setting == "curve") return kCurves[size_t(layer.curve)];
     const bool *on = Switch(const_cast<Layer &>(layer), setting);
@@ -153,6 +184,13 @@ bool Edit(List &list, const std::vector<std::string> &words, std::string &error)
     const std::string verb = words.empty() ? "" : words[0];
     if (verb == "add" && (words.size() == 2 || (words.size() == 3 && !words[2].empty()))) return Add(list, words[1], words.size() == 3 ? words[2] : "", error);
     if (verb == "remove" && words.size() == 2 && Same(words[1], "all")) return list.clear(), true;
+    if (verb == "rule") {
+        if (words.size() < 3) return error = "", false;
+        const int place = Place(list, words[2], error);
+        std::vector<std::string> change = words;
+        change.erase(change.begin() + 2), change.erase(change.begin());
+        return place >= 0 && looks::Edit(list[size_t(place)].look.rules, change, AllowedIn(list[size_t(place)].kind), error);
+    }
     if (words.size() < 2 || (verb != "remove" && verb != "move" && verb != "set")) return error = "", false;
     const size_t needed = verb == "remove" ? 2 : verb == "move" ? 3 : 4;
     if (words.size() != needed) return error = "", false;
@@ -175,7 +213,17 @@ bool Edit(List &list, const std::vector<std::string> &words, std::string &error)
 }
 
 bool Read(List &list, const std::string &line, std::string &error) {
-    const std::vector<std::string> words = text::Words(line);
+    std::string settingsOnly;
+    std::vector<std::string> rules;
+    bool inRule = false, quoted = false;
+    for (const char c : line) {
+        quoted ^= c == '"';
+        if (!quoted && c == '[' && !inRule) inRule = true, rules.emplace_back();
+        else if (!quoted && c == ']' && inRule) inRule = false;
+        else (inRule ? rules.back() : settingsOnly) += c;
+    }
+    if (inRule) return error = "a rule must end with ]", false;
+    const std::vector<std::string> words = text::Words(settingsOnly);
     if (words.empty()) return error = "a layer needs a kind: " + Join(KindNames()), false;
     std::string name;
     std::vector<std::pair<std::string, std::string>> settings;
@@ -188,9 +236,16 @@ bool Read(List &list, const std::string &line, std::string &error) {
     }
     List changed = list;
     if (!Add(changed, words[0], name, error)) return false;
+    Layer &added = changed.back();
     for (const auto &[setting, value] : settings)
-        if (!Change(changed.back(), setting, value, error)) return false;
-    if (!IsRight(changed.back(), error)) return false;
+        if (!Change(added, setting, value, error)) return false;
+    if (!IsRight(added, error)) return false;
+    for (const std::string &rule : rules) {
+        std::vector<std::string> change = text::Words(rule);
+        change.insert(change.begin(), "add");
+        if (looks::Edit(added.look.rules, change, AllowedIn(added.kind), error)) continue;
+        return error = "rule " + std::to_string(added.look.rules.size() + 1) + ": " + (error.empty() ? "it is empty" : error), false;
+    }
     list = changed;
     return true;
 }
@@ -209,6 +264,7 @@ std::string Write(const Layer &layer) {
     std::string words = KindName(layer.kind);
     for (const auto &[name, value] : Parts(layer))
         if (name != "kind") words += " " + name + "=" + (name == "name" ? "\"" + value + "\"" : value);
+    for (const looks::Rule &rule : layer.look.rules) words += " [" + looks::Write(rule) + "]";
     return words;
 }
 
@@ -218,37 +274,67 @@ std::string FileOf(const Layer &layer, const std::string &video) {
     return video.substr(0, dot) + " " + layer.name + ending;
 }
 
+looks::Look WorldLookOf(const Layer &layer) { return looks::KeepsWorld(layer.look) ? looks::Look{} : layer.look; }
+
 Plan MakePlan(const List &list) {
     Plan plan;
+    auto of = [&](const looks::Look &look) -> Scene & {
+        if (!plan.Find(look)) plan.scenes.push_back({look});
+        return const_cast<Scene &>(*plan.Find(look));
+    };
     for (const Layer &layer : list) {
+        if (layer.kind == Kind::Players) of(WorldLookOf(layer)).world = true;
+        Scene &scene = of(layer.look);
         switch (layer.kind) {
         case Kind::Clean:
-            (layer.weapon ? plan.clean : plan.withoutWeapon) = true;
-            if (layer.hud) (layer.weapon ? plan.usual : plan.withoutWeaponHud) = true;
+            (layer.weapon ? scene.clean : scene.withoutWeapon) = true;
+            if (layer.hud) (layer.weapon ? scene.usual : scene.withoutWeaponHud) = true;
             break;
         case Kind::World:
-            plan.world = true;
-            plan.worldHud |= layer.hud;
+            scene.world = true;
+            scene.worldHud |= layer.hud;
             break;
         case Kind::Players:
-            plan.players = plan.world = true;
-            (layer.weapon ? plan.clean : plan.withoutWeapon) = true;
+            scene.players = true;
+            (layer.weapon ? scene.clean : scene.withoutWeapon) = true;
             break;
-        case Kind::Hud: plan.hud = true; break;
-        case Kind::Mask: plan.players = true; break;
-        case Kind::WorldDepth: plan.world = plan.worldDepth = true; break;
-        case Kind::PlayersDepth: plan.players = true; [[fallthrough]];
-        case Kind::Depth: (layer.weapon ? plan.depth : plan.depthWithoutWeapon) = true; break;
+        case Kind::Hud: scene.hud = true; break;
+        case Kind::Mask: scene.players = true; break;
+        case Kind::WorldDepth: scene.world = scene.worldDepth = true; break;
+        case Kind::PlayersDepth: scene.players = true; [[fallthrough]];
+        case Kind::Depth: (layer.weapon ? scene.depth : scene.depthWithoutWeapon) = true; break;
         }
     }
     return plan;
 }
 
-bool Plan::Has(const Plan &other) const {
-    for (const auto part : {&Plan::usual, &Plan::clean, &Plan::depth, &Plan::depthWithoutWeapon, &Plan::withoutWeapon, &Plan::withoutWeaponHud,
-                            &Plan::world, &Plan::worldHud, &Plan::worldDepth, &Plan::players, &Plan::hud})
+const Scene *Plan::Find(const looks::Look &look) const {
+    const auto at = std::find_if(scenes.begin(), scenes.end(), [&](const Scene &scene) { return looks::Same(scene.look, look); });
+    return at == scenes.end() ? nullptr : &*at;
+}
+
+bool Plan::DrawsMain(const Scene &scene) const {
+    return &scene != scenes.data() && (scene.usual || scene.clean || ((scene.depth || scene.depthWithoutWeapon) && !scene.players));
+}
+
+int Plan::Passes() const {
+    int passes = 0;
+    for (const Scene &scene : scenes) passes += DrawsMain(scene) + scene.withoutWeapon + scene.world + 2 * scene.players + 2 * scene.hud;
+    return passes;
+}
+
+bool Scene::Has(const Scene &other) const {
+    for (const auto part : {&Scene::usual, &Scene::clean, &Scene::depth, &Scene::depthWithoutWeapon, &Scene::withoutWeapon, &Scene::withoutWeaponHud,
+                            &Scene::world, &Scene::worldHud, &Scene::worldDepth, &Scene::players, &Scene::hud})
         if (other.*part && !(this->*part)) return false;
     return true;
+}
+
+bool Plan::Has(const Plan &other) const {
+    return std::all_of(other.scenes.begin(), other.scenes.end(), [&](const Scene &scene) {
+        const Scene *mine = Find(scene.look);
+        return mine && mine->Has(scene);
+    });
 }
 
 List Recorded(const List &list) {

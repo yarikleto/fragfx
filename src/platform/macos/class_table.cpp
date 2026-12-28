@@ -5,6 +5,7 @@
 #include <mach-o/dyld.h>
 #include <string>
 #include <sys/mman.h>
+#include <unordered_map>
 #include <unistd.h>
 #include <vector>
 
@@ -52,9 +53,36 @@ void **FindTable(const std::vector<Range> &data, const char *name, long offset) 
     return const_cast<void **>(type ? type + 1 : nullptr);
 }
 
+struct TypeInfo {
+    const void *functions;
+    const char *name;
+};
+struct Class {
+    std::string file;
+    const char *name;
+};
+const Class &ClassOf(const void *object) {
+    static std::unordered_map<const void *, Class> known;
+    void *const *table = object ? *static_cast<void *const *const *>(object) : nullptr;
+    const auto [at, isNew] = known.try_emplace(table, Class{"", ""});
+    Dl_info info;
+    if (!isNew || !table || !dladdr(table, &info) || !info.dli_fname) return at->second;
+    const char *file = strrchr(info.dli_fname, '/');
+    auto *type = static_cast<const TypeInfo *>(table[-1]);
+    if (type && dladdr(type, &info) && type->name) at->second = {file ? file + 1 : info.dli_fname, type->name};
+    return at->second;
+}
+
 } // namespace
 
 namespace platform {
+
+const char *ClassName(const void *object) { return ClassOf(object).name; }
+
+void *WholeObject(const char *file, void *part) {
+    if (!part || ClassOf(part).file != std::string(file) + ".dylib") return nullptr;
+    return static_cast<char *>(part) + reinterpret_cast<intptr_t>((*static_cast<void ***>(part))[-2]);
+}
 
 bool InSameFile(const void *a, const void *b) {
     Dl_info first, second;

@@ -1,4 +1,5 @@
 #include "framebuffer.h"
+#include <algorithm>
 #include <cstring>
 
 namespace {
@@ -9,38 +10,6 @@ GLuint Get(GLenum name) {
     return GLuint(value);
 }
 
-class KeepState {
-public:
-    KeepState()
-        : draw_(Get(GL_DRAW_FRAMEBUFFER_BINDING_EXT)), read_(Get(GL_READ_FRAMEBUFFER_BINDING_EXT)), picture_(Get(GL_RENDERBUFFER_BINDING_EXT)),
-          pack_(Get(GL_PIXEL_PACK_BUFFER_BINDING)), unpack_(Get(GL_PIXEL_UNPACK_BUFFER_BINDING)), srgb_(glIsEnabled(GL_FRAMEBUFFER_SRGB_EXT)) {
-        glPushAttrib(GL_COLOR_BUFFER_BIT | GL_SCISSOR_BIT | GL_TEXTURE_BIT);
-        glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
-        glDisable(GL_SCISSOR_TEST);
-        glDisable(GL_FRAMEBUFFER_SRGB_EXT);
-        glColorMask(true, true, true, true);
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-        for (GLenum side : {GL_PACK_ALIGNMENT, GL_UNPACK_ALIGNMENT}) glPixelStorei(side, 4);
-        for (GLenum side : {GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS, GL_UNPACK_ROW_LENGTH, GL_UNPACK_SKIP_ROWS, GL_UNPACK_SKIP_PIXELS})
-            glPixelStorei(side, 0);
-    }
-    ~KeepState() {
-        glPopClientAttrib();
-        glPopAttrib();
-        if (srgb_) glEnable(GL_FRAMEBUFFER_SRGB_EXT);
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, pack_);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack_);
-        glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, picture_);
-        glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, draw_);
-        glBindFramebufferEXT(GL_READ_FRAMEBUFFER_EXT, read_);
-    }
-
-private:
-    GLuint draw_, read_, picture_, pack_, unpack_;
-    bool srgb_;
-};
-
 void Transfer(GLuint from, GLuint into, int width, int height, GLbitfield what) {
     glBindFramebufferEXT(GL_READ_FRAMEBUFFER_EXT, from);
     glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, into);
@@ -50,6 +19,32 @@ void Transfer(GLuint from, GLuint into, int width, int height, GLbitfield what) 
 } // namespace
 
 namespace framebuffer {
+
+KeepState::KeepState()
+    : draw_(Get(GL_DRAW_FRAMEBUFFER_BINDING_EXT)), read_(Get(GL_READ_FRAMEBUFFER_BINDING_EXT)), picture_(Get(GL_RENDERBUFFER_BINDING_EXT)),
+      pack_(Get(GL_PIXEL_PACK_BUFFER_BINDING)), unpack_(Get(GL_PIXEL_UNPACK_BUFFER_BINDING)), srgb_(glIsEnabled(GL_FRAMEBUFFER_SRGB_EXT)) {
+    glPushAttrib(GL_COLOR_BUFFER_BIT | GL_SCISSOR_BIT | GL_TEXTURE_BIT);
+    glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_FRAMEBUFFER_SRGB_EXT);
+    glColorMask(true, true, true, true);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    for (GLenum side : {GL_PACK_ALIGNMENT, GL_UNPACK_ALIGNMENT}) glPixelStorei(side, 4);
+    for (GLenum side : {GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS, GL_UNPACK_ROW_LENGTH, GL_UNPACK_SKIP_ROWS, GL_UNPACK_SKIP_PIXELS})
+        glPixelStorei(side, 0);
+}
+
+KeepState::~KeepState() {
+    glPopClientAttrib();
+    glPopAttrib();
+    if (srgb_) glEnable(GL_FRAMEBUFFER_SRGB_EXT);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, pack_);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack_);
+    glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, picture_);
+    glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, draw_);
+    glBindFramebufferEXT(GL_READ_FRAMEBUFFER_EXT, read_);
+}
 
 GLuint Current() { return Get(GL_DRAW_FRAMEBUFFER_BINDING_EXT); }
 
@@ -106,6 +101,21 @@ void Fill(GLuint framebuffer, bool white) {
     glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, framebuffer);
     glClearColor(white, white, white, 1);
     glClear(GL_COLOR_BUFFER_BIT);
+}
+
+void ShowPicking(int width, int height, bool middle) {
+    KeepState keep;
+    glPushAttrib(GL_SCISSOR_BIT | GL_COLOR_BUFFER_BIT);
+    glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, 0);
+    glDrawBuffer(GL_BACK);
+    glEnable(GL_SCISSOR_TEST);
+    glColorMask(true, true, true, false);
+    glClearColor(1, 0.65f, 0.15f, 1);
+    auto fill = [](int x, int y, int w, int h) { glScissor(x, y, w, h), glClear(GL_COLOR_BUFFER_BIT); };
+    const int thick = std::max(3, height / 180), arm = thick * 5;
+    fill(0, 0, width, thick), fill(0, height - thick, width, thick), fill(0, 0, thick, height), fill(width - thick, 0, thick, height);
+    if (middle) fill(width / 2 - arm, height / 2 - thick / 2, arm * 2, thick), fill(width / 2 - thick / 2, height / 2 - arm, thick, arm * 2);
+    glPopAttrib();
 }
 
 void Show(const std::vector<uint8_t> &bgra, int width, int height, GLuint into, int intoWidth, int intoHeight) {

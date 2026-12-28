@@ -144,6 +144,29 @@ This clip has four files next to each other: `ace.mp4`, `ace world.mp4`, `ace pl
 
 Write the name of a kind, or curly brackets with a `kind`, a `name` if you want another one, and the [settings from `afx_layer`](/commands/afx_layer#settings). For `on` and `off` you can also write `true` and `false`.
 
+#### Rules in layers
+
+`rules` choose what a layer draws and how. Each rule has the options that you know from [`afx_layer rule add`](/commands/afx_layer#rules), and the first one that fits counts:
+
+```json
+"layers": [
+  { "kind": "players", "name": "me", "rules": [
+    { "player": "clip", "look": "show" },
+    { "part": "figures", "look": "cover" }
+  ] },
+  { "kind": "clean", "name": "dark", "bloom": false, "rules": [
+    { "part": "map", "color": "#000000" },
+    { "part": "props", "color": "#000000" },
+    { "part": "sky", "color": "#000000" }
+  ] },
+  { "kind": "clean", "name": "soft", "blur": true, "variables": { "r_drawdecals": 0 } }
+]
+```
+
+The first layer has only the player of the clip, the second one shows everybody in front of black, and the third one is blurred in the distance and has no bullet holes.
+
+`"player": "clip"` is the player whose number stands in the clip, so one list of layers fits all clips. A clip with a `camera` has no such player. Write a SteamID64 there. `variables` can be names and values in curly brackets, as here, or a text as in the console.
+
 `layers` can also stand beside `clips`. Then it is for all clips, except those with a list of their own. `"layers": []` gives a clip none.
 
 A clip is finished only when all its files are there. If something goes wrong, none of them stays.

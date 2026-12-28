@@ -11,10 +11,12 @@
 //   @flight [<name> <value>] ...      sets how the camera flies; what is not named gets its usual value
 //   @views <map> <json>               sets the stored views of a map, as in a file of views
 //   @layers <layer>|<layer> ...       sets the layers, each as in a job plan
+//   @pick <0|1>                       waits for a click in the game's window, and tells what is there
+//   @variables <name>=<value>,...     sets the game's variables for recordings, or none
 //   @watch <0|1> <0|1>                whether to tell the last kills, and the last sounds
 //   @record <fps> <slow> <preset> <file>
 // From the game, one JSON object each, with one of: hello, state, path, answer, recorded, key,
-// kills, sounds, flight, views.
+// kills, sounds, flight, views, picked.
 #pragma once
 #include <cstddef>
 

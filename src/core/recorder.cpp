@@ -9,6 +9,8 @@
 #include "passes.h"
 #include "soundtrack.h"
 #include "take.h"
+#include "text.h"
+#include "variables.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -17,6 +19,7 @@
 #include <dlfcn.h>
 #include <mutex>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -39,6 +42,7 @@ std::atomic<int> g_demoTick{0};
 recorder::Result g_last;
 std::vector<long> g_soundAtFrame; // samples in the game's WAV at each recorded frame
 std::string g_error, g_wav, g_sound, g_oldFramerate;
+looks::Variables g_variables, g_usualVariables; // for recordings, and what they are otherwise
 
 bool EndsWith(const std::string &s, const char *suffix) {
     size_t n = strlen(suffix);
@@ -95,19 +99,25 @@ void Finish() {
     g_state = State::Idle;
 }
 
+void GiveBack() {
+    engine::Exec("host_framerate " + g_oldFramerate);
+    engine::AllowSlowFrames(false);
+    background::Keep(background::kRecording, false);
+    variables::Change(std::exchange(g_usualVariables, {}));
+}
+
 // Stops audio and restores time; Finish() runs once the engine has executed these commands.
 void EndEngineRecording() {
     g_state = State::Finishing;
     { std::lock_guard<std::mutex> wait(g_mutex); } // a frame in progress completes first
     engine::Exec("endmovie");
-    engine::Exec("host_framerate " + g_oldFramerate);
-    engine::AllowSlowFrames(false);
-    background::Keep(background::kRecording, false);
+    GiveBack();
     engine::Exec("afx_record _finish");
 }
 
 constexpr const char *kWrongCrf = "crf must be a whole number from 1 (best) to 51 (smallest file).";
-constexpr const char *kUsage = "Usage: afx_record start <file> [fps] [h264|prores] [slow] [crf]\n       afx_record stop";
+constexpr const char *kUsage = "Usage: afx_record start <file> [fps] [h264|prores] [slow] [crf]\n       afx_record stop\n"
+                               "       afx_record set\n       afx_record set <variable> <value>|default\n       afx_record set default";
 
 std::string Start(const sdk::CCommand &args) {
     if (args.argc < 3 || args.argc > 7) return kUsage;
@@ -122,9 +132,36 @@ std::string Start(const sdk::CCommand &args) {
     return error;
 }
 
+std::string SettingCommand(const std::vector<std::string> &words) { // after "set"
+    const std::string name = words.empty() ? "" : words[0];
+    std::string error;
+    if (words.empty()) {
+        if (g_variables.empty()) console::Print("Recordings use the variables of the game as they are.\n");
+        for (const auto &[variable, value] : g_variables) console::Print("  %s %s\n", variable.c_str(), looks::WriteNumber(value).c_str());
+        return "";
+    }
+    if (words.size() > 2) return kUsage;
+    if (words.size() == 1) return name == "default" ? recorder::SetVariables({}) : kUsage;
+    looks::Variables changed = g_variables;
+    if (words[1] == "default")
+        changed.erase(std::remove_if(changed.begin(), changed.end(), [&](const auto &variable) { return variable.first == name; }), changed.end());
+    else if (!looks::ReadVariable(name, words[1], changed, error)) return error + ".";
+    return recorder::SetVariables(changed);
+}
+
 } // namespace
 
 namespace recorder {
+
+const looks::Variables &VariablesNow() { return g_variables; }
+
+std::string SetVariables(const looks::Variables &variables) {
+    std::string error;
+    if (g_state != State::Idle) return "wait until the recording is done.";
+    if (!variables::Exist(variables, error)) return error + ".";
+    g_variables = variables;
+    return "";
+}
 
 // Relative names must not end up in the game folder, which is the current directory.
 std::string ResolvePath(std::string p) {
@@ -187,6 +224,7 @@ bool Begin(const std::string &file, const Settings &settings, bool hold, std::st
         console::Print("afx_record: if this computer is busy, the movement in the video may be jerky.\n");
     if (!background::Keep(background::kRecording, true))
         console::Print("afx_record: keep the game window in front, or the recording will have no sound.\n");
+    g_usualVariables = variables::Change(g_variables);
     g_state = State::Arming;
     console::Print("afx_record: recording to %s\n", out.c_str());
     return true;
@@ -221,15 +259,14 @@ void Stop() {
 
 void Cancel() {
     if (g_state != State::Arming && g_state != State::Ready) return;
-    engine::Exec("host_framerate " + g_oldFramerate);
-    engine::AllowSlowFrames(false);
-    background::Keep(background::kRecording, false);
+    GiveBack();
     g_state = State::Idle;
 }
 
 std::string Command(const sdk::CCommand &args) {
     std::string verb = args.Arg(1);
     if (verb == "start") return Start(args);
+    if (verb == "set") return SettingCommand(text::Words(text::After(args.AllArgs(), 1)));
     if (verb == "_begin") { // internal: queued behind startmovie so picture and sound start together
         if (g_state == State::Starting) {
             g_state = State::Recording;

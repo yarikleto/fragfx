@@ -19,6 +19,8 @@ struct Result {
 
 // Main thread only.
 std::string Command(const sdk::CCommand &args); // afx_record
+const looks::Variables &VariablesNow();         // that recordings set
+std::string SetVariables(const looks::Variables &variables); // returns the problem
 void OnTick();                                  // every main-loop pass
 
 struct Settings {

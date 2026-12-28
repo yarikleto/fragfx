@@ -285,7 +285,8 @@ impl Run<'_> {
             for name in &c.look.mute_sounds {
                 let _ = writeln!(plan, "mutename {name}");
             }
-            for layer in &c.look.layers {
+            let player = if let View::Player(account) = c.view { steam_id(account) } else { String::new() };
+            for layer in &layers::for_player(&c.look.layers, &player) {
                 let _ = writeln!(plan, "layer {}", layers::words(layer));
             }
             for (name, value) in &c.look.game_settings {
