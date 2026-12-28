@@ -7,6 +7,7 @@ use std::thread::sleep;
 use std::time::Duration;
 
 const COMPLETING: Duration = Duration::from_secs(10);
+const PICTURES: [&str; 5] = ["exr", "png", "tga", "bmp", "tiff"];
 
 pub(crate) fn notes(settings: &Path) -> PathBuf {
     settings.join("recordings")
@@ -141,7 +142,7 @@ fn remove(path: &Path) {
         return;
     }
     for file in fs::read_dir(path).into_iter().flatten().flatten().map(|file| file.path()) {
-        if file.extension().is_some_and(|end| end == "exr") {
+        if file.extension().is_some_and(|end| PICTURES.iter().any(|picture| end == *picture)) {
             let _ = fs::remove_file(file);
         }
     }
@@ -197,6 +198,7 @@ fn save(part: &Part, video: &Path, ffmpeg: &Result<PathBuf, String>, patience: D
     }
     let format: &[&str] = match video.extension() {
         Some(end) if end.eq_ignore_ascii_case("mov") => &["-f", "mov"],
+        Some(end) if end.eq_ignore_ascii_case("mkv") => &["-f", "matroska"],
         _ => &["-movflags", "+faststart", "-f", "mp4"],
     };
     let copied = run(Command::new(ffmpeg)
@@ -280,7 +282,8 @@ mod tests {
         fn record(self, codec: &[&str]) -> Crash {
             let mut ffmpeg = Command::new(setup::find_ffmpeg().unwrap());
             ffmpeg.args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=64x64:r=60:d=0.5"]);
-            run(ffmpeg.args(codec).args(["-f", "mov"]).arg(self.path("a.part-video"))).unwrap();
+            let container = if codec.contains(&"ffv1") { "matroska" } else { "mov" };
+            run(ffmpeg.args(codec).args(["-f", container]).arg(self.path("a.part-video"))).unwrap();
             self
         }
 
@@ -310,6 +313,7 @@ mod tests {
         for (name, saved, codec) in [
             ("a clip.mp4", "a clip (recovered).mp4", h264),
             ("edit.mov", "edit (recovered).mov", &["-c:v", "prores_ks"]),
+            ("kept.mkv", "kept (recovered).mkv", &["-c:v", "ffv1"]),
         ] {
             let crash = Crash::new(name).record(codec);
             let told = crash.clean_up(&setup::find_ffmpeg());
@@ -395,6 +399,25 @@ mod tests {
         add_layer(&crash, None, "a far");
         assert_eq!(crash.clean_up(&setup::find_ffmpeg()), NOTHING);
         assert_eq!(crash.files(), ["mine.part"]);
+    }
+
+    #[test]
+    fn single_pictures_are_kept_or_removed_with_their_folder() {
+        for kept in [true, false] {
+            let crash = Crash::new("");
+            for ending in PICTURES {
+                let folder = format!("a {ending}");
+                fs::create_dir(crash.path(&(folder.clone() + ".part-video"))).unwrap();
+                fs::write(crash.path(&format!("{folder}.part-video/000001.{ending}")), "x").unwrap();
+                add_layer(&crash, kept.then_some(folder.as_str()), &folder);
+            }
+            crash.clean_up(&setup::find_ffmpeg());
+            let folders = PICTURES.map(|ending| format!("a {ending} (recovered)"));
+            let mut left: Vec<String> = if kept { folders.to_vec() } else { Vec::new() };
+            left.push("mine.part".into());
+            left.sort();
+            assert_eq!(crash.files(), left);
+        }
     }
 
     #[test]

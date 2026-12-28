@@ -38,6 +38,8 @@ struct Clip {
     };
     std::vector<Fake> fakes;
     mute::Choice muted;
+    shutter::Blur blur;
+    outputs::Sound sound = outputs::Sound::Video;
     layers::List layers;
     std::vector<std::pair<std::string, std::string>> settings;
 };
@@ -75,7 +77,7 @@ void ReportProgress(const engine::Demo &demo) {
     told = moment;
     std::string tick = std::to_string(demo.tick);
     std::string now = g_step == Step::Recording
-                          ? "recording " + std::to_string(g_clips[g_next - 1].number) + " " + tick
+                          ? "recording " + std::to_string(g_clips[g_next - 1].number) + " " + tick + " " + std::to_string(recorder::Pictures())
                           : "progress " + std::to_string(int(g_step)) + " " + std::to_string(g_next) + " " + tick;
     if (now != last) Report(now);
     last = now;
@@ -92,9 +94,16 @@ bool Load() {
         words >> key;
         if (key == "demo") g_demo = line.substr(5);
         else if (key == "fps") words >> g_video.fps;
-        else if (key == "preset") words >> g_video.preset;
-        else if (key == "crf") words >> g_video.crf;
-        else if (key == "speed") words >> g_video.speed;
+        else if (key == "preset") {
+            std::string names, error;
+            words >> names;
+            if (!formats::ReadNames(names, g_video.files.formats, error)) return false;
+        } else if (key == "format") {
+            formats::List formats = recorder::FormatsNow();
+            std::string error;
+            if (!formats::Read(formats, text::After(line, 1), error) || !recorder::SetFormats(formats).empty()) return false;
+        } else if (key == "crf") words >> g_video.files.crf;
+        else if (key == "speed") words >> g_video.files.speed;
         else if (key == "tickrate") words >> g_tickRate;
         else if (key == "clip") {
             Clip c;
@@ -124,6 +133,13 @@ bool Load() {
             for (std::string kind; words >> kind;) g_clips.back().muted.kinds.push_back(kind);
         } else if (key == "mutename") {
             g_clips.back().muted.names.push_back(text::After(line, 1));
+        } else if (key == "blur") {
+            shutter::Blur &blur = g_clips.back().blur;
+            words >> blur.samples >> blur.degrees >> blur.trail;
+        } else if (key == "sound") {
+            std::string name;
+            words >> name;
+            if (!outputs::ReadSound(name, g_clips.back().sound)) return false;
         } else if (key == "layer") {
             std::string error;
             if (!layers::Read(g_clips.back().layers, text::After(line, 1), error)) return false;
@@ -299,6 +315,8 @@ void OnTick() {
             const int frames = recorder::kPrepareFrames + recorder::kTriggerFrames;
             if (demo.tick + std::ceil(frames * ticksPerFrame + kSpareSeconds * g_tickRate) < Current().start) return;
             g_video.slow = Current().slow;
+            g_video.blur = Current().blur;
+            g_video.sound = Current().sound;
             if (!recorder::Begin(Current().output, g_video, true, error)) return Fail(error);
         }
         if (demo.tick + std::ceil(recorder::kTriggerFrames * ticksPerFrame) < Current().start) return;

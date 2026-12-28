@@ -5,8 +5,7 @@
 
 namespace layerpictures {
 
-encoder::Preset PresetOf(const layers::Layer &layer, encoder::Preset recording);
-encoder::Picture ForFile(const layers::Layer &layer, const passes::Frame &frame);
+encoder::Picture ForFile(const layers::Layer &layer, formats::Source source, const passes::Frame &frame);
 const cutout::Bgra &ForWindow(const layers::List &list, const passes::Frame &frame);
 
 }

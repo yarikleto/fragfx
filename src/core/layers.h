@@ -1,4 +1,5 @@
 #pragma once
+#include "formats.h"
 #include "looks.h"
 #include "presets.h"
 #include <string>
@@ -20,6 +21,7 @@ struct Layer {
     double near = 10, far = 3000;
     looks::Look look;
     presets::Choice effects;
+    formats::Names formats;
 };
 using List = std::vector<Layer>;
 
@@ -41,7 +43,6 @@ bool Edit(List &list, const std::vector<std::string> &words, std::string &error)
 bool Read(List &list, const std::string &words, std::string &error);
 std::vector<std::pair<std::string, std::string>> Parts(const Layer &layer);
 std::string Write(const Layer &layer);
-std::string FileOf(const Layer &layer, const std::string &video);
 const Layer *Find(const List &list, const std::string &name);
 
 enum class Base { Clean, WithoutWeapon, World };
@@ -57,13 +58,15 @@ struct Scene {
     bool usual = false, clean = false, depth = false, depthWithoutWeapon = false;
     bool withoutWeapon = false, withoutWeaponHud = false;
     bool world = false, worldHud = false, worldDepth = false;
-    bool players = false, hud = false;
+    bool players = false, playersInMiddle = false, hud = false;
     std::vector<Made> made;
     bool Has(const Scene &other) const;
     bool Has(Base base) const;
 };
 struct Plan {
     std::vector<Scene> scenes = {{}};
+    bool isBlurred = false;
+    bool PutsHudOver(const Layer &layer) const { return isBlurred && layer.hud && !layer.effects.IsOff(); }
     const Scene *Find(const looks::Look &look, const presets::Choice &effects = {}) const;
     const Scene *Of(const Layer &layer) const;
     bool DrawsMain(const Scene &scene) const;
@@ -71,8 +74,8 @@ struct Plan {
     bool Has(const Plan &other) const;
 };
 looks::Look WorldLookOf(const Layer &layer);
-Plan MakePlan(const List &list);
+Plan MakePlan(const List &list, bool isBlurred = false);
 List Recorded(const List &list);
-int Drawings(const List &list);
+int Drawings(const List &list, bool isBlurred = false);
 
 }

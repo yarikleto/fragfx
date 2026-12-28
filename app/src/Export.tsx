@@ -2,14 +2,18 @@ import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
 import { useEffect, useRef, useState } from 'react'
 import { backend, useVideo, type Clip, type ClipSettings, type Job, type State } from './backend'
-import { labelOf } from './Layers'
+import { Blur, Formats, shortNames, SoundFiles } from './Outputs'
 import { Check, Choice, Icon, MutedSounds, PathField, PictureSize, SwapButton, TextField } from './parts'
 
 const huds = { full: 'full HUD', killfeed: 'kill feed only', crosshair: 'kill feed and crosshair', none: 'no HUD' }
-const formats = { h264: 'H.264', prores: 'ProRes 422 HQ' }
 const count = (n: number) => (n === 1 ? '1 clip' : `${n} clips`)
 
 const lines = (note: string) => note.replace(/Players: (?=.*\(7656\d{13}\))/, 'Players:\n').replace(/(\(7656\d{13}\)), /g, '$1\n')
+
+function moreFiles({ files }: Clip) {
+  const stem = files[0].replace(/\.(mp4|mov|mkv)$/, '')
+  return files.slice(1).map((file) => file.slice(stem.length).trim()).join(', ')
+}
 
 export function Export({ state, filesOver, inert, onMatch }: { state: State; filesOver: boolean; inert: boolean; onMatch: () => void }) {
   const [playing, setPlaying] = useState<string>()
@@ -42,7 +46,7 @@ export function Export({ state, filesOver, inert, onMatch }: { state: State; fil
         <div className="jobs">
           {state.jobs.map((job) => (
             <section key={job.id}>
-              <h2>{job.name} <span>{job.map}, {job.width} x {job.height}, {job.fps} fps, {formats[job.preset]}</span></h2>
+              <h2>{job.name} <span>{job.map}, {job.width} x {job.height}, {job.fps} fps, {shortNames(job.preset)}</span></h2>
               <ol>
                 {job.clips.map((clip) => (
                   <Row key={clip.number} job={job} clip={clip} rendering={state.rendering} playing={playing === clip.output} onPlay={(on) => setPlaying(on ? clip.output : undefined)} />
@@ -99,10 +103,10 @@ function Settings({ state }: { state: State }) {
   return (
     <fieldset className="settings" disabled={state.rendering}>
       <legend>{state.jobs.some((j) => !j.made) ? 'For clips from Match. Job files keep their own settings.' : 'For all clips that are not recorded yet'}</legend>
-      <Choice label="Made for" value={clips.preset} onChange={(preset) => change({ preset })} options={[['prores', 'Editing'], ['h264', 'Sharing']]} />
-      <p>{clips.preset === 'prores' ? 'ProRes 422 HQ, .mov. Large files that cut smoothly in every editor.' : 'H.264, .mp4. Small files for sending and uploading.'}</p>
-      {clips.preset === 'h264' && <Choice label="Quality" value={clips.crf} onChange={(crf) => change({ crf })} options={[[23, 'Small file'], [16, 'High'], [12, 'Highest']]} />}
+      <Formats clips={clips} />
       <Choice label="Your timeline" value={clips.fps} onChange={(fps) => change({ fps })} options={[[24, '24 fps'], [30, '30 fps'], [60, '60 fps']]} />
+      <Blur clips={clips} />
+      <SoundFiles clips={clips} />
       <PictureSize width={clips.width} height={clips.height} onChange={change} />
       <PathField label="Save in" path={state.clipFolder} onChoose={backend.chooseClipFolder}>
         {clips.folder && <button type="button" className="link" onClick={() => change({ folder: null })}>Use the usual folder</button>}
@@ -143,7 +147,7 @@ function Row({ job, clip, rendering, playing, onPlay }: { job: Job; clip: Clip; 
       </div>
       <div className="what">
         <strong title={clip.output}>{clip.name}</strong>
-        <span>{clip.camera ? 'Camera path' : 'Player’s view'}, {huds[clip.hud]}{clip.slow > 1 && `, ${clip.slow}x slower`}{clip.layers.length > 0 && `, layers: ${clip.layers.map(labelOf).join(', ')}`}</span>
+        <span>{clip.camera ? 'Camera path' : 'Player’s view'}, {huds[clip.hud]}{clip.slow > 1 && `, ${clip.slow}x slower`}{clip.blur && `, blur ${clip.blur.shutter}°`}{clip.files.length > 1 && `, with ${moreFiles(clip)}`}</span>
         {state === 'now' && <div className="progress" role="progressbar" aria-label={`Recording ${clip.name}`} aria-valuenow={Math.round(clip.share * 100)}><i style={{ width: `${clip.share * 100}%` }} /></div>}
       </div>
       <span className="number">{clip.seconds.toFixed(1)} s</span>

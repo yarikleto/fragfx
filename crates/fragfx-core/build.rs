@@ -1,8 +1,21 @@
 use std::fs;
 
-const SHARED: [&str; 9] =
-    ["campath", "effects", "killrules", "layers", "looks", "materials", "pathfile", "presets", "text"];
+const SHARED: [&str; 12] = [
+    "campath",
+    "effects",
+    "formats",
+    "killrules",
+    "layers",
+    "looks",
+    "materials",
+    "outputs",
+    "pathfile",
+    "presets",
+    "shutter",
+    "text",
+];
 const HEADERS: [&str; 2] = ["effectprogram", "rotation"];
+const HEVC: &str = "src/platform/macos/hevc.cpp";
 const SLOW_TO_OPTIMIZE: &str = "effect_symbol_table.cpp";
 
 fn compile_reshade(root: &str) {
@@ -36,7 +49,8 @@ fn main() {
         .std("c++17")
         .include(&core)
         .flag(format!("-isystem{root}/third_party/reshade/source"))
-        .files(["src/campath.cpp", "src/killrules.cpp", "src/layers.cpp"])
+        .files(["src/campath.cpp", "src/killrules.cpp", "src/layers.cpp", "src/outputs.cpp"])
+        .file(format!("{root}/{HEVC}"))
         .file(format!("{core}/glsl.cpp"))
         .files(SHARED.map(|name| format!("{core}/{name}.cpp")))
         .compile("shared");
@@ -47,9 +61,12 @@ fn main() {
         "Makefile",
         "third_party",
         "src/core/glsl.cpp",
+        "src/platform/hevc.h",
+        HEVC,
         "crates/fragfx-core/src/campath.cpp",
         "crates/fragfx-core/src/killrules.cpp",
         "crates/fragfx-core/src/layers.cpp",
+        "crates/fragfx-core/src/outputs.cpp",
     ];
     for file in sources.chain(headers).chain(own.map(String::from)) {
         println!("cargo:rerun-if-changed={root}/{file}");

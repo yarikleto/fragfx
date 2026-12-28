@@ -10,6 +10,7 @@ FragFX commands start with `afx_` instead of `mirv_`. They cover similar needs, 
 | --- | --- | --- |
 | Start the game from a window | HLAE.exe, Launch CS:GO | [The desktop app](/desktop/) |
 | Record a video | `mirv_streams record` | [`afx_record`](/commands/afx_record) |
+| Motion blur, lossless video or your own FFmpeg options | `mirv_streams settings` | [`afx_record`](/commands/afx_record#formats), see [Recording settings](#recording-settings) |
 | Record players, map, HUD or depth apart | `mirv_streams add` | [`afx_layer`](/commands/afx_layer) |
 | Make a camera path | `mirv_campath` | [Studio in the app](/desktop/guide#make-a-camera-flight), or [`afx_path`](/commands/afx_path) |
 | Fly freely through a demo | `mirv_input camera` | [Studio in the app](/desktop/guide#fly-the-camera), or [`afx_cam`](/commands/afx_cam) |
@@ -88,6 +89,23 @@ A stream of `mirv_streams` is a [layer](/commands/afx_layer) here. The usual vid
 | `record matPostprocessEnable 0` | `afx_record set mat_postprocess_enable 0` |
 
 A stream of HLAE has an action for each class of things and a list of filters besides. A layer has one list of [rules](/commands/afx_layer#rules) for all of it, and the first rule that fits counts. Color map files for outlines are not read; outlines get their color by team or player instead.
+
+## Recording settings
+
+Formats and motion blur are apart here. One choice of blur is for the video and all layers.
+
+| HLAE | FragFX |
+| --- | --- |
+| `settings add ffmpeg small "-c:v libx264 -crf 26 {QUOTE}{AFX_STREAM_PATH}\\video.mp4{QUOTE}"` | `afx_record format add small mp4 "-c:v libx264 -crf 26"`. FragFX chooses the file itself |
+| `settings edit small options+ "-preset slow"` | `afx_record format edit small + "-preset slow"` |
+| `settings add sampler`, `edit exposure 0.5` | `afx_record blur 16 shutter=180`. An exposure of 1.0 is a shutter of 360 |
+| `settings edit name strength 0.7` | `afx_record blur 16 trail=30` |
+| `settings add multi` | Several formats with commas: `afx_record start clip 60 prores,small` |
+| `edit name settings afxClassic` | `afx_layer set name format png` |
+| `record startMovieWav 1` | `afx_record sound file` or `both` |
+| `record name`, `record take` | `{take}` in the name: `afx_record start "ace {take}"` |
+
+You choose the fps of the video, not those of the game: with 16 samples at 60 fps, the game draws 960 pictures for each second by itself. Options that write other files or start filters are refused.
 
 ## Camera paths
 

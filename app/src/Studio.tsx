@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { backend, type Match, type State } from './backend'
 import { Camera, select } from './Camera'
 import { KillFeed, Sounds } from './KillFeed'
-import { Layers, layersText, type Layer } from './Layers'
+import { Layers, type Layer } from './Layers'
+import { Blur, Formats, OutputLine, SoundFiles } from './Outputs'
 import { Check, Choice, HudChoice, Icon, SwapButton } from './parts'
 import { newStep, noPath, studio, studioDialogs, studioLatest, studioNow, studioWindow, useStudio, type Point, type StudioState } from './studio-state'
 import { clock, playerOf, roundAt, Timeline, useView } from './Timeline'
@@ -147,6 +148,12 @@ function Desk({ state, match, active }: { state: State; match: Match; active: bo
         <div className="scroll">
           <Camera match={match} onRemove={remove} onAdd={add} onPlayPath={playPath} />
           <Look match={match} />
+          <details className="more" data-control="recording">
+            <summary>Recording</summary>
+            <Formats clips={state.settings.clips} />
+            <Blur clips={state.settings.clips} />
+            <SoundFiles clips={state.settings.clips} />
+          </details>
           <Check label="Keep this window above the game" value={state.settings.studio.pin} onChange={(pin) => studioWindow(true, pin)} />
         </div>
       </GlassCard>
@@ -183,18 +190,17 @@ function Record({ state }: { state: State }) {
   const on = useStudio(isRecording)
   const seconds = useStudio((s) => (isRecording(s) ? Math.floor(s.game.seconds * 10) / 10 : 0))
   const recorded = useStudio((s) => s.recorded)
-  const layers = useStudio((s) => s.game.layers.filter((l) => l.record !== 'off').length) ?? 0
-  const { preset, fps, slow } = state.settings.clips
+  const layers = useStudio((s) => s.game.layers) ?? noLayers
   const showInFinder = <button type="button" className="link" onClick={studioDialogs.showRecording}>Show in Finder</button>
   return (
     <div className="row end">
       <span className="note" aria-live="polite">
         {on ? `${seconds!.toFixed(1)} s of video`
           : recorded?.problem ? <><span className="warning">{recorded.problem.replace(/\.?$/, '.')}</span>{recorded.files.length > 0 && <> What was recorded until then is saved. {showInFinder}</>}</>
-            : recorded ? <>Saved {recorded.files[0]?.split('/').at(-1)}{recorded.files.length > 1 && ` and ${layersText(recorded.files.length - 1)}`}. {showInFinder}</>
-              : <span className="format">{preset === 'prores' ? 'ProRes' : 'H.264'}, {fps} fps{slow > 1 && `, ${slow}x slower`}{layers > 0 && `, ${layersText(layers)}`}</span>}
+            : recorded ? <>Saved {recorded.files[0]?.split('/').at(-1)}{recorded.files.length > 1 && ` and ${recorded.files.length === 2 ? '1 more file' : `${recorded.files.length - 1} more files`}`}. {showInFinder}</>
+              : <OutputLine clips={state.settings.clips} layers={layers} />}
       </span>
-      <button type="button" className="record" data-control="record" aria-pressed={!!on} title={`Videos are saved in ${state.clipFolder}. Format and folder are chosen in Export, the speed in Match.`} onClick={() => studio({ do: 'record' })}>
+      <button type="button" className="record" data-control="record" aria-pressed={!!on} title={`Videos are saved in ${state.clipFolder}. The folder is chosen in Export, the speed in Match.`} onClick={() => studio({ do: 'record' })}>
         <i />{on ? 'Stop' : 'Record'}
       </button>
     </div>

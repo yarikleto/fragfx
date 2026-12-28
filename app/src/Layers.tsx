@@ -4,11 +4,12 @@ import type { Player } from './backend'
 import { Effects, targetOfChange } from './Effects'
 import { Looks, type Hit } from './Looks'
 import { Check, Choice, Icon, Slider, TextField } from './parts'
+import { LayerFormat } from './Outputs'
 import { targetOf, type Rule } from './rules'
 
 export type { Rule }
 export type Layer = { kind: string; name?: string; rules?: Rule[]; effect_folders?: string[]; effect_changes?: string[] } & Partial<Record<Setting, string>>
-type Setting = 'record' | 'hud' | 'weapon' | 'background' | 'alpha' | 'near' | 'far' | 'curve' | 'as' | 'bloom' | 'blur' | 'sharp-from' | 'sharp-to' | 'blurred-until' | 'blurred-from' | 'blur-size' | 'smoke-veil' | 'hidden-parts' | 'variables' | 'effects'
+type Setting = 'record' | 'format' | 'hud' | 'weapon' | 'background' | 'alpha' | 'near' | 'far' | 'curve' | 'as' | 'bloom' | 'blur' | 'sharp-from' | 'sharp-to' | 'blurred-until' | 'blurred-from' | 'blur-size' | 'smoke-veil' | 'hidden-parts' | 'variables' | 'effects'
 
 const names: Record<string, [string, string]> = {
   clean: ['No HUD', 'The usual picture without the HUD'],
@@ -23,7 +24,6 @@ const names: Record<string, [string, string]> = {
 const most = 8
 const nameOf = (layer: Layer) => layer.name ?? layer.kind
 export const labelOf = (layer: Layer) => layer.name ?? names[layer.kind]?.[0] ?? layer.kind
-export const layersText = (count: number) => `${count} ${count === 1 ? 'layer' : 'layers'}`
 
 const asked = invoke<Layer[]>('layer_kinds')
 function useKinds() {
@@ -204,7 +204,7 @@ function LayerSettings({ layer, usual, live, full, looks, effects, place, count,
       )}
       {now.as && (
         <>
-          <Choice label="File" value={now.as} onChange={(as) => onChange({ as })} options={[['video', 'Video'], ['exr', 'EXR pictures']]} />
+          <Choice label="File" value={now.as} onChange={(as) => onChange({ as, format: undefined })} options={[['video', 'Video'], ['exr', 'EXR pictures']]} />
           {now.as === 'exr' && <p className="note">A folder with a picture for each frame. Each pixel is the exact distance, for programs such as Blender or After Effects.</p>}
           {(now.as === 'video' || live) && (
             <>
@@ -216,6 +216,7 @@ function LayerSettings({ layer, usual, live, full, looks, effects, place, count,
           )}
         </>
       )}
+      {now.as !== 'exr' && <LayerFormat layer={layer} usual={usual} onChange={onChange} />}
       <TextField label="Name in the file" value={nameOf(layer)} placeholder={layer.kind} onChange={(name) => onChange({ name: name.trim() || undefined })} />
       {live && toggle('record', 'Record this layer', 'on', 'off')}
       {onMove && count > 1 && (

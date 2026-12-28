@@ -3,8 +3,9 @@ use crate::display;
 use crate::game;
 use crate::job::{Clip, Job, View, steam_id};
 use crate::killrules;
-use crate::layers::{self, LayerFile};
+use crate::layers;
 use crate::leftovers;
+use crate::outputs::SOUND_CHOICES;
 use crate::settings;
 use crate::setup::{CONTROL, Setup};
 use serde::Serialize;
@@ -52,10 +53,18 @@ pub struct ClipReport {
     pub video: Option<Video>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<LayerFile>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct LayerFile {
+    pub name: String,
+    pub file: PathBuf,
 }
 
 #[derive(Serialize)]
@@ -139,8 +148,16 @@ fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str, mut w
         other => {
             let error = if let Some(Outcome::Failed(error)) = other { error } else { problem.into() };
             let (clip, output) = (clip.number, clip.output.clone());
-            let (status, layers) = (Status::Failed, Vec::new());
-            return ClipReport { clip, output, status, video: None, layers, error: Some(error), warning: None };
+            return ClipReport {
+                clip,
+                output,
+                status: Status::Failed,
+                video: None,
+                layers: Vec::new(),
+                files: Vec::new(),
+                error: Some(error),
+                warning: None,
+            };
         }
     };
     let [frames, width, height, first_tick, last_tick] = numbers;
@@ -155,12 +172,18 @@ fn report(job: &Job, clip: &Clip, outcome: Option<Outcome>, problem: &str, mut w
         warnings.push(format!("requested {w}x{h}, but the game rendered at {width}x{height}"));
     }
     let duration = (frames as f64 / job.fps as f64 * 1000.0).round() / 1000.0;
+    let outputs = job.outputs_of(clip);
     ClipReport {
         clip: clip.number,
         output: clip.output.clone(),
         status: Status::Finished,
         video: Some(Video { frames, width, height, first_tick, last_tick, duration }),
-        layers: clip.layers(),
+        files: outputs.iter().map(|one| one.file.clone()).collect(),
+        layers: outputs
+            .into_iter()
+            .filter(|one| !one.layer.is_empty())
+            .map(|one| LayerFile { name: one.layer, file: one.file })
+            .collect(),
         error: None,
         warning: (!warnings.is_empty()).then(|| warnings.join("; ")),
     }
@@ -231,13 +254,16 @@ impl Run<'_> {
 
     fn plan(&self) -> String {
         let job = self.job;
-        let mut plan = format!("demo {}\nfps {}\npreset {}\n", job.demo.path.display(), job.fps, job.preset);
+        let mut plan = format!("demo {}\nfps {}\npreset {}\n", job.demo.path.display(), job.fps, job.formats.names);
         let _ = writeln!(plan, "tickrate {:.4}", job.demo.tickrate);
         if let Some(crf) = job.crf {
             let _ = writeln!(plan, "crf {crf}");
         }
         if let Some(speed) = job.encoder_speed {
             let _ = writeln!(plan, "speed {speed}");
+        }
+        for format in &job.formats.own {
+            let _ = writeln!(plan, "format {} {} {}", format.name, format.ending, format.options);
         }
         for c in self.clips {
             let (account, path) = match &c.view {
@@ -276,6 +302,12 @@ impl Run<'_> {
             }
             for name in &c.look.mute_sounds {
                 let _ = writeln!(plan, "mutename {name}");
+            }
+            if let Some(blur) = c.blur {
+                let _ = writeln!(plan, "blur {}", blur.words());
+            }
+            if c.sound != SOUND_CHOICES[0] {
+                let _ = writeln!(plan, "sound {}", c.sound);
             }
             let player = if let View::Player(account) = c.view { steam_id(account) } else { String::new() };
             for layer in &layers::for_player(&c.look.layers, &player) {
@@ -356,7 +388,8 @@ fn parse_status(lines: &str, clips: &[&Clip], outcomes: &mut Outcomes, on_event:
         let outcome = match kind {
             "recording" => {
                 let clip = clips.iter().find(|c| number.parse() == Ok(c.number));
-                if let (Some(clip), Ok(tick)) = (clip, rest.parse::<i64>()) {
+                let tick = rest.split(' ').next().unwrap_or_default().parse::<i64>();
+                if let (Some(clip), Ok(tick)) = (clip, tick) {
                     let share = (tick - clip.start) as f64 / (clip.end - clip.start) as f64;
                     on_event(Event::Progress { number: clip.number, share: share.clamp(0.0, 1.0) });
                 }
@@ -387,10 +420,12 @@ mod tests {
     #[test]
     fn progress_is_a_share_of_the_clip() {
         let look = crate::job::Look::default();
-        let clip = Clip { number: 3, start: 1000, end: 1400, view: View::Player(1), look, slow: 1, output: "a".into() };
+        let (view, sound) = (View::Player(1), SOUND_CHOICES[0]);
+        let clip =
+            Clip { number: 3, start: 1000, end: 1400, view, look, slow: 1, blur: None, sound, output: "a".into() };
         let mut seen = Vec::new();
         let lines =
-            "progress 4 1 90\nrecording 3 990\nrecording 3 1100\nrecording 3 1500\nrecording 9 1100\nrecording 3\n";
+            "progress 4 1 90\nrecording 3 990\nrecording 3 1100 57\nrecording 3 1500\nrecording 9 1100\nrecording 3\n";
         let finished = parse_status(lines, &[&clip], &mut Outcomes::new(), &mut |event| {
             if let Event::Progress { number, share } = event {
                 seen.push((number, share));

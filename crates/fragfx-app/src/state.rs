@@ -7,12 +7,13 @@ use fragfx_core::job::{Clip, Job, Look, View};
 use fragfx_core::layers::{self, Layer};
 use fragfx_core::leftovers;
 use fragfx_core::matches::Match;
+use fragfx_core::outputs::Blur;
 use fragfx_core::render::{self, Event, Options};
 use fragfx_core::settings::{ClipSettings, RecentDemo, Settings, StudioWindow};
 use fragfx_core::setup::{self, Setup};
 use fragfx_core::studio::{self, Link, Studio};
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -68,7 +69,7 @@ struct ShownJob {
     made: bool,
     name: String,
     map: String,
-    preset: &'static str,
+    preset: String,
     width: i64,
     height: i64,
     fps: i64,
@@ -84,6 +85,8 @@ struct ShownClip {
     hud: &'static str,
     slow: i64,
     layers: Vec<Layer>,
+    blur: Option<Blur>,
+    files: Vec<String>,
     seconds: f64,
     state: ClipState,
     share: f64,
@@ -133,13 +136,20 @@ impl App {
         on_studio: impl Fn(&studio::Shown) + Send + Sync + 'static,
     ) -> Arc<App> {
         let settings = Settings::read(&folder);
+        let chosen = settings.clips.outputs.clone();
         let shown = Shown { version: fragfx_core::VERSION, settings, ..Shown::default() };
         let inner = Mutex::new(Inner { shown, ..Inner::default() });
         Arc::new_cyclic(|weak: &Weak<App>| {
-            let (app, link) = (weak.clone(), Mutex::new(Link::None));
+            let (app, seen) = (weak.clone(), Mutex::new((Link::None, chosen.clone())));
             let changed = move |shown: &studio::Shown| {
                 on_studio(shown);
-                let old = std::mem::replace(&mut *link.lock().unwrap_or_else(|broken| broken.into_inner()), shown.link);
+                let mut seen = seen.lock().unwrap_or_else(|broken| broken.into_inner());
+                let (old, outputs) = std::mem::replace(&mut *seen, (shown.link, shown.outputs.clone()));
+                drop(seen);
+                if outputs != shown.outputs {
+                    let app = app.clone();
+                    thread::spawn(move || app.upgrade().inspect(|app| app.take_outputs()));
+                }
                 if old != shown.link {
                     let app = app.clone();
                     thread::spawn(move || app.upgrade().inspect(|app| app.look_at_game()));
@@ -151,6 +161,7 @@ impl App {
                 thread::spawn(move || app.upgrade().inspect(|app| app.show_if_failed(app.toggle_recording())));
             };
             let studio = Studio::new(address, &folder, changed, record);
+            drop(studio.set_outputs(&chosen));
             App { folder, inner, cancelled: AtomicBool::new(false), on_change: Box::new(on_change), studio }
         })
     }
@@ -260,8 +271,19 @@ impl App {
                 Err(problem) => a.shown.problem = Some(problem),
             }
         });
+        let outputs = self.lock().shown.settings.clips.outputs.clone();
+        if self.studio.shown().outputs != outputs {
+            self.show_if_failed(self.studio.set_outputs(&outputs));
+        }
         if !only_clips {
             self.check();
+        }
+    }
+
+    fn take_outputs(&self) {
+        let outputs = self.studio.shown().outputs;
+        if self.lock().shown.settings.clips.outputs != outputs {
+            self.change_settings(Map::from_iter([("clips".into(), json!({"outputs": outputs}))]));
         }
     }
 
@@ -479,7 +501,7 @@ impl App {
         let settings = self.lock().shown.settings.clips.clone();
         let player = clips::view_of(&game.watched).filter(|_| game.camera == "off");
         let view = player.unwrap_or(View::Path(CameraPath::default()));
-        let clips: Vec<_> = self.lock().jobs.iter().flat_map(|j| &j.clips).flat_map(Clip::files).collect();
+        let clips: Vec<_> = self.lock().jobs.iter().flat_map(Job::files).collect();
         let file = clips::recording(&m, &demo, game.tick, &view, &game.layers, &settings, &clips)?;
         self.studio.record(&file, settings.fps, settings.slow, &settings.preset, settings.quality())
     }
@@ -504,7 +526,7 @@ impl App {
     fn add_files(&self, files: &[PathBuf], made: bool) {
         let mut problem = None;
         for file in files {
-            if self.lock().jobs.iter().flat_map(|j| &j.clips).any(|c| c.files().contains(file)) {
+            if self.lock().jobs.iter().any(|job| job.files().contains(file)) {
                 continue;
             }
             let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -527,13 +549,13 @@ impl App {
                 return Err("it is being rendered. Stop or wait, then add it again.".to_string());
             }
             let others = a.jobs.iter().enumerate().filter(|(at, _)| Some(*at) != old);
-            let known: Vec<_> = others.flat_map(|(_, j)| &j.clips).flat_map(Clip::files).collect();
-            if let Some(twice) = job.clips.iter().flat_map(Clip::files).find(|file| known.contains(file)) {
+            let known: Vec<_> = others.flat_map(|(_, job)| job.files()).collect();
+            if let Some(twice) = job.files().into_iter().find(|file| known.contains(file)) {
                 return Err(format!("a clip with the output {} is already in the list", twice.display()));
             }
             let clips = job.clips.iter().map(|c| {
-                let mut shown = show_clip(c, job.demo.tickrate);
-                let (there, missing): (Vec<_>, Vec<_>) = c.files().into_iter().partition(|file| file.exists());
+                let mut shown = show_clip(&job, c);
+                let (there, missing): (Vec<_>, Vec<_>) = job.files_of(c).into_iter().partition(|file| file.exists());
                 if let ([first, ..], [_, ..]) = (&there[..], &missing[..]) {
                     shown.state = ClipState::Failed;
                     shown.note = Some(format!(
@@ -594,9 +616,8 @@ impl App {
     pub fn files(&self, id: usize, number: usize) -> Result<Vec<PathBuf>, String> {
         let video = self.video(id, number)?;
         let inner = self.lock();
-        let clip = inner.jobs.iter().flat_map(|j| &j.clips).find(|c| c.output == video);
-        let layers = clip.map_or(Vec::new(), |c| c.layers().into_iter().map(|layer| layer.file).collect());
-        Ok([video].into_iter().chain(layers.into_iter().filter(|file| file.exists())).collect())
+        let known = inner.jobs.iter().find_map(|job| Some(job.files_of(job.clips.iter().find(|c| c.output == video)?)));
+        Ok(known.unwrap_or_default().into_iter().filter(|file| file.exists()).collect())
     }
 
     pub fn video(&self, id: usize, number: usize) -> Result<PathBuf, String> {
@@ -606,7 +627,7 @@ impl App {
             let clip = clips.into_iter().find(|c| c.number == number && c.state == ClipState::Ready);
             clip.ok_or("this clip is not finished")?.output.clone()
         };
-        if video.is_file() {
+        if video.exists() {
             return Ok(video);
         }
         self.change(|a| update(a, id, number, |c| (c.state, c.note) = (ClipState::Waiting, None)));
@@ -733,16 +754,19 @@ fn add_message(a: &mut Inner, text: &str) {
     a.shown.problem = Some(shown.unwrap_or_default() + text);
 }
 
-fn show_clip(clip: &Clip, tickrate: f64) -> ShownClip {
+fn show_clip(job: &Job, clip: &Clip) -> ShownClip {
+    let name = |file: &PathBuf| file.file_name().unwrap_or_default().to_string_lossy().into_owned();
     ShownClip {
         number: clip.number,
-        name: clip.output.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        name: name(&clip.output),
+        files: job.files_of(clip).iter().map(name).collect(),
+        blur: clip.blur,
         output: clip.output.clone(),
         camera: matches!(clip.view, View::Path(_)),
         hud: clip.look.hud,
         slow: clip.slow,
         layers: clip.look.layers.clone(),
-        seconds: (clip.end - clip.start) as f64 / tickrate * clip.slow as f64,
+        seconds: (clip.end - clip.start) as f64 / job.demo.tickrate * clip.slow as f64,
         state: ClipState::Waiting,
         share: 0.0,
         note: None,
@@ -756,7 +780,7 @@ fn show_job(id: usize, file: &Path, made: bool, job: &Job, clips: Vec<ShownClip>
         made,
         name: job.demo.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
         map: job.demo.map.clone(),
-        preset: job.preset,
+        preset: job.formats.names.clone(),
         width: job.width,
         height: job.height,
         fps: job.fps,
@@ -793,9 +817,8 @@ fn write_made(a: &Inner, at: usize) -> Result<(), String> {
 
 fn show_made(a: &mut Inner, at: Option<usize>, list: Made) {
     let mut shown = at.map_or(Vec::new(), |at| a.shown.jobs[at].clips.clone());
-    let tickrate = list.job.demo.tickrate;
     let new = list.job.clips.iter().filter(|c| !shown.iter().any(|s| s.number == c.number));
-    let new: Vec<_> = new.map(|c| show_clip(c, tickrate)).collect();
+    let new: Vec<_> = new.map(|c| show_clip(&list.job, c)).collect();
     shown.extend(new);
     match at {
         Some(at) => (a.jobs[at], a.shown.jobs[at].clips) = (list.job, shown),
@@ -810,6 +833,7 @@ fn show_made(a: &mut Inner, at: Option<usize>, list: Made) {
 fn restyle(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
     let before = a.shown.settings.clips.clone();
     settings.look(&View::Path(CameraPath::default()))?;
+    let sound = fragfx_core::job::sound(&settings.outputs.sound)?;
     let mut changed = Vec::new();
     for at in 0..a.jobs.len() {
         let Some(mut list) = made(a, at) else { continue };
@@ -820,7 +844,14 @@ fn restyle(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
             let old = clip.look.clone();
             settings.update(&before, &mut clip.look, &clip.view)?;
             other |= clip.look != old;
+            if settings.outputs.blur != before.outputs.blur && clip.blur != settings.outputs.blur {
+                (clip.blur, other) = (settings.outputs.blur, true);
+            }
+            if settings.outputs.sound != before.outputs.sound && clip.sound != settings.outputs.sound {
+                (clip.sound, other) = (sound, true);
+            }
         }
+        other |= list.job.formats.learn(&settings.outputs.own);
         if other {
             changed.push((at, list));
         }
@@ -830,6 +861,12 @@ fn restyle(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
     }
     for (at, list) in changed {
         list.job.save(&list.file)?;
+        for shown in &mut a.shown.jobs[at].clips {
+            if let Some(clip) = list.job.clips.iter().find(|clip| clip.number == shown.number) {
+                let new = show_clip(&list.job, clip);
+                (shown.blur, shown.files) = (new.blur, new.files);
+            }
+        }
         a.jobs[at] = list.job;
     }
     Ok(())
@@ -867,7 +904,7 @@ fn regroup(a: &mut Inner, settings: &ClipSettings) -> Result<(), String> {
                 }
             },
         };
-        go.into_iter().for_each(|clip| target.take(clip));
+        go.into_iter().try_for_each(|clip| target.take(clip))?;
         left.push((at, stay));
     }
 
@@ -925,6 +962,7 @@ mod tests {
     use super::*;
     use fragfx_core::campath::{CameraView, Point};
     use fragfx_core::demo::samples::{Sample, Value::*};
+    use fragfx_core::outputs::Format;
 
     fn new() -> (tempfile::TempDir, Arc<App>) {
         let folder = tempfile::tempdir().unwrap();
@@ -1235,6 +1273,36 @@ mod tests {
         app.change(|a| a.shown.rendering = true);
         change_clips(&app, |c| c.keep_kills = false);
         assert!(problem(&app).contains("when rendering is done"));
+    }
+
+    #[test]
+    fn formats_blur_and_sound_reach_the_clips_that_wait() {
+        let (folder, app) = with_match();
+        let file = folder.path().join("videos/match/match.json");
+        let small = |options: &str| Format { name: "small".into(), ending: "mp4".into(), options: options.into() };
+        app.make_clips(&[0, 2]).unwrap();
+        finish(&app, 0, 0);
+        let blur = Some(Blur { samples: 8, shutter: 180.0, trail: 0.0 });
+        change_clips(&app, |c| (c.outputs.blur, c.outputs.sound) = (blur, "both".into()));
+        assert_eq!((problem(&app), app.studio.shown().outputs.blur), (String::new(), blur));
+        let clips = Job::load(&file).unwrap().clips;
+        assert_eq!(clips.iter().map(|c| (c.blur, c.sound)).collect::<Vec<_>>(), [(None, "video"), (blur, "both")]);
+        assert_eq!(app.shown().jobs[0].clips[1].files, ["r02_brisk_1k.mov", "r02_brisk_1k.wav"]);
+
+        change_clips(&app, |c| c.outputs.own = vec![small("-c:v libx264 -crf 26")]);
+        assert_eq!(app.shown().jobs.len(), 1);
+        change_clips(&app, |c| c.preset = "prores,small".into());
+        let files = |app: &App| {
+            app.shown().jobs.iter().flat_map(|j| j.clips.clone()).map(|c| c.files.len()).collect::<Vec<_>>()
+        };
+        assert_eq!((problem(&app), files(&app)), (String::new(), vec![1, 3]));
+        change_clips(&app, |c| c.outputs.own = vec![small("-c:v libx264 -f null")]);
+        assert!(problem(&app).contains("The format small: "), "{}", problem(&app));
+        change_clips(&app, |c| c.outputs.own.clear());
+        assert!(problem(&app).contains("small"), "{}", problem(&app));
+        assert_eq!(app.shown().settings.clips.outputs.own.len(), 1);
+        let later = start(folder.path());
+        assert_eq!((files(&later), later.studio.shown().outputs.blur), (vec![3], blur));
     }
 
     #[test]

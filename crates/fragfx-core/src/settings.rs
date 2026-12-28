@@ -1,4 +1,5 @@
 use crate::layers::Layer;
+use crate::outputs::Choices;
 use crate::platform;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -35,6 +36,7 @@ pub struct ClipSettings {
     pub slow: i64,
     pub preset: String,
     pub crf: i64,
+    pub outputs: Choices,
     pub fps: i64,
     pub width: i64,
     pub height: i64,
@@ -55,6 +57,7 @@ impl Default for ClipSettings {
             slow: 1,
             preset: "prores".into(),
             crf: 16,
+            outputs: Choices::default(),
             fps: 60,
             width: 1920,
             height: 1080,

@@ -56,9 +56,12 @@ If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the sam
 | `width` | Width of the video | 640 to 7680 | 1280 |
 | `height` | Height of the video | 480 to 4320 | 720 |
 | `fps` | Frames per second | 24 to 2000 | 60 |
-| `preset` | Video format | `h264` or `prores` | `h264` |
+| `preset` | [Video format](#formats), or a list of up to four | `h264`, `prores`, `hevc`, `prores4444`, `lossless`, `png` or one of `formats` | `h264` |
+| `formats` | [Formats of your own](#formats) | A list | None |
 | `crf` | Quality of `h264`: a small number gives a better picture and a larger file | 1 to 51 | 16 |
 | `encoder_speed` | How much time `h264` takes to make the file smaller. The picture hardly changes | `ultrafast`, `superfast`, `veryfast`, `faster`, `fast`, `medium`, `slow`, `slower`, `veryslow` | `fast` |
+| `blur` | [Motion blur](#motion-blur) for all clips that have none of their own | Numbers in curly brackets, or `off` | `off` |
+| `sound` | Where the [sound](#sound) goes, for all clips that do not say it themselves | `video`, `file`, `both` or `off` | `video` |
 | `layers` | [Layers](#layers) for all clips that have none of their own | A list | None |
 | `clips` | The clips to record | At least one | Required |
 
@@ -76,13 +79,42 @@ If you use the terminal, the [CLI](/cli/reference#fragfx-render) renders the sam
 | `mute` | A list of kinds of sounds to leave out: `radio`, `announcer`, `music`, `voice`, as in [`afx_mute`](/commands/afx_mute). |
 | `mute_sounds` | A list of single sounds to leave out, by a part of their names: `["weapons/awp/"]`. See [how to find a name](/commands/afx_mute#single-sounds). |
 | `layers` | [Layers](#layers): parts of the picture that get files of their own. |
+| `blur` | [Motion blur](#motion-blur) for this clip, or `off`. |
+| `sound` | Where the [sound](#sound) of this clip goes. |
 | `game_settings` | [Settings of the game](#game-settings) for this clip. |
 | `slow` | How many times slower than the match the video plays: a whole number from 1 (default) to 10. `fps` times `slow` can be at most 2000. |
-| `output` | The video file: `.mp4` for `h264`, `.mov` for `prores`. Names must not contain quotes. The CLI refuses a file that exists already. The app keeps it and shows the clip as finished, if its [layers](#layers) are there too. |
+| `output` | The video file with the ending of the first format: `.mp4` for `h264`, `.mov` for `prores`. For pictures, the name of the folder. Names must not contain quotes. The CLI refuses a file that exists already. The app keeps it and shows the clip as finished, if all its other files are there too. |
 
 Every clip needs either `player` or `camera`, not both.
 
 A clip shows the player's view while they are alive. When they are dead, the game chooses what to show. If that is already so at the start of the clip, the result has a warning.
+
+### Formats
+
+With a list in `preset`, every clip gets several files:
+
+```json
+"preset": ["prores", "small"],
+"formats": [
+  { "name": "small", "ending": "mp4", "options": "-c:v libx264 -crf 26" }
+]
+```
+
+The first format gives the name in `output`, for example `ace.mov`. The others add their own name: `ace small.mp4`. `formats` makes formats of your own, with a name, a file ending and options for ffmpeg. The [rules for them](/commands/afx_record#your-own-formats) are the same as in the console, and FragFX checks them before the game starts. [Which format do I need?](/guides/formats)
+
+A layer can have a `format` too: `{ "kind": "players", "format": "png" }`.
+
+### Motion blur
+
+```json
+"blur": { "samples": 8, "shutter": 180, "trail": 0 }
+```
+
+`samples` is how many drawings make one picture, from 2 to 64. `shutter` and `trail` can be left out. [Motion Blur](/guides/motion-blur) shows what they do. Beside `clips`, it is for all clips. In a clip, it is only for this one, and `"blur": "off"` records this clip without.
+
+### Sound
+
+`"sound": "file"` saves the sound as a WAV file next to a silent video, `"both"` saves it both ways, and `"off"` leaves it out.
 
 ### Clean clips
 

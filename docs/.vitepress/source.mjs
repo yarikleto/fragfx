@@ -51,8 +51,9 @@ export function readHlaeCommands() {
 }
 
 export function readUsage() {
+  const plain = (text) => JSON.parse(`"${text}"`)
   return readCommands().flatMap(({ name }) => {
     const top = readFileSync(`${pages}${name}.md`, 'utf8').split('---')[1]
-    return [...top.matchAll(/- args: "(.*)"\s+text: "(.*)"/g)].map(([, args, text]) => ({ command: `${name} ${args}`.trim(), text }))
+    return [...top.matchAll(/- args: "(.*)"\s+text: "(.*)"/g)].map(([, args, text]) => ({ command: `${name} ${plain(args)}`.trim(), text: plain(text) }))
   })
 }

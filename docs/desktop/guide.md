@@ -198,7 +198,7 @@ A layer is a part of the picture as a file of its own: only the players, or only
 | Distance | Near is dark and far is bright. Editing programs use it for fog or for a blurred background |
 | Distance, map only; Distance, players only | The same for one part of the picture |
 
-The button next to the eye opens the settings of a layer. The arrow at the top brings you back. You can leave out the weapon in the hands, choose a green background for a program that cannot read transparency, set which distances are black and white, or give the file another name. **Copy this layer** gives you the same layer twice, for example with two distances. You can have up to 8 layers.
+The button next to the eye opens the settings of a layer. The arrow at the top brings you back. You can leave out the weapon in the hands, choose a green background for a program that cannot read transparency, set which distances are black and white, choose [another format](/guides/formats#another-format-for-a-layer), or give the file another name. **Copy this layer** gives you the same layer twice, for example with two distances. You can have up to 8 layers.
 
 The arrow that turns back at the top undoes the last change of the layers, and so does <kbd>⌘</kbd> <kbd>Z</kbd> while the settings of a layer are open.
 
@@ -246,7 +246,29 @@ FragFX keeps the layers of Studio for the next start. The ones in **Match** are 
 
 Click **Record** or press <kbd>V</kbd>, and again to stop. The game looks slow meanwhile. That is normal: it saves every single picture, and the video plays smoothly. Then **Show in Finder** shows the file, and those of its [layers](#layers).
 
-The format, the frame rate and the folder are the ones from **Export**, and the speed is the one from **Match**. The video is as large as the game's window.
+Open **Recording** in the panel on the right to choose the [format](#formats), the [motion blur](#motion-blur) and where the sound goes. The frame rate and the folder are the ones from **Export**, and the speed is the one from **Match**. The line next to **Record** says what you will get. The video is as large as the game's window.
+
+#### Formats
+
+**Made for** chooses the kind of file. **Add a second file** saves the same recording in another format as well, for example a large file for editing and a small one to send. Up to four are possible. [Which format do I need?](/guides/formats)
+
+**Make an own format** opens a window:
+
+1. Type a short name, such as `small`. It becomes a part of the file name.
+2. Choose an encoder, which is the kind of video, and how good the picture should be.
+3. Click **Save**. The format is now in the list, and the next recording uses it.
+
+If you know FFmpeg, open **Options for FFmpeg** and write them yourself. If one is not allowed, the window says which one and why.
+
+#### Motion blur
+
+**Good** or **Very good** makes fast movements smooth like in a film. The game draws each picture 8 or 16 times, so recording takes much longer. **Shutter** says how much blur there is, and 180° looks like a film camera. [See the difference](/guides/motion-blur)
+
+#### Sound
+
+The sound is in the video. **WAV file** saves it next to a silent video, **Both** does both, and **None** leaves it out.
+
+Studio and **Export** share these settings, and FragFX keeps them for the next start.
 
 #### If the game crashes
 
@@ -271,9 +293,11 @@ Click **Export** at the top. FragFX can record many clips while you do something
 
    | Setting | What it does |
    | --- | --- |
-   | Made for | **Editing** makes large files that every editor cuts smoothly (ProRes). **Sharing** makes small files to send and upload (H.264) |
+   | Made for | **Editing** makes large files that every editor cuts smoothly (ProRes). **Sharing** makes small files to send and upload (H.264). There are [more formats](#formats), also several at once |
    | Quality | Only for **Sharing**. **Small file** is enough for messengers, **Highest** is for a video that you cut again |
    | Your timeline | The frames per second of your project in the editor |
+   | Motion blur | Makes fast movements smooth like in a film. [See the difference](/guides/motion-blur) |
+   | Sound | In the video, as a WAV file, both, or none |
    | Picture size | The size of the videos |
    | Save in | The folder for your videos. Each demo gets its own folder in it. Without a choice, this is **Movies**, **FragFX** |
    | Fit the display to large videos | If a video does not fit on your display, everything on it looks smaller while FragFX renders. Then it changes back by itself. If you switch this off, such videos become smaller than chosen |
@@ -337,9 +361,9 @@ Drop it into the window, then click **Render**. You can drop several. Size, fram
 | You want to | Do this |
 | --- | --- |
 | Change a job file | Save your changes and drop the file into the window again. It takes the place of the old one |
-| Record a finished clip again | Delete its video and the files of its layers, then drop the job file into the window again |
+| Record a finished clip again | Delete its video and all files that belong to it, then drop the job file into the window again |
 
-If a video from the list is already there with all its layers, FragFX shows the clip as finished and keeps the files. If only some of them are there, it tells you which file to move or delete.
+If a video from the list is already there with all its files, FragFX shows the clip as finished and keeps the files. If only some of them are there, it tells you which file to move or delete.
 
 FragFX also saves the clips that you make from a demo as a job file, next to their videos. The [CLI](/cli/reference#fragfx-render) can render it.
 

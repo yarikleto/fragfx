@@ -23,6 +23,7 @@ Straight CutPlayers(const Shades &coverage, const Bgra &clean, const Bgra &world
 Straight CutHud(const Both &hud);
 void Premultiply(Straight &picture);
 Bgra PutOver(const Straight &picture, layers::Background background);
+void PutOver(const Straight &picture, Bgra &behind);
 
 Distances ToDistances(std::vector<float> depth, double nearest, double farthest);
 void KeepPlayers(Distances &distances, const Figures &figures, bool weapon, double farthest);

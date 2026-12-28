@@ -1,5 +1,6 @@
 #include "../src/core/cutout.h"
 #include "../src/core/layerpictures.h"
+#include "../src/core/outputs.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -96,7 +97,7 @@ static void ChangedLayers() {
             }
             fits++;
             right &= layerpictures::ForWindow(after, frame).size() == 8 * 6 * 4;
-            for (const layers::Layer &layer : after) right &= layerpictures::ForFile(layer, frame).size > 0;
+            for (const layers::Layer &layer : after) right &= layerpictures::ForFile(layer, outputs::SourceOf(layer), frame).size > 0;
         }
     Expect("a frame that fits has every picture: " + std::to_string(fits) + " fit, " + std::to_string(lacks) + " do not", right && fits > 40 && lacks > 200);
     for (const auto &[before, after] : {std::pair{"mask", "players"}, {"players", "players weapon=off"}, {"depth", "players-depth"}, {"clean", "clean hud=on"}, {"world", "world-depth"}, {"clean", "clean bloom=off"}, {"clean [look=hide]", "clean [look=cover]"}})
