@@ -202,7 +202,7 @@ The button next to the eye opens the settings of a layer. The arrow at the top b
 
 The arrow that turns back at the top undoes the last change of the layers, and so does <kbd>⌘</kbd> <kbd>Z</kbd> while the settings of a layer are open.
 
-#### Change what a layer shows <Badge type="warning" text="experimental" />
+#### Change what a layer shows
 
 Under **What it shows** you choose for each part of the picture how it looks: as usual, hidden, see-through, or in one color. For players there are also **Team colors**. A click on the colored box changes the color.
 
@@ -212,7 +212,7 @@ In the layer **Players** you first choose who is in it: everybody, the player th
 - **All rules** shows what your choices have become. A rule says what it is for and how it is drawn. The first rule that fits is used, so rules for single things belong at the top. You can change, move and delete rules, or write your own. [All about rules](/commands/afx_layer#rules)
 - **Make them exact** appears when you use one color. The game puts a glow and a color correction over everything, so your color comes out a little different. This button switches both off for the layer.
 
-#### Change the picture of a layer <Badge type="warning" text="experimental" />
+#### Change the picture of a layer
 
 Open **Picture** in the settings of the layer:
 
@@ -226,7 +226,7 @@ Open **Picture** in the settings of the layer:
 
 The names of the game for its own picture settings go into **Game variables**. They count only for this layer. **Game variables** below **Sounds** are for every recording. Afterwards the game has its old values again.
 
-#### Effects of a layer <Badge type="warning" text="experimental" />
+#### Effects of a layer
 
 The layers **No HUD** and **Map** can have effects that were made for ReShade, such as film grain or other colors. Open **Effects** in the settings of the layer. [Effects from ReShade Presets](/guides/reshade-effects) shows where to get effects, and every step.
 

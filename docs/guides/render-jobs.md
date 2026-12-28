@@ -167,7 +167,7 @@ The first layer has only the player of the clip, the second one shows everybody 
 
 `"player": "clip"` is the player whose number stands in the clip, so one list of layers fits all clips. A clip with a `camera` has no such player. Write a SteamID64 there. `variables` can be names and values in curly brackets, as here, or a text as in the console.
 
-#### Effects in layers <Badge type="warning" text="experimental" />
+#### Effects in layers
 
 Layers of the kinds `clean` and `world` can use [effects from a ReShade preset](/guides/reshade-effects):
 

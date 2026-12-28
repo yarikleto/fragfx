@@ -252,7 +252,7 @@ Smoke is blurred like the things behind it.
 
 `variables` takes up to 16 numbers, whose names begin with `mat_`, `r_`, `fog_`, `cl_` or `glow_`. The game has its own values again for all other pictures. To change a value for all pictures of a recording, use [`afx_record set`](/commands/afx_record#values-of-the-game). A few values, such as `cl_csm_enabled`, make the game work out all shadows again for each picture, which can take seconds.
 
-## Effects <Badge type="warning" text="experimental" />
+## Effects
 
 Layers of the kinds `clean` and `world` can use effects that were made for ReShade: film grain, other colors, sharpening, blur and many more. You need a **preset**, which is a file with a list of effects and their settings, and the effect files themselves. FragFX brings no effects of its own. [Effects from ReShade presets](/guides/reshade-effects) shows where to get them, and every step in the app.
 

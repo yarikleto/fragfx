@@ -4,7 +4,7 @@ description: "Show one player in color and everything else in black and white in
 
 # One Player in Color
 
-The whole picture is black and white, and only one player keeps the colors. This page shows every step, from the demo to the finished video. <Badge type="warning" text="experimental" />
+The whole picture is black and white, and only one player keeps the colors. This page shows every step, from the demo to the finished video.
 
 ## How it works
 

@@ -4,7 +4,7 @@ description: "Use ReShade presets and effects in CS:GO demos on macOS: film grai
 
 # Effects from ReShade Presets
 
-Give your clip film grain, dark corners, other colors or a blur in the distance. FragFX reads presets and effect files that were made for ReShade, a tool for Windows games. You do not need ReShade itself. <Badge type="warning" text="experimental" />
+Give your clip film grain, dark corners, other colors or a blur in the distance. FragFX reads presets and effect files that were made for ReShade, a tool for Windows games. You do not need ReShade itself.
 
 ## How it works
 
