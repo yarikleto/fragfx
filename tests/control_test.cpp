@@ -57,7 +57,8 @@ const std::deque<Seen> &Last() { return g_last; }
 static layers::List g_layers;
 namespace layering {
 const layers::List &Now() { return g_layers; }
-bool Set(const layers::List &list, std::string &) { return g_layers = list, true; }
+static bool g_kept = false;
+bool Set(const layers::List &list, std::string &, From from) { return g_layers = list, g_kept = from == From::Before, true; }
 const std::string &Shown() { static std::string shown = "none"; return shown; }
 static bool g_waits = false;
 static Picked g_picked;
@@ -251,11 +252,15 @@ int main(int argc, char **argv) {
     own = Say(a, "28 @layers clean blur=on [part=map color=#000000] [player=watched opacity=0.5]\n");
     Expect("sets and tells rules", Has(own, "\"blur\":\"on\",\"rules\":[{\"part\":\"map\",\"color\":\"#000000\"},{\"player\":\"watched\",\"opacity\":\"0.5\"}]}]"));
     Expect("sets the layers again", Has(Say(a, "28 @layers world|depth|hud\n"), "\"kind\":\"hud\"") && g_layers.size() == 3);
+    Say(a, "28 @kept-layers world|depth|hud\n");
+    Expect("knows layers from the last start", layering::g_kept && g_layers.size() == 3);
     Expect("refuses wrong layers", Has(Say(a, "29 @layers world|smoke\n"), "\"answer\":29,\"problem\":\"unknown kind of layer 'smoke'") && g_layers.size() == 3);
     Expect("removes all layers", Has(Say(a, "29 @layers\n"), "\"layers\":[],\"shownLayer\":\"none\",\"drawings\":1") && g_layers.empty());
     own = Say(a, "29 @variables r_drawdecals=0,fog_enable=1\n30 @variables sv_cheats=1\n");
     Expect("sets and tells the variables of recordings", Has(own, "\"variables\":\"r_drawdecals=0,fog_enable=1\"") && Has(own, "\"answer\":30,\"problem\":\"'sv_cheats' is not"));
     Expect("waits for a click", Has(Say(a, "31 @pick 1\n"), "\"picking\":true") && Has(Say(a, "32 @pick 0\n"), "\"picking\":false"));
+    Say(a, "33 @pick 1\n");
+    Expect("goes on waiting while the app is there", layering::g_waits);
     layering::g_picked = {1, {{materials::Part::Players, "models/a", "Model textures", "Character", "a.mdl", 5}, {materials::Part::Map, "wall", "World textures", "LightmappedGeneric", "", 0}}};
     Expect("tells what was picked, once", Has(Say(a, ""), "{\"picked\":[{\"part\":\"players\",\"material\":\"models/a\",\"group\":\"Model textures\",\"shader\":\"Character\",\"model\":\"a.mdl\","
                                                           "\"player\":\"76561198000000001\",\"name\":\"a b\"},{\"part\":\"map\"") && !Has(Say(a, "", 100), "picked"));

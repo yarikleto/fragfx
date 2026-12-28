@@ -77,10 +77,15 @@ const Class &ClassOf(const void *object) {
 
 namespace platform {
 
+bool CanBeObject(const void *value) {
+    const auto address = uintptr_t(value);
+    return address >> 32 && !(address >> 47) && address % alignof(void *) == 0;
+}
+
 const char *ClassName(const void *object) { return ClassOf(object).name; }
 
 void *WholeObject(const char *file, void *part) {
-    if (!part || ClassOf(part).file != std::string(file) + ".dylib") return nullptr;
+    if (!CanBeObject(part) || ClassOf(part).file != std::string(file) + ".dylib") return nullptr;
     return static_cast<char *>(part) + reinterpret_cast<intptr_t>((*static_cast<void ***>(part))[-2]);
 }
 

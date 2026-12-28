@@ -141,12 +141,12 @@ If a rule has several of them, all must be true: `part=outlines team=t` is for t
 | `color=#ff8000` | One flat color, without light and shadow. The six characters are the usual color code of editing programs |
 | `tint=#ff8000` | The usual look, colored |
 | `opacity=0.5` | Half transparent, from 0 to 1. A solid thing shows what the game has drawn before it: a player shows the wall behind, a wall mostly shows the sky |
-| `swap=<material>` | Drawn with another material of the game. Ropes, sprites and particles stay as they are |
+| `swap=<material>` | Drawn with another material of the game. Ropes, sprites and particles stay as they are. A material that belongs to a map works only there |
 
 `color` and `tint` cannot be in the same rule. In `mask` and depth layers, a rule can only show, hide or cover. A `hud` layer has no rules.
 
 ::: tip The color is not exactly mine
-The game makes bright parts glow and changes all colors a little, for example at the start of a round. For the exact color, for keying in your editing program, type `afx_layer set dark bloom off`. Colors in a layer of the kind `players` are always exact.
+The game makes bright parts glow and changes all colors a little, for example at the start of a round. For the exact color, for keying in your editing program, type `afx_layer set dark bloom off`. A layer of the kind `players` always has these changes, so that it fits over the usual video. If you need exact colors there, use `clean` with `bloom off` and color everything else, as above.
 :::
 
 ### One player alone
@@ -240,7 +240,7 @@ afx_layer show film
 
 Smoke is blurred like the things behind it.
 
-`variables` takes up to 16 numbers, whose names begin with `mat_`, `r_`, `fog_`, `cl_` or `glow_`. The game has its own values again for all other pictures. To change a value for all pictures of a recording, use [`afx_record set`](/commands/afx_record#values-of-the-game).
+`variables` takes up to 16 numbers, whose names begin with `mat_`, `r_`, `fog_`, `cl_` or `glow_`. The game has its own values again for all other pictures. To change a value for all pictures of a recording, use [`afx_record set`](/commands/afx_record#values-of-the-game). A few values, such as `cl_csm_enabled`, make the game work out all shadows again for each picture, which can take seconds.
 
 ## Files
 
