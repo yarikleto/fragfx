@@ -47,6 +47,8 @@ function LookChoice({ label, small, look, choices, onChange }: { label: string; 
   )
 }
 
+const capital = (text: string) => text[0].toUpperCase() + text.slice(1)
+
 export type Hit = { part: string; player?: string; name?: string; material: string; group: string; shader: string; model?: string }
 
 export function Looks({ layer, usual, players, watched, free, hits, picking, onPick, onChange }: {
@@ -88,7 +90,7 @@ export function Looks({ layer, usual, players, watched, free, hits, picking, onP
     return next.length <= mostRules && onChange({ rules: next.length ? next : undefined })
   }
   const inDemo = players.filter((p) => p.steamId)
-  const nameOf = (player: string) => (player === 'watched' ? 'the player who is watched' : player === 'clip' ? 'the player of the clip' : (inDemo.find((p) => p.steamId === player)?.name ?? (player.startsWith('#') ? `player ${player}` : 'a player who is not in this demo')))
+  const nameOf = (player: string) => (player === 'watched' ? 'the player who is watched' : player === 'clip' ? 'the player of the clip' : (inDemo.find((p) => p.steamId === player)?.name ?? (player.startsWith('#') ? `player ${player}` : player.startsWith('key:') ? `the player of key ${player.slice(4)}` : 'a player who is not in this demo')))
   const { who, players: chosen } = shownPlayers(rules)
   const withPlayers = ['players', 'mask', 'players-depth'].includes(layer.kind)
   const main = rows.filter((m) => m.for.includes(layer.kind))
@@ -101,7 +103,7 @@ export function Looks({ layer, usual, players, watched, free, hits, picking, onP
     const one = !not.includes(special[0]) && <option value={special[0]}>{special[1]}</option>
     return live ? <>{named(first)}{one}{named(others)}</> : <>{one}<optgroup label="In this demo only">{named(others)}</optgroup></>
   }
-  const unknown = chosen.filter((p) => !['watched', 'clip'].includes(p) && !p.startsWith('#') && !inDemo.some((q) => q.steamId === p))
+  const unknown = chosen.filter((p) => !['watched', 'clip'].includes(p) && !/^(#|key:)/.test(p) && !inDemo.some((q) => q.steamId === p))
   const used = main.map((row) => lookOfRow(rules, row).how)
   const hasColor = rules.some((r) => r.color), hasHole = used.includes('cover')
   const save = async (rule: Rule) => {
@@ -118,7 +120,7 @@ export function Looks({ layer, usual, players, watched, free, hits, picking, onP
             <select value={who === 'some' ? chosen[0] : who} onChange={(e) => setRules(e.target.value === 'all' ? showEverybody(rules) : showOnly(rules, e.target.value))}>
               <option value="all">Everybody</option>
               {who === 'mixed' && <option value="mixed">By rules</option>}
-              {unknown.includes(chosen[0]) && <option value={chosen[0]}>A player who is not in this demo</option>}
+              {who === 'some' && chosen[0] !== special[0] && !inDemo.some((p) => p.steamId === chosen[0]) && <option value={chosen[0]}>{capital(nameOf(chosen[0]))}</option>}
               {people()}
             </select>
           </label>
@@ -190,11 +192,12 @@ export function Looks({ layer, usual, players, watched, free, hits, picking, onP
 
 function Hits({ hits, shape, rules, onRules, onEdit }: { hits: Hit[]; shape: boolean; rules: Rule[]; onRules: (rules: Rule[]) => void; onEdit: (rule: Rule) => void }) {
   if (!hits.length) return <p className="note">There is nothing at this place in this layer.</p>
-  const targets = hits.flatMap((hit): { title: string; about: string; target: Rule; hit: Hit }[] => {
+  const all = hits.flatMap((hit): { title: string; about: string; target: Rule; hit: Hit }[] => {
     if (!hit.player) return [{ title: nameOfPart(hit.part), about: `Everything with ${hit.material}`, target: { part: hit.part, material: hit.material }, hit }]
     const whole = { title: hit.name ?? 'Player', about: 'The whole player', target: { player: hit.player }, hit }
     return hit.part === 'players' ? [whole] : [whole, { title: nameOfPart(hit.part), about: `Only of ${hit.name ?? 'this player'}`, target: { part: hit.part, player: hit.player }, hit }]
   })
+  const targets = all.filter((a, i) => all.findIndex((b) => JSON.stringify(b.target) === JSON.stringify(a.target)) === i)
   return (
     <ul className="rows hits">
       {targets.map(({ title, about, target, hit }) => {

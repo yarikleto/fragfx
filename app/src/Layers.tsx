@@ -35,7 +35,7 @@ function useKinds() {
 
 export type Picking = { layer: string; on: boolean; hits?: Hit[] }
 
-export function Layers({ layers, drawings, shown, players, watched, free, picking, onPick, onChange, onShow }: {
+export function Layers({ layers: taken, drawings, shown, players, watched, free, picking, onPick, onChange, onShow }: {
   players: Player[]
   watched?: Player
   free?: boolean
@@ -51,6 +51,16 @@ export function Layers({ layers, drawings, shown, players, watched, free, pickin
   onShow?: (name: string) => void
 }) {
   const kinds = useKinds()
+  // Each change begins with the list before it, also while the game has not taken that one yet.
+  const [ahead, setAhead] = useState<Layer[]>()
+  const newest = useRef(ahead)
+  const send = async (next: Layer[]) => {
+    setAhead((newest.current = next))
+    const done = await onChange(next)
+    if (newest.current === next) setAhead((newest.current = undefined))
+    return done
+  }
+  const layers = ahead ?? taken
   // While a layer gets another name, both are here, because the new one can be refused.
   const [open, setOpen] = useState<string[]>([])
   const full = layers.length >= most
@@ -60,13 +70,17 @@ export function Layers({ layers, drawings, shown, players, watched, free, pickin
   /** what: changes of the same thing in a row, such as those of a slider, are undone together. */
   const tell = (next: Layer[], what = '') => {
     const last = past.current.at(-1), now = performance.now()
+    const step = { layers, what, at: now }
     if (what && last?.what === what && now - last.at < 1000) last.at = now
-    else past.current = [...past.current.slice(-49), { layers, what, at: now }]
-    return onChange(next)
+    else past.current = [...past.current.slice(-49), step]
+    return send(next).then((done) => {
+      if (!done) past.current = past.current.filter((s) => s !== step)
+      return done
+    })
   }
   const undo = () => {
     const last = past.current.pop()
-    if (last) onChange(last.layers)
+    if (last) send(last.layers)
   }
   const add = ({ kind }: Layer, again?: Layer) => {
     let name = again ? nameOf(again) : (removed.current[kind]?.name ?? kind)

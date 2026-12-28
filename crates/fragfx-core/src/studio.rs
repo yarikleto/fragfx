@@ -206,10 +206,14 @@ struct Inner {
     flight_line: u64,
     views_line: u64,
     layers_line: u64,
+    /// The game did not take the stored layers. They stay stored until there are others.
+    layers_refused: bool,
     /// The layers for the next start.
     layers: Vec<Layer>,
     /// The layer in which something is being picked.
     picks_in: Option<String>,
+    /// From its answer on, the game says whether it still waits for the click.
+    pick_line: u64,
     /// The names and values of `Shown::flight` that are not the usual ones.
     flight: BTreeMap<String, String>,
     /// The path here and the one in the game have been brought together since the game or the demo changed.
@@ -350,7 +354,8 @@ impl Studio {
                     s.shown.link = Link::On;
                     s.send_flight();
                     if !s.layers.is_empty() {
-                        s.layers_line = s.send(&set_layers(&s.layers)).unwrap_or_default();
+                        let kept = format!("@kept-layers {}", layers::all_words(&s.layers, "|"));
+                        s.layers_line = s.send(&kept).unwrap_or_default();
                     }
                 }
                 "hello" => s.shown.link = Link::OtherVersion,
@@ -359,9 +364,13 @@ impl Studio {
                     if let Ok(mut state) = GameState::deserialize(value) {
                         state.moving |= s.last_answer < s.move_line;
                         s.settled &= !state.playing || state.total == s.ticks();
-                        if s.last_answer >= s.layers_line && s.layers != state.layers {
+                        s.layers_refused &= state.layers.is_empty();
+                        if s.last_answer >= s.layers_line && !s.layers_refused && s.layers != state.layers {
                             s.layers = state.layers.clone();
                             write(&self.folder.join(LAYERS_FILE), &json!(s.layers));
+                        }
+                        if !state.picking && s.last_answer >= s.pick_line {
+                            s.picks_in = None;
                         }
                         s.shown.game = state;
                         s.follow();
@@ -377,6 +386,7 @@ impl Studio {
                 "answer" => {
                     let problem = message.get("problem").and_then(Value::as_str).map(Into::into);
                     s.last_answer = value.as_u64().unwrap_or(0);
+                    s.layers_refused |= s.last_answer == s.layers_line && problem.is_some();
                     if let Some(answer) = s.answers.get_mut(&s.last_answer) {
                         *answer = Some(problem.unwrap_or_default());
                     }
@@ -504,7 +514,7 @@ impl Studio {
     pub fn set_layers(&self, layers: &[Layer]) -> Result<(), String> {
         layers::check(layers).map_err(|e| format!("Layers, {e}."))?;
         let layers = layers::for_player(layers, layers::WATCHED);
-        self.ask(&set_layers(&layers))?;
+        self.ask(&format!("@layers {}", layers::all_words(&layers, "|")))?;
         // The next change begins with this list, and the game tells it only a moment later.
         self.change(|s| {
             s.shown.game.drawings = layers::drawings(&layers);
@@ -525,8 +535,11 @@ impl Studio {
             return self.ask("@pick 0");
         }
         self.show_layer(layer)?;
-        self.change(|s| (s.shown.picked, s.picks_in) = (None, Some(layer.into())));
-        self.ask("@pick 1")
+        self.change(|s| {
+            (s.shown.picked, s.picks_in) = (None, Some(layer.into()));
+            s.pick_line = s.next_line + 1;
+        });
+        self.ask("@pick 1").inspect_err(|_| self.change(|s| s.picks_in = None))
     }
 
     /// For recordings: `name=value,...` or none.
@@ -773,10 +786,6 @@ fn write(file: &Path, content: &Value) {
     let _ = crate::replace_file(file, &format!("{content}\n"));
 }
 
-fn set_layers(layers: &[Layer]) -> String {
-    format!("@layers {}", layers::all_words(layers, "|"))
-}
-
 /// The names and values of the settings that the user has changed.
 fn unusual(flight: &Value) -> BTreeMap<String, String> {
     let changed = flight.as_array().into_iter().flatten().filter(|s| s["usual"] == false);
@@ -809,7 +818,8 @@ impl Inner {
         (self.shown.picked, self.picks_in) = (None, None);
         (self.opening, self.settled, self.game_path) = (false, false, None);
         (self.views_settled, self.game_views, self.shown.flight) = (false, None, Value::Null);
-        (self.flight_line, self.views_line, self.layers_line) = (0, 0, 0);
+        (self.flight_line, self.views_line, self.layers_line, self.pick_line) = (0, 0, 0, 0);
+        self.layers_refused = false;
         (self.next_line, self.path_line, self.move_line, self.last_answer) = (0, 0, 0, 0);
     }
 
@@ -978,10 +988,13 @@ mod tests {
         }
         /// The next line of the app, without its number, which is answered.
         fn next(&mut self) -> String {
+            self.next_with(None)
+        }
+        fn next_with(&mut self, problem: Option<&str>) -> String {
             let mut line = String::new();
             self.lines.read_line(&mut line).unwrap();
             let (number, command) = line.trim_end().split_once(' ').expect("a number and a command");
-            self.say(&json!({"answer": number.parse::<u64>().unwrap(), "problem": null}));
+            self.say(&json!({"answer": number.parse::<u64>().unwrap(), "problem": problem}));
             command.to_string()
         }
         fn quiet(&mut self) -> bool {
@@ -1330,10 +1343,53 @@ mod tests {
         let studio = place.studio();
         let mut game = place.game();
         game.state(json!({"layers": []})); // from before our line
-        assert_eq!(game.next(), "@layers depth far=\"5000\" name=\"far away\"");
+        assert_eq!(game.next(), "@kept-layers depth far=\"5000\" name=\"far away\"");
         game.state(json!({"layers": [far], "tick": 5}));
         until(&studio, |s| s.game.tick == 5);
         assert_eq!(studio.lock().layers.len(), 1);
+    }
+
+    #[test]
+    fn layers_that_the_game_refuses_stay_stored() {
+        let read_json = |file: &Path| -> Value { serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap() };
+        let place = place();
+        let file = place.folder.path().join(LAYERS_FILE);
+        write(&file, &json!([{"kind": "world"}, {"kind": "clean"}]));
+        let studio = place.studio();
+        let mut game = place.game();
+        assert_eq!(game.next_with(Some("not in this version.")), "@kept-layers world|clean");
+        game.state(json!({"layers": [], "tick": 5}));
+        until(&studio, |s| s.game.tick == 5);
+        assert_eq!(read_json(&file), json!([{"kind": "world"}, {"kind": "clean"}]));
+        game.state(json!({"layers": [{"kind": "hud"}], "tick": 6}));
+        until(&studio, |s| s.game.tick == 6);
+        assert_eq!(read_json(&file), json!([{"kind": "hud"}]));
+    }
+
+    #[test]
+    fn a_pick_that_ends_in_the_game_leaves_nothing_behind() {
+        let place = place();
+        let studio = place.studio();
+        let mut game = place.game();
+        until(&studio, |s| s.link == Link::On);
+        let pick = |game: &mut Stand, problem| {
+            let asked = studio.clone();
+            let done = thread::spawn(move || asked.pick("world", true));
+            game.next();
+            assert_eq!(game.next_with(problem), "@pick 1");
+            done.join().unwrap()
+        };
+        assert!(pick(&mut game, Some("play a demo first.")).is_err());
+        assert_eq!(studio.lock().picks_in, None);
+        pick(&mut game, None).unwrap();
+        game.state(json!({"picking": true, "tick": 1}));
+        until(&studio, |s| s.game.tick == 1);
+        assert_eq!(studio.lock().picks_in.as_deref(), Some("world"));
+        game.state(json!({"picking": false, "tick": 2})); // Esc
+        until(&studio, |s| s.game.tick == 2);
+        game.say(&json!({"picked": []})); // with the command in the console
+        game.state(json!({"tick": 3}));
+        assert_eq!(until(&studio, |s| s.game.tick == 3).picked, None);
     }
 
     #[test]

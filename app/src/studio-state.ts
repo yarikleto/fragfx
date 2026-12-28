@@ -139,22 +139,31 @@ let lastStep = Date.now()
 /** Changes of the path with the same step are undone together. */
 export const newStep = () => ++lastStep
 
-/** For sliders and dragging: while one change is on its way, only the newest of the next ones is kept. */
-const waiting = new Map<string, Action | null>()
-export async function studioLatest(key: string, action: Action) {
-  if (waiting.has(key)) return waiting.set(key, action), true
-  let done = true
-  for (let next: Action | null = action; next; next = waiting.get(key) ?? null) {
-    waiting.set(key, null)
-    done = await studio(next).catch(() => false)
-  }
-  waiting.delete(key)
-  return done
+type Line = { now: Promise<boolean>; next?: Action; later?: Promise<boolean> }
+const lines = new Map<string, Line>()
+function begin(key: string, action: Action) {
+  const line: Line = { now: studio(action).catch(() => false) }
+  lines.set(key, line)
+  line.now.then(() => { if (!line.later) lines.delete(key) })
+  return line.now
+}
+
+/** For sliders and dragging: while one change is on its way, only the newest of the next ones is kept. Tells whether it, or the one in its place, was taken. */
+export function studioLatest(key: string, action: Action): Promise<boolean> {
+  const line = lines.get(key)
+  if (!line) return begin(key, action)
+  line.next = action
+  return (line.later ??= line.now.then(() => {
+    if (line.next) return begin(key, line.next)
+    lines.delete(key)
+    return true
+  }))
 }
 
 /** The last of such changes. It takes the place of one that still waits, and is done when the promise is. */
 export function studioFinish(key: string, action: Action) {
-  if (waiting.has(key)) waiting.set(key, null)
+  const line = lines.get(key)
+  if (line) line.next = undefined
   return studio(action)
 }
 

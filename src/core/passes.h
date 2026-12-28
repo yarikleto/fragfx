@@ -41,6 +41,7 @@ bool Hook(); // nothing of the game is replaced before. False if this game versi
 // What to draw from the next frame on.
 void Want(const layers::Plan &plan);
 bool AllowRules(const looks::Rules &rules, std::string &error);
+bool HasMaterial(const std::string &name); // of the game or of the map that is loaded
 // Answered with the next frame that is drawn while something is wanted, or never after Stop.
 bool Ask(const Question &question);
 void Stop();

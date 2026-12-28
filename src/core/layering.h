@@ -10,7 +10,9 @@ namespace layering {
 
 // Main thread only.
 const layers::List &Now();
-bool Set(const layers::List &list, std::string &error);
+enum class From { User, Before };
+// Materials can belong to a map. What is From::Before, such as the last start, may name one that is not here now.
+bool Set(const layers::List &list, std::string &error, From from = From::User);
 const std::string &Shown();    // the name of a layer, "all" or "none"
 bool Show(const std::string &name, std::string &error);
 
@@ -23,7 +25,7 @@ struct Picked {
 const Picked &LastPicked();
 // Waits for a click in the game's window and picks there. Esc ends it.
 bool WaitForClick(bool on, std::string &error);
-bool WaitsForClick();
+bool WaitsForClick(); // or for its answer
 bool OnEvent(const void *sdlEvent); // true: the event is kept from the game
 
 void OnTick(); // every main-loop pass, after everything that can begin or end a recording

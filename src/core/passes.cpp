@@ -518,10 +518,11 @@ bool AllowRules(const looks::Rules &rules, std::string &error) {
     for (const looks::Rule &rule : rules) {
         if (rule.NeedsOwner() && !owners::Hook()) return error = "rules for players, teams and models are not available in this game version", false;
         if (rule.ChangesColors() && !painting::Hook()) return error = "rules with colors are not available in this game version", false;
-        if (!rule.swap.empty() && !FindMaterial(rule.swap)) return error = "the game has no material " + rule.swap, false;
     }
     return true;
 }
+
+bool HasMaterial(const std::string &name) { return FindMaterial(name); }
 
 void Want(const layers::Plan &plan) {
     g_wanted = true;

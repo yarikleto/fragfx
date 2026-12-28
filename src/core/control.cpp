@@ -223,12 +223,12 @@ std::string Special(Client &c, long number, const std::string &line) {
         words >> map;
         if (!pathfile::FromJson(rest(), views, error)) return error;
         camera::SetViews(map, std::move(views));
-    } else if (verb == "@layers") {
+    } else if (verb == "@layers" || verb == "@kept-layers") {
         layers::List list;
         std::istringstream lines(rest());
         for (std::string layer; std::getline(lines, layer, '|');)
             if (!layers::Read(list, layer, error)) return error + ".";
-        layering::Set(list, error);
+        layering::Set(list, error, verb == "@layers" ? layering::From::User : layering::From::Before);
         return error;
     } else if (verb == "@pick") {
         int on = 0;
@@ -359,7 +359,11 @@ void OnTick() {
     }
     WatchRecording();
     static bool connected = false;
-    if (connected == g_clients.empty()) background::Keep(background::kStudio, connected = !g_clients.empty());
+    if (connected == g_clients.empty()) {
+        background::Keep(background::kStudio, connected = !g_clients.empty());
+        std::string ignored;
+        if (!connected) layering::WaitForClick(false, ignored);
+    }
     if (!connected) return;
 
     static Clock::time_point stateMade;

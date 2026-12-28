@@ -127,7 +127,7 @@ export function Slider({ label, value, min, max, step, unit, live, control, onCh
   )
 }
 
-/** Keeps the keyboard inside, and gives the focus back when it closes. */
+/** Keeps the keyboard inside, also from what the window belongs to in React, and gives the focus back when it closes. */
 export function Window({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
@@ -136,7 +136,7 @@ export function Window({ label, onClose, children }: { label: string; onClose: (
     return () => now.close()
   }, [])
   return createPortal(
-    <dialog ref={dialog} className="window" aria-label={label} onCancel={(e) => { e.preventDefault(); onClose() }}>
+    <dialog ref={dialog} className="window" aria-label={label} onKeyDown={(e) => e.stopPropagation()} onCancel={(e) => { e.preventDefault(); onClose() }}>
       <GlassCard tintAmount="tinted" className="editor rounded-[22px]">{children}</GlassCard>
     </dialog>,
     document.body,
