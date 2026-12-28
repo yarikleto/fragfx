@@ -1,17 +1,15 @@
-# Written by .github/release.sh for each release. Do not edit it.
 class Fragfx < Formula
   desc "Make movies from CS:GO demos"
   homepage "https://yarikleto.github.io/fragfx/"
-  url "https://github.com/yarikleto/fragfx/releases/download/v0.12.0/fragfx-cli-0.12.0-macos.tar.gz"
-  version "0.12.0"
-  sha256 "4cdde210ee4cd38f68cfcb8169b3011a7ee9ebf9e70301a2da71a509aaade709"
+  url "https://github.com/yarikleto/fragfx/releases/download/v0.13.0/fragfx-cli-0.13.0-macos.tar.gz"
+  version "0.13.0"
+  sha256 "e0f59e92c8d59b4877b8b1b8678b69b926100f9969f4503599a15f457f202d97"
   license "MIT"
 
   depends_on "ffmpeg"
   depends_on :macos
 
   def install
-    # The program looks for the library next to itself.
     libexec.install "fragfx", "libafx.dylib"
     bin.install_symlink libexec/"fragfx"
     prefix.install "THIRD-PARTY-LICENSES.txt"
