@@ -1,5 +1,4 @@
 #include "encoder.h"
-#include "soundtrack.h"
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -9,6 +8,7 @@
 #include <fstream>
 #include <spawn.h>
 #include <sstream>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -16,6 +16,10 @@ extern char **environ;
 
 namespace encoder {
 namespace {
+
+using ffmpeg::Arguments;
+using formats::Format;
+using formats::Source;
 
 std::vector<char *> CleanEnvironment() {
     std::vector<char *> env;
@@ -61,6 +65,14 @@ bool Spawn(const std::vector<std::string> &args, int stdinFd, const std::string 
     return rc == 0;
 }
 
+std::string FirstProblem(const std::string &log) {
+    std::ifstream in(log);
+    std::string line;
+    while (std::getline(in, line) && line.empty()) {}
+    while (!line.empty() && line[0] == '[' && line.find("] ") != std::string::npos) line.erase(0, line.find("] ") + 2);
+    return line;
+}
+
 bool Wait(pid_t pid, const std::string &log, std::string &error) {
     int status = 0;
     while (waitpid(pid, &status, 0) < 0)
@@ -83,25 +95,6 @@ bool Wait(pid_t pid, const std::string &log, std::string &error) {
     return false;
 }
 
-constexpr const char *kToVideo = "out_color_matrix=bt709:out_range=tv", *kAsItIs = "in_range=pc:out_range=pc";
-struct Form {
-    const char *input, *output, *profile, *scaling, *padding;
-};
-const Form &FormOf(Preset preset) {
-    static const Form kForms[] = {{"bgra", "yuv420p", "", kToVideo, ""},
-                                  {"bgra", "yuv422p10le", "3", kToVideo, ""},
-                                  {"rgba64le", "yuva444p10le", "4", kToVideo, ":color=black@0"},
-                                  {"gray10le", "yuv444p10le", "4", kAsItIs, ""},
-                                  {"grayf32le", "", "", "", ""}};
-    return kForms[int(preset)];
-}
-
-std::string Escaped(const std::string &path) {
-    std::string escaped;
-    for (char c : path) escaped += c == '%' ? "%%" : std::string(1, c);
-    return escaped;
-}
-
 }
 
 std::string Ffmpeg() {
@@ -109,8 +102,8 @@ std::string Ffmpeg() {
     return path && access(path, X_OK) == 0 ? path : "";
 }
 
-bool VideoPipe::Open(const std::string &ffmpeg, const std::string &out, const std::string &logPath, int width,
-                     int height, int fps, Preset preset, const Quality &quality, std::string &error) {
+bool VideoPipe::Open(const std::string &ffmpeg, const std::string &out, const std::string &logPath, const Shape &shape,
+                     const Format &format, Source source, std::string &error) {
     int fds[2];
     if (pipe(fds)) {
         error = std::string("pipe: ") + strerror(errno);
@@ -120,25 +113,7 @@ bool VideoPipe::Open(const std::string &ffmpeg, const std::string &out, const st
     fcntl(fds[1], F_SETFD, FD_CLOEXEC);
     signal(SIGPIPE, SIG_IGN);
 
-    const Form &form = FormOf(preset);
-    std::vector<std::string> args = {
-        ffmpeg, "-hide_banner", "-loglevel", "error", "-nostats", "-n",
-        "-f", "rawvideo", "-pixel_format", form.input,
-        "-video_size", std::to_string(width) + "x" + std::to_string(height),
-        "-framerate", std::to_string(fps), "-i", "pipe:0", "-vf"};
-    if (preset == Preset::Exr) {
-        args.insert(args.end(), {"vflip", "-c:v", "exr", "-format", "float", "-compression", "zip16", "-f", "image2", Escaped(out) + "/%06d.exr"});
-    } else {
-        args.push_back("vflip,pad=ceil(iw/2)*2:ceil(ih/2)*2" + std::string(form.padding) + ",scale=" + form.scaling +
-                       ",format=" + form.output + ",setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709");
-        if (preset == Preset::H264)
-            args.insert(args.end(), {"-c:v", "libx264", "-preset", quality.speed, "-crf", std::to_string(quality.crf)});
-        else
-            args.insert(args.end(), {"-c:v", "prores_ks", "-profile:v", form.profile, "-vendor", "apl0"});
-        args.insert(args.end(), {"-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-                                 "-color_range", "tv", "-f", "mov", out});
-    }
-
+    const Arguments args = ::ffmpeg::ForVideo(ffmpeg, out, shape, format, source);
     log_ = logPath;
     bool ok = Spawn(args, fds[0], logPath, pid_, error);
     close(fds[0]);
@@ -173,20 +148,42 @@ bool VideoPipe::Close(std::string &error) {
     return Wait(pid_, log_, error);
 }
 
-bool Mux(const std::string &ffmpeg, const std::string &video, const std::string &wav, const std::string &out,
-         const std::string &logPath, double seconds, int slow, Preset preset, std::string &error) {
-    std::vector<std::string> args = {ffmpeg, "-hide_banner", "-loglevel", "error", "-nostats", "-n", "-i", video};
-    if (!wav.empty()) args.insert(args.end(), {"-f", "wav", "-i", wav, "-map", "0:v", "-map", "1:a"});
-    if (!wav.empty() && slow > 1) {
-        const std::string rate = std::to_string(soundtrack::kSampleRate);
-        args.insert(args.end(), {"-af", "asetrate=" + rate + "/" + std::to_string(slow) + ",aresample=" + rate});
-    }
-    args.insert(args.end(), {"-c:v", "copy", "-t", std::to_string(seconds)});
-    if (preset == Preset::H264) args.insert(args.end(), {"-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart", "-f", "mp4"});
-    else args.insert(args.end(), {"-c:a", "pcm_s16le", "-f", "mov"});
-    args.push_back(out);
+bool SaveSound(const std::string &ffmpeg, const std::string &wav, const std::string &out, const std::string &logPath, double seconds, int slow, std::string &error) {
     pid_t pid;
-    return Spawn(args, -1, logPath, pid, error) && Wait(pid, logPath, error);
+    return Spawn(::ffmpeg::ForSound(ffmpeg, wav, out, seconds, slow), -1, logPath, pid, error) && Wait(pid, logPath, error);
+}
+
+bool Mux(const std::string &ffmpeg, const std::string &video, const std::string &wav, const std::string &out,
+         const std::string &logPath, double seconds, int slow, const Format &format, std::string &error) {
+    pid_t pid;
+    return Spawn(::ffmpeg::ForCompleting(ffmpeg, video, wav, out, seconds, slow, format), -1, logPath, pid, error) && Wait(pid, logPath, error);
+}
+
+bool Try(const std::string &ffmpeg, const std::string &out, const std::string &muxed, const std::string &logPath, const Shape &shape,
+         const Format &format, Source source, std::string &error) {
+    constexpr int kPictures = 2;
+    constexpr double kLongEnough = 1;
+    const size_t bytes = ::ffmpeg::BytesPerPixel(source);
+    const std::vector<char> black(size_t(shape.width) * size_t(shape.height) * bytes);
+    if (formats::IsPictures(format) && mkdir(out.c_str(), 0755) && errno != EEXIST) return error = "cannot create the folder " + out + ": " + strerror(errno), false;
+    VideoPipe pipe;
+    bool ok = pipe.Open(ffmpeg, out, logPath, shape, format, source, error);
+    for (int i = 0; ok && i < kPictures; i++) ok = pipe.Write(black.data(), black.size(), error);
+    std::string ignored;
+    ok = pipe.Close(ok ? error : ignored) && ok;
+    if (ok && !formats::IsPictures(format)) ok = Mux(ffmpeg, out, ::ffmpeg::kSilence, muxed, logPath, kLongEnough, 1, format, error);
+    if (const std::string first = FirstProblem(logPath); !ok && !first.empty()) error = first;
+    return ok;
+}
+
+std::string PictureName(const Format &format, unsigned long long number) {
+    char name[32];
+    snprintf(name, sizeof name, "%06llu.", number);
+    return name + format.ending;
+}
+
+void RemovePictures(const std::string &folder, const Format &format, unsigned long long first) {
+    while (!unlink((folder + "/" + PictureName(format, first)).c_str())) first++;
 }
 
 }

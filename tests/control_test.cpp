@@ -107,12 +107,21 @@ bool Busy() { return false; }
 }
 namespace recorder {
 bool Begin(const std::string &file, const Settings &s, bool, std::string &) {
-    g_done += "record " + file + " " + std::to_string(s.fps * s.slow) + " " + s.preset + " " + std::to_string(s.crf) + ";";
+    g_done += "record " + file + " " + std::to_string(s.fps * s.slow) + " " + formats::WriteNames(s.files.formats) + " " + std::to_string(s.files.crf) + ";";
     return g_idle = false, true;
 }
 void PlayDemoAtStart() {}
 static looks::Variables g_variables;
 const looks::Variables &VariablesNow() { return g_variables; }
+static outputs::Sound g_sound = outputs::Sound::Video;
+static shutter::Blur g_blur;
+static formats::List g_own;
+outputs::Sound SoundNow() { return g_sound; }
+const shutter::Blur &BlurNow() { return g_blur; }
+const formats::List &FormatsNow() { return g_own; }
+std::string SetSound(outputs::Sound sound) { g_sound = sound; return ""; }
+std::string SetBlur(const shutter::Blur &blur) { g_blur = blur; return ""; }
+std::string SetFormats(const formats::List &own) { g_own = own; return own.size() > 1 ? "the layer hud uses the format small." : ""; }
 std::string SetVariables(const looks::Variables &variables) { return g_variables = variables, ""; }
 bool IsIdle() { return g_idle; }
 bool IsRecording() { return !g_idle; }
@@ -121,7 +130,7 @@ void Cancel() {}
 void Stop() {
     g_result.ok = g_idle = true;
     g_result.file = "/video.mov";
-    g_result.saved = {{"", "/video.mov"}, {"hud", "/video hud.mov"}};
+    g_result.saved = {{"", "/video.mov", {}, ""}, {"hud", "/video hud.mov", {}, ""}};
 }
 const Result &Last() { return g_result; }
 }
@@ -296,10 +305,17 @@ int main(int argc, char **argv) {
                                                           "\"player\":\"76561198000000001\",\"name\":\"a b\"},{\"part\":\"map\"") && !Has(Say(a, "", 100), "picked"));
     Expect("tells about the record key", control::RecordKey() && Has(Say(a, ""), "{\"key\":\"record\"}"));
 
+    own = Say(a, "34 @outputs both|8 90 10|small mp4 -vcodec libx264 -crf 26\n");
+    Expect("sets and tells formats, blur and sound", Has(own, "\"answer\":34,\"problem\":null") && Has(own, "\"outputs\":{\"own\":[{\"name\":\"small\",\"ending\":\"mp4\",\"options\":\"-c:v libx264 -crf 26\"}],\"blur\":{\"samples\":8,") &&
+                                                         Has(own, "\"sound\":\"both\"") && recorder::g_blur.degrees == 90 && recorder::g_blur.trail == 10);
+    own = Say(a, "35 @outputs off|off|small mp4 -c:v libx264 -passlogfile x\n36 @outputs loud|off\n37 @outputs off|1 180 0\n38 @outputs off|off|a mp4 -c:v ffv1|b mp4 -c:v libx264\n");
+    Expect("refuses harmful formats and changes nothing", Has(own, "-passlogfile") && Has(own, "must be one of: video, file, both, off") && Has(own, "from 2 to 64") && recorder::g_sound == outputs::Sound::Both && recorder::g_blur.samples == 8);
+    Expect("goes back to the usual files", Has(Say(a, "39 @outputs video|off\n"), "\"outputs\":{\"own\":[],\"blur\":null,\"sound\":\"video\"}"));
+
     while (!Say(b, "").empty()) {}
     g_done.clear();
-    Say(a, "30 @record 60 5 h264 20 /my videos/x.mp4\n");
-    Expect("records", g_done == "record /my videos/x.mp4 300 h264 20;" && !g_idle);
+    Say(a, "30 @record 60 5 h264,png 20 /my videos/x.mp4\n");
+    Expect("records", g_done == "record /my videos/x.mp4 300 h264,png 20;" && !g_idle);
     close(a);
     Run(60);
     Expect("ends the recording of somebody who left", g_idle && Has(Say(b, ""), "{\"recorded\":{\"seconds\":0.0000,\"problem\":null,\"files\":[\"/video.mov\",\"/video hud.mov\"]}}"));

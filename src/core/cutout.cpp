@@ -104,6 +104,14 @@ Bgra PutOver(const Straight &picture, layers::Background background) {
     return over;
 }
 
+void PutOver(const Straight &picture, Bgra &behind) {
+    ForEach(behind.size() / 4, [&](size_t i) {
+        const size_t at = i * 4;
+        const float share = ToShare(picture[at + 3]);
+        for (size_t c = 0; c < kColors; c++) behind[at + c] = uint8_t(Round(share * float(picture[at + 2 - c]) / 257 + (1 - share) * float(behind[at + c])));
+    });
+}
+
 Distances ToDistances(std::vector<float> depth, double nearest, double farthest) {
     const float product = float(nearest * farthest), range = float(farthest - nearest), last = float(farthest);
     ForEach(depth.size(), [&](size_t i) { depth[i] = std::min(last, product / (last - depth[i] * range)); });

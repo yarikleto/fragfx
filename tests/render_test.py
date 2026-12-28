@@ -169,6 +169,18 @@ class RenderTest(unittest.TestCase):
             "encoder_speed must be one of: ultrafast": {"demo": "ok.dem", "encoder_speed": "quick", "clips": [self.clip()]},
             "crf is only for the preset h264": {"demo": "ok.dem", "preset": "prores", "crf": 20, "clips": [self.clip(output="a.mov")]},
             "encoder_speed is only for the preset h264": {"demo": "ok.dem", "preset": "prores", "encoder_speed": "fast", "clips": [self.clip(output="a.mov")]},
+            "preset must be the name of a format": {"demo": "ok.dem", "preset": 5, "clips": [self.clip()]},
+            "preset: unknown format 'small'": {"demo": "ok.dem", "preset": ["h264", "small"], "clips": [self.clip()]},
+            "formats must be a list": {"demo": "ok.dem", "formats": {"small": "-crf 26"}, "clips": [self.clip()]},
+            "formats: the format small: ": {"demo": "ok.dem", "formats": [{"name": "small", "ending": "mp4", "options": "-c:v libx264 -passlogfile /tmp/x"}], "clips": [self.clip()]},
+            "-x264-params": {"demo": "ok.dem", "formats": [{"name": "small", "ending": "mp4", "options": "-c:v libx264 -x264-params stats=x"}], "clips": [self.clip()]},
+            "clip 1: the format h264 has no transparency": {"demo": "ok.dem", "layers": [{"kind": "players", "format": "h264"}], "clips": [self.clip()]},
+            "blur must be \"off\", or numbers": {"demo": "ok.dem", "blur": 16, "clips": [self.clip()]},
+            "clip 2: blur must be \"off\", or numbers": {"demo": "ok.dem", "clips": [self.clip(), self.clip(2, blur={"samples": "8"})]},
+            "clip 1: blur: samples must be a whole number from 2 to 64": {"demo": "ok.dem", "clips": [self.clip(blur={"samples": 65})]},
+            "samples are possible": {"demo": "ok.dem", "fps": 300, "clips": [self.clip(blur={"samples": 64})]},
+            "clip 1: sound must be one of: video, file, both, off": {"demo": "ok.dem", "clips": [self.clip(sound="none")]},
+            "output /": {"demo": "ok.dem", "preset": "png", "clips": [self.clip(output="clip1"), self.clip(output="Clip1.png")]},
             "unknown setting: colour": {"demo": "ok.dem", "colour": 1, "clips": [self.clip()]},
         }
         for message, job in cases.items():
@@ -248,6 +260,22 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(self.read("plan1"), f"demo {self.path('ok.dem')}\nfps 60\npreset h264\ntickrate 128.0000\n"
                                              f"clip 1 1000 2280 39734272 full 1 {self.path('clip1.mp4')}\n")
 
+    def test_formats_blur_and_sound(self):
+        small = {"name": "small", "ending": "mp4", "options": "-vcodec libx264 -crf 26"}
+        clips = [self.clip(1, output="clip1.mov"), self.clip(2, output="clip2.mov", blur={"samples": 32, "shutter": 90, "trail": 10}, sound="off")]
+        r = self.render({"demo": "ok.dem", "preset": ["prores", "small"], "formats": [small], "blur": {"samples": 8}, "sound": "both",
+                         "layers": [{"kind": "players", "format": "png"}], "clips": clips})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        plan = self.read("plan1")
+        self.assertIn("\npreset prores,small\ntickrate 128.0000\nformat small mp4 -c:v libx264 -crf 26\n", plan)
+        lines = plan.splitlines()
+        self.assertEqual([lines[6], lines[7], lines[10]], ["blur 8 180 0", "sound both", "blur 32 90 10"])
+        self.assertEqual(lines[11], "sound off")
+        first, second = self.result()["clips"]
+        self.assertEqual(first["files"], [self.path(name) for name in ["clip1.mov", "clip1 small.mp4", "clip1 players", "clip1.wav"]])
+        self.assertEqual(first["layers"], [{"name": "players", "file": self.path("clip1 players")}])
+        self.assertEqual(second["files"], [self.path(name) for name in ["clip2.mov", "clip2 small.mp4", "clip2 players"]])
+
     def test_layers(self):
         far = {"kind": "depth", "name": "far away", "far": 5000, "as": "exr", "weapon": False}
         clips = [self.clip(1), self.clip(2, layers=["world", far]), self.clip(3, layers=[])]
@@ -260,7 +288,7 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(first["layers"], [{"name": "players", "file": self.path("clip1 players.mov")}])
         self.assertEqual([layer["file"] for layer in second["layers"]], [self.path("clip2 world.mp4"), self.path("clip2 far away")])
         self.assertNotIn("layers", third)
-        self.assertIn("clip 2: " + self.path("clip2.mp4") + " (10.0 s) and 2 layers", r.stdout)
+        self.assertIn("clip 2: " + self.path("clip2.mp4") + " (10.0 s) and 2 more files", r.stdout)
 
     def test_looks_of_layers(self):
         rules = [{"player": "clip", "tint": "#ff8000"}, {"part": "figures", "look": "cover"}]

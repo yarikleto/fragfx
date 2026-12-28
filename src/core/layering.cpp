@@ -189,6 +189,7 @@ const std::string &Shown() { return g_shown; }
 bool Set(const layers::List &list, std::string &error, From from) {
     if (!list.empty() && !passes::Hook()) return error = kUnsupported, false;
     for (const layers::Layer &layer : list) {
+        if (!outputs::Fits(layer, recorder::FormatsNow(), error)) return error += ".", false;
         if (!passes::AllowRules(layer.look.rules, error) || !variables::Exist(layer.look.variables, error)) return error += ".", false;
         for (const looks::Rule &rule : layer.look.rules)
             if (from == From::User && !rule.swap.empty() && !IsInUse(rule.swap) && !passes::HasMaterial(rule.swap)) return error = "the game has no material " + rule.swap + ".", false;
@@ -278,7 +279,7 @@ void OnTick() {
         g_answersClick = false;
         console::Print("afx_layer pick: the game did not draw a picture.\n");
     }
-    if (drawn.empty() && recorded.empty() && !g_ticksForPick) {
+    if (drawn.empty() && recorded.empty() && !g_ticksForPick && !recorder::IsBlurred()) {
         passes::Stop();
         return DrawOnMainThread(false);
     }
@@ -286,7 +287,7 @@ void OnTick() {
     if (recorder::IsStarted()) drawn.insert(drawn.end(), recorded.begin(), recorded.end());
     if (drawn.empty() && !g_ticksForPick) return passes::Stop();
     passes::ShowInstead(Instead);
-    passes::Want(layers::MakePlan(drawn));
+    passes::Want(layers::MakePlan(drawn, recorder::IsStarted() && recorder::IsBlurred()));
 }
 
 void OnFrame(void *window) {
@@ -297,7 +298,7 @@ void OnFrame(void *window) {
     if (g_waitsForClick && width > 0 && height > 0) framebuffer::ShowPicking(width, height, HoldsMouse());
     if (g_shown == kNone || recorder::IsIdle()) return;
     const layers::List visible = Visible();
-    const passes::Frame *frame = passes::Latest(layers::MakePlan(visible));
+    const passes::Frame *frame = passes::Latest(layers::MakePlan(visible, recorder::IsStarted() && recorder::IsBlurred()));
     if (!frame || visible.empty()) return;
     if (width > 0 && height > 0) framebuffer::Show(layerpictures::ForWindow(visible, *frame), frame->width, frame->height, 0, width, height);
 }

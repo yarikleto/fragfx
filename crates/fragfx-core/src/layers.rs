@@ -2,7 +2,7 @@ use crate::killrules::{self, Options, copy};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::slice;
 
 const KIND: &str = "kind";
@@ -23,20 +23,11 @@ pub struct Layer {
     pub rules: Vec<Options>,
 }
 
-#[derive(Clone, PartialEq, Debug, Serialize)]
-pub struct LayerFile {
-    pub name: String,
-    pub file: PathBuf,
-}
-
 unsafe extern "C" {
     fn fragfx_read_layers(
         lines: *const c_char,
         size: usize,
-        video: *const c_char,
-        video_size: usize,
         context: *mut c_void,
-        add: extern "C" fn(*mut c_void, *const c_char, usize, *const c_char, usize),
         fail: extern "C" fn(*mut c_void, usize, *const c_char, usize),
     );
     fn fragfx_count_drawings(lines: *const c_char, size: usize) -> c_int;
@@ -54,14 +45,7 @@ unsafe extern "C" {
     );
 }
 
-type Read = Result<Vec<LayerFile>, (usize, String)>;
-
-extern "C" fn add(context: *mut c_void, name: *const c_char, name_size: usize, file: *const c_char, size: usize) {
-    let (read, name, file) = unsafe { (&mut *context.cast::<Read>(), copy(name, name_size), copy(file, size)) };
-    if let Ok(files) = read {
-        files.push(LayerFile { name, file: file.into() });
-    }
-}
+type Read = Result<(), (usize, String)>;
 
 extern "C" fn fail(context: *mut c_void, line: usize, problem: *const c_char, size: usize) {
     let (read, problem) = unsafe { (&mut *context.cast::<Read>(), copy(problem, size)) };
@@ -91,7 +75,7 @@ extern "C" fn tell(context: *mut c_void, layer: usize, is_missing: c_int, proble
 }
 
 fn read_effects(layers: &[Layer], width: i64, height: i64) -> Vec<EffectProblem> {
-    let lines = all_words(&for_player(layers, WATCHED), "\n");
+    let lines = lines(layers);
     let [width, height] = [width, height].map(|size| c_int::try_from(size).unwrap_or(c_int::MAX));
     let mut problems: Vec<EffectProblem> = Vec::new();
     let context = (&raw mut problems).cast();
@@ -153,25 +137,20 @@ pub fn kinds() -> Vec<Layer> {
 }
 
 pub fn drawings(layers: &[Layer]) -> usize {
-    let lines = all_words(&for_player(layers, WATCHED), "\n");
+    let lines = lines(layers);
     let count = unsafe { fragfx_count_drawings(lines.as_ptr().cast(), lines.len()) };
     usize::try_from(count).unwrap_or(1)
 }
 
-fn read(layers: &[Layer], video: &Path) -> Read {
+fn read(layers: &[Layer]) -> Read {
     let settings = layers.iter().enumerate().flat_map(|(i, layer)| layer.settings.iter().map(move |s| (i + 1, s)));
     for (number, (name, value)) in settings {
         if value.contains(['"', '\n', '\r']) {
             return Err((number, format!("{name} must not contain quotes")));
         }
     }
-    let lines = all_words(&for_player(layers, WATCHED), "\n");
-    let video = video.to_string_lossy();
-    let mut read: Read = Ok(Vec::new());
-    unsafe {
-        let context = (&raw mut read).cast();
-        fragfx_read_layers(lines.as_ptr().cast(), lines.len(), video.as_ptr().cast(), video.len(), context, add, fail);
-    }
+    let (lines, mut read) = (lines(layers), Ok(()));
+    unsafe { fragfx_read_layers(lines.as_ptr().cast(), lines.len(), (&raw mut read).cast(), fail) };
     read
 }
 
@@ -203,13 +182,8 @@ pub(crate) fn all_words(layers: &[Layer], between: &str) -> String {
     layers.iter().map(words).collect::<Vec<_>>().join(between)
 }
 
-pub(crate) fn all_files(layers: &[Layer], video: &Path) -> Vec<PathBuf> {
-    [video.to_path_buf()].into_iter().chain(files(layers, video).into_iter().map(|layer| layer.file)).collect()
-}
-
-pub(crate) fn files(layers: &[Layer], video: &Path) -> Vec<LayerFile> {
-    let files = read(layers, video).unwrap_or_default();
-    files.into_iter().filter(|layer| !layer.file.as_os_str().is_empty()).collect()
+pub(crate) fn lines(layers: &[Layer]) -> String {
+    all_words(&for_player(layers, WATCHED), "\n")
 }
 
 fn text(name: &str, value: &Value) -> Result<String, String> {
@@ -302,7 +276,7 @@ impl From<Layer> for Value {
 }
 
 pub fn check(layers: &[Layer]) -> Result<(), String> {
-    read(layers, Path::new("a.mp4")).map(drop).map_err(|(number, problem)| numbered(number, &problem))
+    read(layers).map_err(|(number, problem)| numbered(number, &problem))
 }
 
 fn numbered(number: usize, problem: &str) -> String {
@@ -328,6 +302,7 @@ pub(crate) fn to_json(layers: &[Layer]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::outputs::Formats;
     use serde_json::json;
 
     #[test]
@@ -336,9 +311,6 @@ mod tests {
         let layers = from_json(&json).unwrap();
         assert_eq!(words(&layers[0]), "world");
         assert_eq!(from_json(&to_json(&layers)).unwrap(), layers);
-        let files = files(&layers, Path::new("/v/a.b.mp4"));
-        let names: Vec<_> = files.iter().map(|f| (f.name.as_str(), f.file.to_str().unwrap())).collect();
-        assert_eq!(names, [("world", "/v/a.b world.mp4"), ("far away", "/v/a.b far away")]);
     }
 
     #[test]
@@ -346,13 +318,13 @@ mod tests {
         let kinds = kinds();
         let names: Vec<_> = kinds.iter().map(|k| k.kind.as_str()).collect();
         assert_eq!(names, ["clean", "world", "players", "hud", "mask", "depth", "world-depth", "players-depth"]);
-        assert_eq!(words(&kinds[3]), "hud record=\"on\" background=\"clear\" alpha=\"straight\"");
+        assert_eq!(words(&kinds[3]), "hud record=\"on\" format=\"default\" background=\"clear\" alpha=\"straight\"");
         assert_eq!((check(&kinds), drawings(&kinds), drawings(&[])), (Ok(()), 6, 1));
         assert_eq!(
             kinds[1].settings[..3],
-            [("record", "on"), ("hud", "off"), ("bloom", "on")].map(|(a, b)| (a.into(), b.into()))
+            [("record", "on"), ("format", "default"), ("hud", "off")].map(|(a, b)| (a.into(), b.into()))
         );
-        assert_eq!(json!(kinds[4]), json!({"kind": "mask", "record": "on", "weapon": "on"}));
+        assert_eq!(json!(kinds[4]), json!({"kind": "mask", "record": "on", "format": "default", "weapon": "on"}));
     }
 
     #[test]
@@ -407,8 +379,12 @@ mod tests {
     #[test]
     fn a_layer_that_is_off_has_no_file() {
         let layers = from_json(&json!(["hud", { "kind": "world", "record": false }])).unwrap();
-        let files = files(&layers, Path::new("/v/a.mp4"));
-        assert_eq!(files, [LayerFile { name: "hud".into(), file: "/v/a hud.mov".into() }]);
+        let formats = Formats { names: "h264".into(), own: Vec::new() };
+        let files = formats.files(&layers, "video", Path::new("/v/a.mp4")).unwrap();
+        assert_eq!(
+            files.iter().map(|one| one.file.to_str().unwrap()).collect::<Vec<_>>(),
+            ["/v/a.mp4", "/v/a hud.mov"]
+        );
         assert_eq!((drawings(&layers), drawings(&layers[1..])), (3, 1));
     }
 
@@ -419,7 +395,10 @@ mod tests {
             (json!(["world", "smoke"]), "number 2: unknown kind of layer 'smoke'. There are: clean, world, players"),
             (json!([3]), "number 1: must be a kind in quotes"),
             (json!([{ "far": 3 }]), "number 1: kind is missing"),
-            (json!([{ "kind": "hud", "far": 3 }]), "number 1: a hud layer has the settings record, background, alpha"),
+            (
+                json!([{ "kind": "hud", "far": 3 }]),
+                "number 1: a hud layer has the settings record, format, background, alpha",
+            ),
             (json!([{ "kind": "depth", "far": [3] }]), "number 1: far must be a text"),
             (
                 json!([{ "kind": "clean", "rules": [{ "part": "wall" }] }]),

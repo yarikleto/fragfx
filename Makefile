@@ -1,4 +1,4 @@
-VERSION  := 0.13.0
+VERSION  := 0.14.0
 GAME_DIR ?= $(HOME)/Library/Application Support/Steam/steamapps/common/csgo legacy
 CXXFLAGS := -arch x86_64 -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden \
             -mmacosx-version-min=11.0 -DGL_SILENCE_DEPRECATION -DAFX_VERSION='"$(VERSION)"'
@@ -8,9 +8,9 @@ CORE     := src/core/console.cpp src/core/engine.cpp src/core/encoder.cpp src/co
             src/core/killfeed.cpp src/core/killrules.cpp src/core/mute.cpp src/core/text.cpp \
             src/core/pathfile.cpp src/core/pathedit.cpp \
             src/core/pathdraw.cpp src/core/overlay.cpp src/core/flight.cpp src/core/views.cpp \
-            $(foreach name,blur cutout effectcanvas effectdrawing effects exposure framebuffer glsl layereffects layering layerpictures layers looks materials owners painting passes players presets quad take variables,src/core/$(name).cpp)
+            $(foreach name,blur cutout effectcanvas effectdrawing effects exposure ffmpeg formats framebuffer glsl layereffects layering layerpictures layers looks materials outputs owners painting passes players presets quad shutter sum take variables,src/core/$(name).cpp)
 PLATFORM := src/platform/macos/main.cpp src/platform/macos/rebind.cpp src/platform/macos/window.cpp \
-            src/platform/macos/class_table.cpp src/platform/macos/drawing.cpp src/platform/macos/picture_file.cpp src/platform/macos/second_opengl.cpp \
+            src/platform/macos/class_table.cpp src/platform/macos/drawing.cpp src/platform/macos/hevc.cpp src/platform/macos/picture_file.cpp src/platform/macos/second_opengl.cpp \
             src/platform/unix/connection.cpp src/platform/unix/locked_file.cpp
 HEADERS  := $(wildcard src/core/*.h src/platform/*.h src/platform/macos/*.h)
 RUST     := Cargo.toml Cargo.lock $(shell find crates/fragfx crates/fragfx-core third_party -type f)
@@ -20,7 +20,7 @@ all: build/fragfx build/libafx.dylib
 
 RELEASE_ENV := MACOSX_DEPLOYMENT_TARGET=11.0 RUSTFLAGS='--remap-path-prefix=$(CURDIR)=/fragfx --remap-path-prefix=$(HOME)=/home'
 
-build/fragfx: $(RUST) $(foreach name,campath effects killrules layers looks materials pathfile presets text,src/core/$(name).cpp src/core/$(name).h) src/core/glsl.cpp src/core/effectprogram.h src/core/rotation.h Makefile
+build/fragfx: $(RUST) $(foreach name,campath effects formats killrules layers looks materials outputs pathfile presets shutter text,src/core/$(name).cpp src/core/$(name).h) src/platform/hevc.h src/platform/macos/hevc.cpp src/core/glsl.cpp src/core/effectprogram.h src/core/rotation.h Makefile
 	$(RELEASE_ENV) cargo build --release --locked --package fragfx $(RUST_TARGETS:%=--target %)
 	lipo -create $(RUST_TARGETS:%=build/cargo/%/release/fragfx) -output $@
 
@@ -40,9 +40,9 @@ build/console_test: tests/console_test.cpp src/core/console.cpp $(HEADERS) Makef
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/console_test.cpp src/core/console.cpp -o $@
 
-build/encoder_test: tests/encoder_test.cpp src/core/encoder.cpp $(HEADERS) Makefile
+build/encoder_test: tests/encoder_test.cpp src/core/encoder.cpp src/core/ffmpeg.cpp src/core/formats.cpp src/core/text.cpp src/platform/macos/hevc.cpp $(HEADERS) Makefile
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) tests/encoder_test.cpp src/core/encoder.cpp -o $@
+	$(CXX) $(CXXFLAGS) tests/encoder_test.cpp src/core/encoder.cpp src/core/ffmpeg.cpp src/core/formats.cpp src/core/text.cpp src/platform/macos/hevc.cpp -o $@
 
 build/soundtrack_test: tests/soundtrack_test.cpp src/core/soundtrack.cpp $(HEADERS) Makefile
 	@mkdir -p build
@@ -63,7 +63,7 @@ build/camera_test: tests/camera_test.cpp $(CAMERA) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/camera_test.cpp $(CAMERA) -o $@
 
-CONTROL := $(foreach name,campath control effects flight glsl killrules layers looks materials pathfile presets text,src/core/$(name).cpp) src/platform/unix/connection.cpp
+CONTROL := $(foreach name,campath control effects flight glsl killrules layers looks materials outputs pathfile presets shutter text,src/core/$(name).cpp) src/platform/unix/connection.cpp src/core/formats.cpp src/platform/macos/hevc.cpp
 build/control_test: tests/control_test.cpp $(CONTROL) $(RESHADE) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(EFFECTFLAGS) tests/control_test.cpp $(CONTROL) $(RESHADE) -o $@
@@ -76,7 +76,12 @@ build/class_table_test.dylib: tests/class_table_test.cpp src/platform/macos/clas
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/class_table_test.cpp src/platform/macos/class_table.cpp -o $@
 
-LAYERS := $(foreach name,killrules layers looks materials presets text,src/core/$(name).cpp)
+FORMATS := src/core/formats.cpp src/platform/macos/hevc.cpp
+build/formats_test: tests/formats_test.cpp $(FORMATS) src/core/text.cpp $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/formats_test.cpp $(FORMATS) src/core/text.cpp -o $@
+
+LAYERS := $(foreach name,killrules layers looks materials presets text,src/core/$(name).cpp) $(FORMATS)
 build/layers_test: tests/layers_test.cpp $(LAYERS) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/layers_test.cpp $(LAYERS) -o $@
@@ -91,6 +96,15 @@ build/blur_test: tests/blur_test.cpp $(BLUR) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/blur_test.cpp $(BLUR) -framework OpenGL -o $@
 
+build/shutter_test: tests/shutter_test.cpp src/core/shutter.cpp $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/shutter_test.cpp src/core/shutter.cpp -o $@
+
+SUM := $(foreach name,framebuffer quad shutter sum,src/core/$(name).cpp)
+build/sum_test: tests/sum_test.cpp $(SUM) $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/sum_test.cpp $(SUM) -framework OpenGL -o $@
+
 EFFECTS := $(foreach name,effects glsl killrules looks materials presets text,src/core/$(name).cpp)
 build/effects_test: tests/effects_test.cpp $(EFFECTS) $(RESHADE) $(HEADERS) Makefile
 	@mkdir -p build
@@ -101,17 +115,17 @@ build/effectcanvas_test: tests/effectcanvas_test.cpp $(EFFECTCANVAS) $(EFFECTS) 
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(EFFECTFLAGS) tests/effectcanvas_test.cpp $(EFFECTCANVAS) $(EFFECTS) $(RESHADE) $(EFFECTLIBS) -o $@
 
-CUTOUT := $(foreach name,cutout killrules layerpictures layers looks materials presets text,src/core/$(name).cpp)
+CUTOUT := $(foreach name,cutout killrules layerpictures layers looks materials outputs presets text,src/core/$(name).cpp) $(FORMATS)
 build/cutout_test: tests/cutout_test.cpp $(CUTOUT) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/cutout_test.cpp $(CUTOUT) -o $@
 
-TAKE := $(foreach name,cutout encoder killrules layerpictures layers looks materials note presets take text,src/core/$(name).cpp) src/platform/unix/locked_file.cpp
+TAKE := $(foreach name,cutout encoder ffmpeg killrules layerpictures layers looks materials note outputs presets take text,src/core/$(name).cpp) src/platform/unix/locked_file.cpp $(FORMATS)
 build/take_test: tests/take_test.cpp $(TAKE) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/take_test.cpp $(TAKE) -o $@
 
-DRAWING := $(foreach name,blur cutout effectcanvas effectdrawing effects exposure framebuffer glsl killrules layers looks materials owners painting passes players presets quad text variables,src/core/$(name).cpp) $(foreach name,class_table drawing picture_file rebind second_opengl,src/platform/macos/$(name).cpp)
+DRAWING := $(foreach name,blur cutout effectcanvas effectdrawing effects exposure framebuffer glsl killrules layers looks materials owners painting passes players presets quad shutter sum text variables,src/core/$(name).cpp) $(foreach name,class_table drawing picture_file rebind second_opengl,src/platform/macos/$(name).cpp) $(FORMATS)
 build/drawing_test: tests/drawing_test.cpp $(DRAWING) $(RESHADE) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(EFFECTFLAGS) tests/drawing_test.cpp $(DRAWING) $(RESHADE) $(EFFECTLIBS) -o $@
@@ -127,7 +141,7 @@ build/fake_game: tests/fake_game.c Makefile
 
 PACKAGE := build/package/fragfx
 
-CHECKS := check-core check-soundtrack check-campath check-flight check-camera check-control check-class-table check-clean check-layers check-looks check-blur check-effects check-effectcanvas check-cutout check-take check-note check-render check-encoder check-launcher
+CHECKS := check-core check-soundtrack check-campath check-flight check-camera check-control check-class-table check-clean check-formats check-layers check-looks check-blur check-shutter check-sum check-effects check-effectcanvas check-cutout check-take check-note check-render check-encoder check-launcher
 check: $(CHECKS)
 
 check-core:
@@ -150,12 +164,18 @@ check-class-table: build/class_table_test.dylib
 	./build/class_table_test.dylib
 check-clean: build/clean_test
 	./build/clean_test
+check-formats: build/formats_test
+	./build/formats_test
 check-layers: build/layers_test
 	./build/layers_test
 check-looks: build/looks_test
 	./build/looks_test
 check-blur: build/blur_test
 	./build/blur_test
+check-shutter: build/shutter_test
+	./build/shutter_test
+check-sum: build/sum_test
+	./build/sum_test
 check-effects: build/effects_test
 	./build/effects_test
 check-effectcanvas: build/effectcanvas_test

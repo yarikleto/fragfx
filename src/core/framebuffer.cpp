@@ -48,7 +48,7 @@ KeepState::~KeepState() {
 
 GLuint Current() { return Get(GL_DRAW_FRAMEBUFFER_BINDING_EXT); }
 
-bool Copy::Take(GLuint from, int width, int height) {
+bool Copy::Take(GLuint from, int width, int height, bool reads) {
     KeepState keep;
     while (glGetError()) {}
     const bool color = kind_ == Color;
@@ -72,6 +72,7 @@ bool Copy::Take(GLuint from, int width, int height) {
         width_ = width, height_ = height;
     }
     Transfer(from, framebuffer_, width, height, color ? GL_COLOR_BUFFER_BIT : GL_DEPTH_BUFFER_BIT);
+    if (!reads) return glGetError() == GL_NO_ERROR;
     glBindFramebufferEXT(GL_READ_FRAMEBUFFER_EXT, framebuffer_);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer_);
     glReadPixels(0, 0, width, height, color ? GL_BGRA : GL_DEPTH_COMPONENT, color ? GL_UNSIGNED_INT_8_8_8_8_REV : GL_FLOAT, nullptr);

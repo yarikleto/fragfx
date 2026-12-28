@@ -1,6 +1,9 @@
 #pragma once
+#include "formats.h"
 #include "layers.h"
+#include "outputs.h"
 #include "sdk.h"
+#include "shutter.h"
 #include "take.h"
 #include <string>
 #include <vector>
@@ -20,14 +23,20 @@ struct Result {
 std::string Command(const sdk::CCommand &args);
 const looks::Variables &VariablesNow();
 std::string SetVariables(const looks::Variables &variables);
+const shutter::Blur &BlurNow();
+std::string SetBlur(const shutter::Blur &blur);
+outputs::Sound SoundNow();
+std::string SetSound(outputs::Sound sound);
+const formats::List &FormatsNow();
+std::string SetFormats(const formats::List &formats);
 void OnTick();
 
 struct Settings {
     int fps = 60;
     int slow = 1;
-    std::string preset = "h264";
-    int crf = 0;
-    std::string speed;
+    outputs::Wanted files;
+    shutter::Blur blur;
+    outputs::Sound sound = outputs::Sound::Video;
 };
 bool Begin(const std::string &file, const Settings &settings, bool hold, std::string &error);
 bool Ready();
@@ -38,6 +47,7 @@ bool IsIdle();
 const Result &Last();
 bool IsRecording();
 bool IsStarted();
+bool IsBlurred();
 const layers::List &Layers();
 double Seconds();
 unsigned long long Pictures();

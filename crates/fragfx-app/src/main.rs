@@ -7,6 +7,7 @@ mod studio;
 use fragfx_core::clips::Planned;
 use fragfx_core::layers::{self, Layer};
 use fragfx_core::matches::Match;
+use fragfx_core::outputs::{self, Format, KnownFormat};
 use serde_json::{Map, Value};
 use state::{App, OpenGame, Shown};
 use std::path::PathBuf;
@@ -173,6 +174,11 @@ fn layer_kinds() -> Vec<Layer> {
 }
 
 #[tauri::command]
+fn formats(own: Vec<Format>) -> Answer<Vec<KnownFormat>> {
+    outputs::known(&own)
+}
+
+#[tauri::command]
 fn drag(app: State<Arc<App>>, window: WebviewWindow, job: usize, clip: usize) {
     let image = drag::Image::Raw(include_bytes!("../icons/drag.png").to_vec());
     let dragged = app.video(job, clip).and_then(|video| {
@@ -291,6 +297,7 @@ fn main() {
             drag,
             open,
             layer_kinds,
+            formats,
             studio::studio_state,
             studio::studio,
             studio::save_camera_file,

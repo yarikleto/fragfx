@@ -16,18 +16,18 @@ const struct {
     const char *name;
     std::vector<std::string> settings;
 } kKinds[] = {
-    {"clean", AndLooks({"record", "hud", "weapon"})},
-    {"world", AndLooks({"record", "hud"})},
-    {"players", {"record", "weapon", "background", "alpha"}},
-    {"hud", {"record", "background", "alpha"}},
-    {"mask", {"record", "weapon"}},
-    {"depth", {"record", "weapon", "near", "far", "curve", "as"}},
-    {"world-depth", {"record", "near", "far", "curve", "as"}},
-    {"players-depth", {"record", "weapon", "near", "far", "curve", "as"}},
+    {"clean", AndLooks({"record", "format", "hud", "weapon"})},
+    {"world", AndLooks({"record", "format", "hud"})},
+    {"players", {"record", "format", "weapon", "background", "alpha"}},
+    {"hud", {"record", "format", "background", "alpha"}},
+    {"mask", {"record", "format", "weapon"}},
+    {"depth", {"record", "format", "weapon", "near", "far", "curve", "as"}},
+    {"world-depth", {"record", "format", "near", "far", "curve", "as"}},
+    {"players-depth", {"record", "format", "weapon", "near", "far", "curve", "as"}},
 };
 const std::vector<std::string> kBackgrounds = {"clear", "black", "white", "green"}, kCurves = {"linear", "log", "inverse"},
                                kAlphas = {"straight", "premultiplied"}, kForms = {"video", "exr"}, kOnOff = {"off", "on"};
-const std::string kOff = "off";
+const std::string kOff = "off", kDefault = "default";
 constexpr double kFarthest = 100000;
 constexpr size_t kLongestName = 40;
 
@@ -79,7 +79,10 @@ bool Change(Layer &layer, const std::string &setting, const std::string &value, 
     if (bool *on = Switch(layer, setting)) *on = choice;
     else if (setting == "background") layer.background = Background(choice);
     else if (setting == "curve") layer.curve = Curve(choice);
-    else if (setting == "effects") {
+    else if (setting == "format") {
+        if (value != kDefault) return formats::ReadNames(value, layer.formats, error);
+        layer.formats.clear();
+    } else if (setting == "effects") {
         if (value != kOff && !presets::IsPath(value)) return error = "effects must be the path of a preset, or off", false;
         layer.effects = {value == kOff ? "" : value, {}, {}};
     } else if (setting == "variables") return looks::ReadVariables(value, layer.look.variables, error);
@@ -95,6 +98,8 @@ bool Change(Layer &layer, const std::string &setting, const std::string &value, 
 
 bool IsRight(const Layer &layer, std::string &error) {
     auto number = looks::WriteNumber;
+    if (IsDepth(layer.kind) && layer.exr && !layer.formats.empty())
+        return error = "a layer with as=exr has pictures with numbers and no other format. Use as=video, or format=default", false;
     if (layer.near >= layer.far)
         return error = "near must be smaller than far, but near is " + number(layer.near) + " and far is " + number(layer.far), false;
     const looks::Look &look = layer.look;
@@ -173,6 +178,7 @@ std::string Value(const Layer &layer, const std::string &setting) {
     if (const Range range = NumberOf(const_cast<Layer &>(layer), setting); range.value) return looks::WriteNumber(*range.value);
     if (setting == "variables") return looks::Write(layer.look.variables);
     if (setting == "effects") return layer.effects.IsOff() ? kOff : layer.effects.preset;
+    if (setting == "format") return layer.formats.empty() ? kDefault : formats::WriteNames(layer.formats);
     if (setting == "background") return kBackgrounds[size_t(layer.background)];
     if (setting == "curve") return kCurves[size_t(layer.curve)];
     const bool *on = Switch(const_cast<Layer &>(layer), setting);
@@ -285,18 +291,13 @@ std::string Write(const Layer &layer) {
     return words;
 }
 
-std::string FileOf(const Layer &layer, const std::string &video) {
-    const size_t dot = video.rfind('.');
-    const std::string ending = IsDepth(layer.kind) && layer.exr ? "" : IsDepth(layer.kind) || IsTransparent(layer) ? ".mov" : video.substr(dot);
-    return video.substr(0, dot) + " " + layer.name + ending;
-}
-
 looks::Look WorldLookOf(const Layer &layer) { return looks::KeepsWorld(layer.look) ? looks::Look{} : layer.look; }
 
 Base BaseOf(const Layer &layer) { return layer.kind == Kind::World ? Base::World : layer.weapon ? Base::Clean : Base::WithoutWeapon; }
 
-Plan MakePlan(const List &list) {
+Plan MakePlan(const List &list, bool isBlurred) {
     Plan plan;
+    plan.isBlurred = isBlurred;
     auto of = [&](const looks::Look &look, const presets::Choice &effects = {}) -> Scene & {
         if (!plan.Find(look, effects)) {
             plan.scenes.emplace_back();
@@ -306,15 +307,17 @@ Plan MakePlan(const List &list) {
     };
     for (const Layer &layer : list) {
         if (layer.kind == Kind::Players) of(WorldLookOf(layer)).world = true;
-        Scene &scene = layer.hud ? of(layer.look, layer.effects) : of(layer.look);
+        const bool putsHudOver = plan.PutsHudOver(layer), drawsHud = layer.hud && !putsHudOver;
+        Scene &scene = drawsHud ? of(layer.look, layer.effects) : of(layer.look);
+        scene.hud |= putsHudOver;
         switch (layer.kind) {
         case Kind::Clean:
             (layer.weapon ? scene.clean : scene.withoutWeapon) = true;
-            if (layer.hud) (layer.weapon ? scene.usual : scene.withoutWeaponHud) = true;
+            if (drawsHud) (layer.weapon ? scene.usual : scene.withoutWeaponHud) = true;
             break;
         case Kind::World:
             scene.world = true;
-            scene.worldHud |= layer.hud;
+            scene.worldHud |= drawsHud;
             break;
         case Kind::Players:
             scene.players = true;
@@ -323,10 +326,10 @@ Plan MakePlan(const List &list) {
         case Kind::Hud: scene.hud = true; break;
         case Kind::Mask: scene.players = true; break;
         case Kind::WorldDepth: scene.world = scene.worldDepth = true; break;
-        case Kind::PlayersDepth: scene.players = true; [[fallthrough]];
+        case Kind::PlayersDepth: scene.players = scene.playersInMiddle = true; [[fallthrough]];
         case Kind::Depth: (layer.weapon ? scene.depth : scene.depthWithoutWeapon) = true; break;
         }
-        if (layer.hud || layer.effects.IsOff()) continue;
+        if (drawsHud || layer.effects.IsOff()) continue;
         const Made made{BaseOf(layer), layer.effects};
         if (std::find(scene.made.begin(), scene.made.end(), made) == scene.made.end()) scene.made.push_back(made);
     }
@@ -337,7 +340,7 @@ const Scene *Plan::Find(const looks::Look &look, const presets::Choice &effects)
     const auto at = std::find_if(scenes.begin(), scenes.end(), [&](const Scene &scene) { return scene.effects == effects && looks::Same(scene.look, look); });
     return at == scenes.end() ? nullptr : &*at;
 }
-const Scene *Plan::Of(const Layer &layer) const { return layer.hud ? Find(layer.look, layer.effects) : Find(layer.look); }
+const Scene *Plan::Of(const Layer &layer) const { return layer.hud && !PutsHudOver(layer) ? Find(layer.look, layer.effects) : Find(layer.look); }
 
 bool Plan::DrawsMain(const Scene &scene) const {
     return &scene != scenes.data() && (scene.usual || scene.clean || ((scene.depth || scene.depthWithoutWeapon) && !scene.players));
@@ -351,14 +354,14 @@ int Plan::Passes() const {
 
 bool Scene::Has(const Scene &other) const {
     for (const auto part : {&Scene::usual, &Scene::clean, &Scene::depth, &Scene::depthWithoutWeapon, &Scene::withoutWeapon, &Scene::withoutWeaponHud,
-                            &Scene::world, &Scene::worldHud, &Scene::worldDepth, &Scene::players, &Scene::hud})
+                            &Scene::world, &Scene::worldHud, &Scene::worldDepth, &Scene::players, &Scene::playersInMiddle, &Scene::hud})
         if (other.*part && !(this->*part)) return false;
     return std::all_of(other.made.begin(), other.made.end(), [&](const Made &one) { return std::find(made.begin(), made.end(), one) != made.end(); });
 }
 bool Scene::Has(Base base) const { return base == Base::Clean ? usual || clean : base == Base::World ? world : withoutWeapon; }
 
 bool Plan::Has(const Plan &other) const {
-    return std::all_of(other.scenes.begin(), other.scenes.end(), [&](const Scene &scene) {
+    return isBlurred == other.isBlurred && std::all_of(other.scenes.begin(), other.scenes.end(), [&](const Scene &scene) {
         const Scene *mine = Find(scene.look, scene.effects);
         return mine && mine->Has(scene);
     });
@@ -370,6 +373,6 @@ List Recorded(const List &list) {
     return recorded;
 }
 
-int Drawings(const List &list) { return 1 + MakePlan(Recorded(list)).Passes(); }
+int Drawings(const List &list, bool isBlurred) { return 1 + MakePlan(Recorded(list), isBlurred).Passes(); }
 
 }

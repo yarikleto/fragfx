@@ -10,6 +10,7 @@
 #include "painting.h"
 #include "players.h"
 #include "sdk.h"
+#include "sum.h"
 #include "text.h"
 #include "variables.h"
 #include <algorithm>
@@ -95,14 +96,17 @@ std::optional<passes::Question> g_question;
 std::vector<passes::Hit> g_hits;
 const cutout::Bgra *(*g_instead)() = nullptr;
 passes::Frame g_frame;
-bool g_hasFrame = false;
+bool g_hasFrame = false, g_hasDrawn = false;
+shutter::Part g_part;
 
 struct Copies {
-    Copy usual, clean, withoutWeapon, withoutWeaponHud, world, worldHud, stages[kStages][2], hud[2];
+    sum::Copy usual, clean, withoutWeapon, withoutWeaponHud, world, worldHud;
+    struct Cover : sum::Copy { Cover() : Copy(sum::Values::Stored) {} } stages[kStages][2], hud[2];
+    Copy stagesInMiddle[kStages][2];
     Copy depth{Copy::Depth}, depthWithoutWeapon{Copy::Depth}, worldDepth{Copy::Depth};
     std::deque<Copy> made;
 };
-std::deque<Copies> g_copies;
+std::deque<Copies> &g_copies = *new std::deque<Copies>;
 std::vector<effectdrawing::Use> g_uses;
 constexpr int kUnderHud = 3;
 
@@ -193,28 +197,38 @@ std::vector<effectdrawing::Use> UsesOf(const layers::Plan &plan) {
     return uses;
 }
 
-GLuint DrawEffects(const layers::Scene &scene, const presets::Choice &effects, layers::Base base, bool underHud) {
+GLuint DrawEffects(const layers::Scene &scene, const presets::Choice &effects, layers::Base base, bool underHud, GLuint picture) {
     const int pass = int(base) + (underHud ? kUnderHud : 0);
     const auto use = std::find_if(g_uses.begin(), g_uses.end(), [&](const effectdrawing::Use &one) { return one.pass == pass && one.choice == effects && looks::Same(one.look, scene.look); });
-    return effectdrawing::Draw(size_t(use - g_uses.begin()), *g_main, g_frame.width, g_frame.height);
+    return effectdrawing::Draw(size_t(use - g_uses.begin()), picture, g_frame.width, g_frame.height);
 }
 
-void AddEffects(layers::Base base) {
+void AddEffects(layers::Base base, GLuint picture) {
     const layers::Scene &scene = *g_now.scene;
     std::deque<Copy> &into = g_now.To().made;
     if (into.size() < scene.made.size()) into.resize(scene.made.size());
     for (size_t i = 0; i < scene.made.size(); i++)
-        if (scene.made[i].base == base) into[i].Take(DrawEffects(scene, scene.made[i].effects, base, false), g_frame.width, g_frame.height);
+        if (scene.made[i].base == base) into[i].Take(DrawEffects(scene, scene.made[i].effects, base, false, picture), g_frame.width, g_frame.height);
     if (scene.effects.IsOff()) return;
-    const GLuint made = DrawEffects(scene, scene.effects, base, true);
+    const GLuint made = DrawEffects(scene, scene.effects, base, true, picture);
     if (made != *g_main) framebuffer::Put(made, *g_main, g_frame.width, g_frame.height);
 }
 
-void Take(Copy &copy) { copy.Take(*g_main, g_frame.width, g_frame.height); }
+void Take(sum::Copy &copy) { copy.Take(*g_main, g_frame.width, g_frame.height, g_part); }
+void TakeInMiddle(Copy &copy) {
+    if (g_part.IsMiddle()) copy.Take(*g_main, g_frame.width, g_frame.height);
+}
+void AddEffectsToSum(layers::Base base, sum::Copy &pictures) {
+    const std::vector<layers::Made> &made = g_now.scene->made;
+    if (std::none_of(made.begin(), made.end(), [&](const layers::Made &one) { return one.base == base; })) return;
+    if (g_part.IsMiddle()) pictures.KeepDepth(*g_main, g_frame.width, g_frame.height);
+    if (g_part.IsLast()) AddEffects(base, pictures.Picture());
+}
 
 void NextStage(int stage) {
     for (; g_stage < stage; g_stage++) {
         Take(g_now.To().stages[g_stage][g_overWhite]);
+        if (g_plan.isBlurred && g_now.scene->playersInMiddle) TakeInMiddle(g_now.To().stagesInMiddle[g_stage][g_overWhite]);
         framebuffer::Fill(*g_main, g_overWhite);
     }
 }
@@ -298,7 +312,7 @@ void OnDepthRange(void *context, float from, float to) {
     if (t_drawing && g_main && to > kLeastWeaponDepth && to < kMostWeaponDepth && !g_weaponSeen) {
         g_weaponSeen = true;
         if (g_pass == Pass::Players) NextStage(kWeapon);
-        if (GivesDepth() && g_now.scene->depthWithoutWeapon) Take(g_now.To().depthWithoutWeapon);
+        if (GivesDepth() && g_now.scene->depthWithoutWeapon) TakeInMiddle(g_now.To().depthWithoutWeapon);
     }
     g_depthRange(context, from, to);
 }
@@ -329,16 +343,18 @@ void OnPreHud(void *self, const void *view) {
     Copies &to = g_now.To();
     const layers::Scene &scene = *g_now.scene;
     if (GivesDepth()) {
-        if (scene.depth) Take(to.depth);
-        if (scene.depthWithoutWeapon && !g_weaponSeen) Take(to.depthWithoutWeapon);
+        if (scene.depth) TakeInMiddle(to.depth);
+        if (scene.depthWithoutWeapon && !g_weaponSeen) TakeInMiddle(to.depthWithoutWeapon);
     }
-    if (g_pass == Pass::World && scene.worldDepth) Take(to.worldDepth);
+    if (g_pass == Pass::World && scene.worldDepth) TakeInMiddle(to.worldDepth);
     if (g_pass != Pass::Players && scene.look.blur) blur::Draw(*g_main, g_frame.width, g_frame.height, g_frame.nearest, g_frame.farthest, scene.look);
-    if (g_pass != Pass::Players)
-        AddEffects(g_pass == Pass::Main ? layers::Base::Clean : g_pass == Pass::World ? layers::Base::World : layers::Base::WithoutWeapon);
+    if (g_pass == Pass::Players) return;
+    const layers::Base base = g_pass == Pass::Main ? layers::Base::Clean : g_pass == Pass::World ? layers::Base::World : layers::Base::WithoutWeapon;
+    if (!g_plan.isBlurred) AddEffects(base, *g_main);
     if (g_pass == Pass::Main && scene.clean) Take(to.clean);
     if (g_pass == Pass::WithoutWeapon) Take(to.withoutWeapon);
     if (g_pass == Pass::World) Take(to.world);
+    if (g_plan.isBlurred) AddEffectsToSum(base, base == layers::Base::Clean ? to.clean : base == layers::Base::World ? to.world : to.withoutWeapon);
 }
 
 struct Call {
@@ -460,7 +476,7 @@ void Answer(const Call &call) {
 }
 
 bool ReadCopies() {
-    auto both = [](Copy (&copies)[2], cutout::Both &into) { return copies[0].Read(into.black) && copies[1].Read(into.white); };
+    auto both = [](auto (&copies)[2], cutout::Both &into) { return copies[0].Read(into.black) && copies[1].Read(into.white); };
     g_frame.scenes.resize(g_plan.scenes.size());
     for (size_t i = 0; i < g_plan.scenes.size(); i++) {
         const layers::Scene &s = g_plan.scenes[i];
@@ -473,6 +489,9 @@ bool ReadCopies() {
                           (!s.worldHud || from.worldHud.Read(to.worldHud)) && (!s.worldDepth || from.worldDepth.Read(to.worldDepth)) &&
                           (!s.players || (both(from.stages[kPlayers], to.figures.players) && both(from.stages[kEffects], to.figures.effects) &&
                                           both(from.stages[kWeapon], to.figures.weapon))) &&
+                          (!g_plan.isBlurred || !s.playersInMiddle ||
+                           (both(from.stagesInMiddle[kPlayers], to.figuresInMiddle.players) && both(from.stagesInMiddle[kEffects], to.figuresInMiddle.effects) &&
+                            both(from.stagesInMiddle[kWeapon], to.figuresInMiddle.weapon))) &&
                           (!s.hud || both(from.hud, to.hud));
         if (!read) return false;
         to.made.resize(s.made.size());
@@ -484,7 +503,8 @@ bool ReadCopies() {
 
 void OnRenderView(void *self, View *view, const void *hud, int clear, int what) {
     const engine::Demo demo = engine::GetDemo();
-    g_hasFrame = false;
+    g_hasDrawn = false;
+    if (!g_plan.isBlurred) g_hasFrame = false;
     if (!g_wanted || !(what & kDrawHud) || !demo.playing || !demo.inGame) return g_renderView(self, view, hud, clear, what);
     const Call call{self, view, hud, clear, what};
     g_view = self;
@@ -499,8 +519,9 @@ void OnRenderView(void *self, View *view, const void *hud, int clear, int what) 
     g_exposure = exposure::Get();
     call.Draw(Pass::Main, false, 0);
     if (g_main) {
-        Copy &usual = g_copies[0].usual;
-        Take(usual);
+        static Copy usual;
+        usual.Take(*g_main, g_frame.width, g_frame.height, false);
+        if (g_plan.scenes[0].usual) Take(g_copies[0].usual);
         engine::StopFrameTime(true);
         const bool drawsMore = g_plan.Passes() || g_question;
         const exposure::State next = exposure::Get();
@@ -511,9 +532,12 @@ void OnRenderView(void *self, View *view, const void *hud, int clear, int what) 
         exposure::Set(next);
         engine::StopFrameTime(false);
         if (drawsMore) usual.PutBack(*g_main);
-        g_hasFrame = ReadCopies();
-        g_frame.plan = g_plan;
-        g_frame.number++;
+        g_hasDrawn = true;
+        if (!g_plan.isBlurred || g_part.IsLast()) {
+            g_hasFrame = ReadCopies();
+            g_frame.plan = g_plan;
+            g_frame.number++;
+        }
         if (const cutout::Bgra *picture = g_instead ? g_instead() : nullptr)
             framebuffer::Show(*picture, g_frame.width, g_frame.height, *g_main, g_frame.width, g_frame.height);
     }
@@ -554,13 +578,14 @@ void Want(const layers::Plan &plan) {
     g_wanted = true;
     if (g_plan.Has(plan) && plan.Has(g_plan)) return;
     g_plan = plan;
+    g_hasFrame = false;
     g_uses = UsesOf(plan);
     g_version++;
     painting::Rest();
 }
 void Stop() {
     if (std::exchange(g_wanted, false)) painting::Rest(), effectdrawing::Rest();
-    g_hasFrame = false;
+    g_hasFrame = g_hasDrawn = false;
     g_question.reset();
 }
 bool Ask(const Question &question) {
@@ -568,6 +593,8 @@ bool Ask(const Question &question) {
     g_question = question;
     return true;
 }
+void TakePart(const shutter::Part &part) { g_part = part; }
+bool HasDrawn(const layers::Plan &needed) { return g_hasDrawn && g_plan.Has(needed); }
 const Frame *Latest(const layers::Plan &needed) { return g_hasFrame && g_frame.plan.Has(needed) ? &g_frame : nullptr; }
 void ShowInstead(const cutout::Bgra *(*picture)()) { g_instead = picture; }
 

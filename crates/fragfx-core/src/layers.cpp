@@ -11,17 +11,12 @@ static layers::List ReadAll(const char *lines, size_t size, size_t &wrong, std::
     return list;
 }
 
-extern "C" void fragfx_read_layers(const char *lines, size_t size, const char *video, size_t videoSize, void *context,
-                                   void (*add)(void *context, const char *name, size_t nameSize, const char *file, size_t fileSize),
+extern "C" void fragfx_read_layers(const char *lines, size_t size, void *context,
                                    void (*fail)(void *context, size_t line, const char *problem, size_t size)) {
     std::string error;
     size_t wrong = 0;
-    const layers::List list = ReadAll(lines, size, wrong, error);
-    if (wrong) return fail(context, wrong, error.data(), error.size());
-    for (const layers::Layer &layer : list) {
-        const std::string file = layer.record ? layers::FileOf(layer, std::string(video, videoSize)) : "";
-        add(context, layer.name.data(), layer.name.size(), file.data(), file.size());
-    }
+    ReadAll(lines, size, wrong, error);
+    if (wrong) fail(context, wrong, error.data(), error.size());
 }
 
 extern "C" int fragfx_count_drawings(const char *lines, size_t size) {

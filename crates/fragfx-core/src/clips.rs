@@ -2,6 +2,7 @@ use crate::demo::Demo;
 use crate::job::{self, Clip, Job, Look, View};
 use crate::layers::{self, Layer};
 use crate::matches::{Kill, Match};
+use crate::outputs::{self, Choices, Formats};
 use crate::platform;
 use crate::settings::ClipSettings;
 use serde::Serialize;
@@ -71,14 +72,29 @@ fn in_file_name(name: &str, otherwise: &str) -> String {
     if name.is_empty() { otherwise.into() } else { name.into() }
 }
 
-fn free(folder: &Path, name: &str, ending: &str, taken: impl Fn(&Path) -> bool) -> PathBuf {
-    let names = (1..).map(|n| if n == 1 { format!("{name}{ending}") } else { format!("{name} {n}{ending}") });
-    names.map(|n| folder.join(n)).find(|p| !taken(p)).expect("there is always another number")
+fn free(name: &str, files: impl Fn(&str) -> Files, taken: impl Fn(&PathBuf) -> bool) -> Result<PathBuf, String> {
+    let names = (1..).map(|n| if n == 1 { name.to_string() } else { format!("{name} {n}") });
+    let mut all = names.map(|name| files(&name));
+    let free = all.find(|files| !files.as_ref().is_ok_and(|files| files.iter().any(&taken)));
+    Ok(free.expect("there is always another number")?.swap_remove(0))
 }
+
+fn files_for(folder: &Path, name: &str, formats: &Formats, layers: &[Layer], sound: &str) -> Files {
+    let files = formats.files(layers, sound, &folder.join(name))?;
+    Ok(files.into_iter().map(|one| one.file).collect())
+}
+
+type Files = Result<Vec<PathBuf>, String>;
 
 fn folder(demo: &Demo, settings: &ClipSettings) -> PathBuf {
     let name = demo.path.file_stem().unwrap_or_default().to_string_lossy();
     settings.folder().join(in_file_name(&name, "demo"))
+}
+
+fn in_a_sentence(problem: String) -> String {
+    let mut letters = problem.chars();
+    let first = letters.next().map(|first| first.to_uppercase().collect::<String>()).unwrap_or_default();
+    format!("{first}{}.", letters.as_str())
 }
 
 impl ClipSettings {
@@ -87,13 +103,26 @@ impl ClipSettings {
     }
 
     pub fn quality(&self) -> Option<i64> {
-        (self.preset == "h264").then_some(self.crf)
+        self.formats().has(outputs::H264).then_some(self.crf)
+    }
+
+    pub fn formats(&self) -> Formats {
+        Formats { names: self.preset.clone(), own: self.outputs.own.clone() }
+    }
+
+    pub fn check_outputs(&self) -> Result<(), String> {
+        let Choices { own, blur, sound } = &self.outputs;
+        outputs::checked(own).map_err(in_a_sentence)?;
+        self.formats().check(&self.layers).map_err(in_a_sentence)?;
+        job::sound(sound)?;
+        blur.map_or(Ok(()), |blur| blur.check(self.fps * self.slow)).map_err(in_a_sentence)
     }
 
     pub fn look(&self, view: &View) -> Result<Look, String> {
         let mut look = Look { hud: job::hud(&self.hud)?, mute: self.sounds()?, ..Look::default() };
         look.game_settings = job::game_settings(&self.game_settings)?;
         layers::check(&self.layers).map_err(|e| format!("Layers, {e}."))?;
+        self.check_outputs()?;
         look.layers = self.layers.clone();
         self.choose_kills(&mut look, view);
         Ok(look)
@@ -159,9 +188,8 @@ pub fn recording(
     known: &[PathBuf],
 ) -> Result<PathBuf, String> {
     let folder = made_folder(demo, settings)?;
-    let ending = job::ending(job::preset(&settings.preset)?);
-    let taken = |file: &PathBuf| file.exists() || known.contains(file);
-    Ok(free(&folder, &name_of_part(m, tick, view), ending, |p| layers::all_files(layers, p).iter().any(taken)))
+    let files = |name: &str| files_for(&folder, name, &settings.formats(), layers, &settings.outputs.sound);
+    free(&name_of_part(m, tick, view), files, |file| file.exists() || known.contains(file)).map_err(in_a_sentence)
 }
 
 fn made_folder(demo: &Demo, settings: &ClipSettings) -> Result<PathBuf, String> {
@@ -185,12 +213,13 @@ impl Made {
             width: settings.width,
             height: settings.height,
             fps: settings.fps,
-            preset: job::preset(&settings.preset)?,
+            formats: settings.formats(),
             crf: settings.quality(),
             encoder_speed: None,
             clips: Vec::new(),
         };
-        Ok(Made { job, file: free(&folder, &name, ".json", |p| p.exists()) })
+        let file = free(&name, |name| Ok(vec![folder.join(format!("{name}.json"))]), |file| file.exists())?;
+        Ok(Made { job, file })
     }
 
     pub fn fits(&self, demo: &Demo, settings: &ClipSettings) -> bool {
@@ -198,7 +227,7 @@ impl Made {
         job.demo.path == demo.path
             && self.file.parent() == Some(&folder(demo, settings))
             && (job.width, job.height, job.fps) == (settings.width, settings.height, settings.fps)
-            && job.preset == settings.preset
+            && job.formats.is_like(&settings.formats())
             && job.crf == settings.quality()
     }
 
@@ -212,9 +241,11 @@ impl Made {
                 look: settings.look(&view)?,
                 view,
                 slow: settings.slow,
+                blur: settings.outputs.blur,
+                sound: job::sound(&settings.outputs.sound)?,
                 output: PathBuf::from(&c.name),
             };
-            self.take(clip);
+            self.take(clip)?;
         }
         Ok(())
     }
@@ -233,20 +264,22 @@ impl Made {
             view: part.view,
             look: part.look,
             slow: settings.slow,
-        });
-        Ok(())
+            blur: settings.outputs.blur,
+            sound: job::sound(&settings.outputs.sound)?,
+        })
     }
 
-    pub fn take(&mut self, mut clip: Clip) {
+    pub fn take(&mut self, mut clip: Clip) -> Result<(), String> {
         let folder = self.file.parent().unwrap_or(Path::new("/"));
         let name = clip.output.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let name = job::without_ending(&name);
-        let known: Vec<_> = self.job.clips.iter().flat_map(Clip::files).map(|file| job::same_file(&file)).collect();
+        let name = outputs::without_ending(&name);
+        let known: Vec<_> = self.job.files().iter().map(|file| job::same_file(file)).collect();
         let taken = |file: &PathBuf| file.exists() || known.contains(&job::same_file(file));
-        let ending = job::ending(self.job.preset);
-        clip.output = free(folder, name, ending, |p| layers::all_files(&clip.look.layers, p).iter().any(taken));
+        let files = |name: &str| files_for(folder, name, &self.job.formats, &clip.look.layers, clip.sound);
+        clip.output = free(name, files, taken).map_err(in_a_sentence)?;
         clip.number = self.job.clips.iter().map(|c| c.number).max().unwrap_or(0) + 1;
         self.job.clips.push(clip);
+        Ok(())
     }
 }
 
@@ -377,7 +410,7 @@ mod tests {
             ]
         );
         assert!(matches!(job.clips[0].view, View::Player(39734273)));
-        assert_eq!((job.preset, job.fps, job.width, job.height), ("prores", 60, 1920, 1080));
+        assert_eq!((&*job.formats.names, job.fps, job.width, job.height), ("prores", 60, 1920, 1080));
         assert_eq!(job.demo.path, demo.path);
 
         assert_eq!((job.clips[0].look.kills_of, job.clips[0].look.keep_kills), (Some(39734273), true));
@@ -390,7 +423,7 @@ mod tests {
         assert_eq!((made.job.crf, other.job.crf), (None, Some(16)));
         assert!(!other.fits(&demo, &ClipSettings { crf: 23, ..smaller }));
         assert_eq!(other.file, made.file.with_file_name("my demo 2.json"));
-        job.clips.into_iter().for_each(|c| other.take(c));
+        job.clips.iter().for_each(|c| other.take(c.clone()).unwrap());
         assert_eq!(name(&other.job.clips[1]), "r01_kolt_1k 2.mp4");
         other.job.save(&other.file).unwrap();
 

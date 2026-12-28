@@ -1,6 +1,6 @@
 import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
+import { useId, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Hud, Sound } from './backend'
 
@@ -16,13 +16,14 @@ export function Choice<T extends string | number>({ label, value, options, onCha
   options: [T, string][]
   onChange: (value: T) => void
 }) {
+  const name = useId()
   return (
     <fieldset className="choice">
       <legend>{label}</legend>
       <div>
         {options.map(([v, text]) => (
           <label key={v}>
-            <input type="radio" name={label} checked={v === value} onChange={() => onChange(v)} />
+            <input type="radio" name={name} checked={v === value} onChange={() => onChange(v)} />
             <span className={v === value ? 'on' : undefined}>{text}</span>
           </label>
         ))}

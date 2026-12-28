@@ -3,6 +3,7 @@ use crate::demo::Demo;
 use crate::job::{self, Look};
 use crate::killrules::{self, Options};
 use crate::layers::{self, Layer};
+use crate::outputs::Choices;
 use crate::platform::{self, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -53,6 +54,7 @@ pub struct GameState {
     pub drawings: usize,
     pub recording: String,
     pub seconds: f64,
+    pub outputs: Choices,
     pub variables: String,
     pub picking: bool,
 }
@@ -148,6 +150,7 @@ pub struct Shown {
     pub picked: Option<Picked>,
     pub effects: Value,
     pub effect_folders: Vec<String>,
+    pub outputs: Choices,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -178,6 +181,7 @@ struct Inner {
     views_line: u64,
     layers_line: u64,
     folders_line: u64,
+    outputs_line: u64,
     layers_refused: bool,
     layers: Vec<Layer>,
     picks_in: Option<String>,
@@ -320,6 +324,9 @@ impl Studio {
                         let folders = format!("@effect-folders {}", s.shown.effect_folders.join("|"));
                         s.folders_line = s.send(&folders).unwrap_or_default();
                     }
+                    if s.shown.outputs != Choices::default() {
+                        drop(s.send_outputs());
+                    }
                     if !s.layers.is_empty() {
                         let kept = format!("@kept-layers {}", layers::all_words(&s.layers, "|"));
                         s.layers_line = s.send(&kept).unwrap_or_default();
@@ -345,6 +352,9 @@ impl Studio {
                         if s.last_answer >= s.layers_line && !s.layers_refused && s.layers != state.layers {
                             s.layers = state.layers.clone();
                             write(&self.folder.join(LAYERS_FILE), &json!(s.layers));
+                        }
+                        if s.last_answer >= s.outputs_line && s.shown.outputs != state.outputs {
+                            s.shown.outputs = state.outputs.clone();
                         }
                         if !state.picking && s.last_answer >= s.pick_line {
                             s.picks_in = None;
@@ -407,6 +417,10 @@ impl Studio {
             s.answers.insert(line, None);
             Ok::<_, String>(line)
         })?;
+        self.wait_for(line)
+    }
+
+    fn wait_for(&self, line: u64) -> Result<(), String> {
         let mut inner = self.lock();
         let began = Instant::now();
         loop {
@@ -506,6 +520,20 @@ impl Studio {
         self.change(|s| s.shown.effect_folders = folders.to_vec());
         write(&self.folder.join(EFFECT_FOLDERS_FILE), &json!(folders));
         Ok(())
+    }
+
+    pub fn set_outputs(&self, outputs: &Choices) -> Result<(), String> {
+        outputs.line()?;
+        let line = self.change(|s| {
+            s.shown.outputs = outputs.clone();
+            if !s.link_is_on() {
+                return Ok(None);
+            }
+            let line = s.send_outputs()?;
+            s.answers.insert(line, None);
+            Ok::<_, String>(Some(line))
+        })?;
+        line.map_or(Ok(()), |line| self.wait_for(line))
     }
 
     pub fn save_effects(&self, layer: &str, file: &Path) -> Result<(), String> {
@@ -799,6 +827,12 @@ impl Inner {
         Ok(())
     }
 
+    fn send_outputs(&mut self) -> Result<u64, String> {
+        let line = self.shown.outputs.line()?;
+        self.outputs_line = self.send(&format!("@outputs {line}"))?;
+        Ok(self.outputs_line)
+    }
+
     fn send(&mut self, command: &str) -> Result<u64, String> {
         if !self.link_is_on() {
             return Err("CS:GO is not connected.".into());
@@ -977,7 +1011,8 @@ mod tests {
                 "drawing": {"on": false, "axes": false, "cameras": true, "numbers": 24}, "watched": "0", "hud": "full",
                 "kills": "0", "keep": false, "mark": "0", "killSeconds": 0, "ownKillSeconds": 0, "rules": [],
                 "numbers": "off", "muted": [], "mutedNames": [], "layers": [], "shownLayer": "none", "drawings": 1,
-                "recording": "off", "seconds": 0, "variables": "none", "picking": false
+                "recording": "off", "seconds": 0, "variables": "none", "picking": false,
+                "outputs": {"own": [], "blur": null, "sound": "video"}
             });
             let mut stand = Stand { listener, lines: BufReader::new(stream), state };
             stand.say(&json!({"hello": version}));
@@ -1311,6 +1346,27 @@ mod tests {
         game.state(json!({"layers": [far], "tick": 5}));
         until(&studio, |s| s.game.tick == 5);
         assert_eq!(studio.lock().layers.len(), 1);
+    }
+
+    #[test]
+    fn choices_for_the_files_go_both_ways() {
+        let place = place();
+        let studio = place.studio();
+        let small = json!({"name": "small", "ending": "mp4", "options": "-c:v libx264"});
+        let blur = json!({"samples": 8, "shutter": 180.0, "trail": 0.0});
+        let chosen: Choices = serde_json::from_value(json!({"own": [small], "blur": blur, "sound": "both"})).unwrap();
+        studio.set_outputs(&chosen).unwrap();
+        let mut game = place.game();
+        assert_eq!(game.next(), "@outputs both|8 180 0|small mp4 -c:v libx264");
+        game.state(json!({"outputs": {"own": [small], "blur": null, "sound": "file"}, "tick": 5}));
+        let shown = until(&studio, |s| s.game.tick == 5);
+        assert_eq!((shown.outputs.blur, &*shown.outputs.sound), (None, "file"));
+        let asked = studio.clone();
+        let done = thread::spawn(move || asked.set_outputs(&Choices::default()));
+        assert_eq!(game.next_with(Some("the layer hud uses the format small.")), "@outputs video|off");
+        assert!(done.join().unwrap().unwrap_err().contains("layer hud"));
+        game.state(json!({"tick": 6}));
+        assert_eq!(until(&studio, |s| s.game.tick == 6).outputs.sound, "file");
     }
 
     #[test]

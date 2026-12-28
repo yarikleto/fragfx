@@ -102,6 +102,7 @@ afx_layer add depth everything
 | Setting | Values | For | Default |
 | --- | --- | --- | --- |
 | `record` | `on`, `off`: leaves the layer out of recordings without removing it | all kinds | `on` |
+| `format` | One or more [formats](/commands/afx_record#formats) with commas, such as `png` or `prores4444,png`. `default` is the format of the video, and `prores4444` for a transparent layer. A transparent layer needs a format that can keep it: `prores4444`, `lossless` or `png` | all kinds, not with `as exr` | `default` |
 | `weapon` | `on`, `off`: the weapon in the hands of the player whose view you see | `clean`, `players`, `mask`, `depth`, `players-depth` | `on` |
 | `hud` | `on`, `off` | `clean`, `world` | `off` |
 | `background` | `clear` (transparent), `black`, `white`, `green` | `players`, `hud` | `clear` |

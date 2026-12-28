@@ -53,7 +53,7 @@ fragfx render job.json
 
 ### Result
 
-The result file has a `status` for the job and for every clip, with the number of frames, the resolution, the duration, and an `error` or a `warning` if there was one. If a clip has [layers](/guides/render-jobs#layers), its `layers` list the `name` and the `file` of each.
+The result file has a `status` for the job and for every clip, with the number of frames, the resolution, the duration, and an `error` or a `warning` if there was one. If a clip has [layers](/guides/render-jobs#layers), its `layers` list the `name` and the `file` of each. `files` lists everything that belongs to a finished clip: the video, other [formats](/guides/render-jobs#formats), layers and the WAV file.
 
 | Exit code | Meaning |
 | --- | --- |

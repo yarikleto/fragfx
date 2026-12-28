@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { backend, useBackend, useMatch, type State } from './backend'
 import { Export } from './Export'
 import { GamePanel } from './GamePanel'
+import { KnownFormats, useKnownFormats } from './Outputs'
 import { Palette } from './Palette'
 import { MatchView } from './Match'
 import { Icon } from './parts'
@@ -83,6 +84,7 @@ export function App() {
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   }, [])
+  const formats = useKnownFormats(state?.settings.clips.outputs.own)
   const inStudio = place === 'studio'
   useEffect(() => { if (state && !inStudio) studioWindow(false, false) }, [!state, inStudio])
 
@@ -100,6 +102,7 @@ export function App() {
   const problems = state.checks.filter((c) => !c.ok)
   const game = { off: problems.length ? 'CS:GO needs attention' : 'CS:GO', on: 'CS:GO is running', closing: 'Closing CS:GO', other: 'CS:GO is running' }[state.game]
   return (
+    <KnownFormats value={formats}>
     <div className="app">
       <div className="backdrop" aria-hidden="true"><i /><i /><i /></div>
       <header data-tauri-drag-region>
@@ -140,6 +143,7 @@ export function App() {
         </div>
       )}
     </div>
+    </KnownFormats>
   )
 }
 

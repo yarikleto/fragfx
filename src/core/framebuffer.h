@@ -22,7 +22,7 @@ class Copy {
 public:
     enum Kind { Color, Depth };
     explicit Copy(Kind kind = Color) : kind_(kind) {}
-    bool Take(GLuint from, int width, int height);
+    bool Take(GLuint from, int width, int height, bool reads = true);
     bool Read(std::vector<uint8_t> &bgra);
     bool Read(std::vector<float> &depth);
     void PutBack(GLuint into);

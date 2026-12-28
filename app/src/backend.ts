@@ -2,6 +2,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
 import type { Layer } from './Layers'
+import type { OwnFormat } from './Outputs'
 
 export type Settings = {
   game_dir: string | null
@@ -25,8 +26,9 @@ export type ClipSettings = {
   mute: Sound[]
   game_settings: string
   slow: number
-  preset: Preset
+  preset: string
   crf: number
+  outputs: { own: OwnFormat[]; blur: MotionBlur | null; sound: SoundChoice }
   fps: number
   width: number
   height: number
@@ -35,7 +37,8 @@ export type ClipSettings = {
 type Changes = Partial<Omit<Settings, 'clips'>> & { clips?: Partial<ClipSettings> }
 export type Hud = 'full' | 'killfeed' | 'crosshair' | 'none'
 export type Sound = 'radio' | 'announcer' | 'music' | 'voice'
-export type Preset = 'h264' | 'prores'
+export type MotionBlur = { samples: number; shutter: number; trail: number }
+export type SoundChoice = 'video' | 'file' | 'both' | 'off'
 export type Clip = {
   number: number
   output: string
@@ -48,8 +51,10 @@ export type Clip = {
   share: number
   note: string | null
   layers: Layer[]
+  blur: MotionBlur | null
+  files: string[]
 }
-export type Job = { id: number; made: boolean; name: string; map: string; preset: Preset; width: number; height: number; fps: number; clips: Clip[] }
+export type Job = { id: number; made: boolean; name: string; map: string; preset: string; width: number; height: number; fps: number; clips: Clip[] }
 export type State = {
   version: string
   settings: Settings
@@ -136,7 +141,7 @@ export function useMatch(demo?: number) {
 
 export function useVideo(job: number, clip: Clip) {
   const [address, setAddress] = useState<string>()
-  const ready = clip.state === 'ready'
+  const ready = clip.state === 'ready' && /\.(mp4|mov)$/.test(clip.name)
   useEffect(() => {
     if (ready) invoke<string>('video', { job, clip: clip.number }).then((file) => setAddress(convertFileSrc(file)), () => setAddress(undefined))
   }, [job, clip.number, ready])

@@ -50,7 +50,7 @@ cutout::Distances DistancesOf(const Layer &layer, const passes::Frame &f) {
     const passes::Pictures &p = f.Of(layer);
     const auto &depth = layer.kind == Kind::WorldDepth ? p.worldDepth : layer.weapon ? p.depth : p.depthWithoutWeapon;
     cutout::Distances distances = cutout::ToDistances(depth, f.nearest, f.farthest);
-    if (layer.kind == Kind::PlayersDepth) cutout::KeepPlayers(distances, p.figures, layer.weapon, f.farthest);
+    if (layer.kind == Kind::PlayersDepth) cutout::KeepPlayers(distances, f.plan.isBlurred ? p.figuresInMiddle : p.figures, layer.weapon, f.farthest);
     return distances;
 }
 
@@ -61,8 +61,12 @@ cutout::Bgra Gray(const cutout::Shades &shades) {
 }
 
 cutout::Bgra Opaque(const Layer &layer, const passes::Frame &f) {
-    if (const cutout::Bgra *made = f.MadeFor(layer)) return *made;
     const passes::Pictures &p = f.Of(layer);
+    if (const cutout::Bgra *made = f.MadeFor(layer)) {
+        cutout::Bgra picture = *made;
+        if (layer.hud) cutout::PutOver(cutout::CutHud(p.hud), picture);
+        return picture;
+    }
     switch (layer.kind) {
     case Kind::Clean: return layer.weapon ? layer.hud ? p.usual : p.clean : layer.hud ? p.withoutWeaponHud : p.withoutWeapon;
     case Kind::World: return layer.hud ? p.worldHud : p.world;
@@ -94,22 +98,17 @@ template <typename T> encoder::Picture Keep(std::vector<T> made) {
 
 }
 
-encoder::Preset PresetOf(const Layer &layer, encoder::Preset recording) {
-    if (layers::IsTransparent(layer)) return encoder::Preset::Transparent;
-    if (layers::IsDepth(layer.kind)) return layer.exr ? encoder::Preset::Exr : encoder::Preset::Gray;
-    return recording;
-}
-
-encoder::Picture ForFile(const Layer &layer, const passes::Frame &frame) {
-    if (layers::IsTransparent(layer)) {
+encoder::Picture ForFile(const Layer &layer, formats::Source source, const passes::Frame &frame) {
+    using formats::Source;
+    if (source == Source::Colors) return Keep(Opaque(layer, frame));
+    if (source == Source::Distances) return Keep(DistancesOf(layer, frame));
+    if (source == Source::Clear) {
         cutout::Straight picture = Transparent(layer, frame);
         if (layer.premultiplied) cutout::Premultiply(picture);
         return Keep(std::move(picture));
     }
-    if (!layers::IsDepth(layer.kind)) return Keep(Opaque(layer, frame));
-    if (layer.exr) return Keep(DistancesOf(layer, frame));
     cutout::Shades shades = cutout::ToShades(DistancesOf(layer, frame), layer);
-    cutout::ToVideoLevels(shades);
+    if (source == Source::Gray) cutout::ToVideoLevels(shades);
     return Keep(std::move(shades));
 }
 

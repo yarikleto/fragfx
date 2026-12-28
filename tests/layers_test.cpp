@@ -54,6 +54,14 @@ int main() {
     Works(list, "remove \"far away\"", "players record=off weapon=off background=green; depth");
     Works(list, "set players alpha premultiplied", "players record=off weapon=off background=green alpha=premultiplied; depth");
 
+    Works(list, "set players format prores4444,PNG", "players record=off format=prores4444,png weapon=off background=green alpha=premultiplied; depth");
+    Works(list, "set players format default", "players record=off weapon=off background=green alpha=premultiplied; depth");
+    Refused(list, "set players format a,,b", "'' is not the name of a format");
+    Refused(list, "set players format a,a", "twice");
+    Works(list, "set depth format png", "players record=off weapon=off background=green alpha=premultiplied; depth format=png");
+    Refused(list, "set depth as exr", "no other format");
+    Works(list, "set depth format default", "players record=off weapon=off background=green alpha=premultiplied; depth");
+
     for (const char *line : {"", "add", "add hud a b", "add hud \"\"", "remove", "remove a b", "move depth", "move depth 1 2", "set depth", "set depth far", "set depth far 1 2", "paint depth"})
         Refused(list, line, "");
     Refused(list, "add smoke", "clean, world, players, hud, mask, depth, world-depth, players-depth");
@@ -66,12 +74,12 @@ int main() {
     Refused(list, "move depth 0", "from 1 to 2");
     Refused(list, "move depth 3", "from 1 to 2");
     Refused(list, "move depth 1.5", "from 1 to 2");
-    Refused(list, "set players far 3000", "record, weapon, background, alpha");
+    Refused(list, "set players far 3000", "record, format, weapon, background, alpha");
     Refused(list, "set players background blue", "clear, black, white, green");
     Refused(list, "set depth weapon maybe", "off, on");
     Refused(list, "set depth far 0", "from 1 to 100000");
     Refused(list, "set depth far x", "from 1 to 100000");
-    Refused(list, "set players bloom off", "record, weapon, background, alpha");
+    Refused(list, "set players bloom off", "record, format, weapon, background, alpha");
     Refused(list, "set depth near 3000", "near must be smaller than far");
     Refused(list, "set depth curve round", "linear, log, inverse");
     for (int i = int(list.size()); i < int(kMost); i++) {
@@ -119,7 +127,7 @@ int main() {
     Works(list, "set clean effects /b.ini", "clean bloom=off effects=\"/b.ini\"");
     Works(list, "set clean effects off", "clean bloom=off");
     Works(list, "add mask", "clean bloom=off; mask");
-    Refused(list, "set mask effects /b.ini", "record, weapon");
+    Refused(list, "set mask effects /b.ini", "record, format, weapon");
     Refused(list, "set clean effects \"\"", "path of a preset");
     Expect("kinds with effects", HasEffects(Kind::Clean) && HasEffects(Kind::World) && !HasEffects(Kind::Players));
     list.clear();

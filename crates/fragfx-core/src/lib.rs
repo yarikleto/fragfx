@@ -8,6 +8,7 @@ pub mod killrules;
 pub mod layers;
 pub mod leftovers;
 pub mod matches;
+pub mod outputs;
 mod platform;
 pub mod render;
 pub mod settings;

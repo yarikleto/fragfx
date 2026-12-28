@@ -141,6 +141,36 @@ const std::string &EffectsMessage() {
     return message = "{\"effects\":{\"folders\":" + Join(effectdrawing::Folders(), Quote) + ",\"layers\":" + Join(with, WriteEffects) + "}}";
 }
 
+std::string WriteOutputs() {
+    const shutter::Blur &blur = recorder::BlurNow();
+    const std::string blurred = blur.IsOff() ? "null" : "{\"samples\":" + std::to_string(blur.samples) + ",\"shutter\":" + Number(blur.degrees) + ",\"trail\":" + Number(blur.trail) + "}";
+    const std::string own = Join(recorder::FormatsNow(), [](const formats::Format &format) {
+        return "{\"name\":" + Quote(format.name) + ",\"ending\":" + Quote(format.ending) + ",\"options\":" + Quote(formats::Write(format.options)) + "}";
+    });
+    return "{\"own\":" + own + ",\"blur\":" + blurred + ",\"sound\":" + Quote(outputs::SoundNames()[size_t(recorder::SoundNow())]) + "}";
+}
+
+std::string SetOutputs(const std::string &line) {
+    std::vector<std::string> parts;
+    std::istringstream in(line);
+    for (std::string part; std::getline(in, part, '|');) parts.push_back(part);
+    outputs::Sound sound = outputs::Sound::Video;
+    if (parts.size() < 2 || !outputs::ReadSound(parts[0], sound)) return "the sound must be one of: " + formats::Join(outputs::SoundNames()) + ".";
+    std::string error;
+    shutter::Blur blur;
+    if (parts[1] != "off") {
+        std::istringstream numbers(parts[1]);
+        if (!(numbers >> blur.samples >> blur.degrees >> blur.trail)) return "motion blur needs three numbers.";
+        if (!shutter::Check(blur, error)) return error + ".";
+    }
+    formats::List own;
+    for (size_t i = 2; i < parts.size(); i++)
+        if (!formats::Read(own, parts[i], error)) return error + ".";
+    if (const std::string problem = recorder::SetFormats(own); !problem.empty()) return problem;
+    recorder::SetBlur(blur);
+    return recorder::SetSound(sound);
+}
+
 std::string State() {
     const engine::Demo demo = engine::GetDemo();
     const camera::Status cam = camera::GetStatus();
@@ -160,7 +190,7 @@ std::string State() {
            Number(kills.ownSeconds) + ",\"rules\":" + Join(kills.rules, WriteOptions) + ",\"numbers\":\"" + killfeed::Numbers() +
            "\",\"layers\":" + Join(layering::Now(), WriteLayer) + ",\"shownLayer\":" + Quote(layering::Shown()) + ",\"drawings\":" +
            std::to_string(layers::Drawings(layering::Now())) + ",\"recording\":\"" + recording + "\",\"seconds\":" + Number(recorder::IsIdle() ? 0 : recorder::Seconds()) +
-           ",\"variables\":" + Quote(looks::Write(recorder::VariablesNow())) + ",\"picking\":" + YesNo(layering::WaitsForClick()) + "}}";
+           ",\"outputs\":" + WriteOutputs() + ",\"variables\":" + Quote(looks::Write(recorder::VariablesNow())) + ",\"picking\":" + YesNo(layering::WaitsForClick()) + "}}";
 }
 
 std::string KillsMessage() {
@@ -275,6 +305,8 @@ std::string Special(Client &c, long number, const std::string &line) {
             if (!layers::Read(list, layer, error)) return error + ".";
         layering::Set(list, error, verb == "@layers" ? layering::From::User : layering::From::Before);
         return error;
+    } else if (verb == "@outputs") {
+        return SetOutputs(rest());
     } else if (verb == "@effect-folders") {
         std::vector<std::string> folders;
         std::istringstream all(rest());
@@ -306,9 +338,12 @@ std::string Special(Client &c, long number, const std::string &line) {
         c.kills.clear(), c.sounds.clear();
     } else if (verb == "@record") {
         recorder::Settings settings;
-        words >> settings.fps >> settings.slow >> settings.preset >> settings.crf;
+        std::string names;
+        words >> settings.fps >> settings.slow >> names >> settings.files.crf;
+        if (!formats::ReadNames(names, settings.files.formats, error)) return error + ".";
         const engine::Demo demo = engine::GetDemo();
         if (!demo.playing || !demo.inGame) return "play a demo first.";
+        settings.blur = recorder::BlurNow(), settings.sound = recorder::SoundNow();
         if (!recorder::Begin(rest(), settings, false, error)) return error;
         recorder::PlayDemoAtStart();
         g_recordingFor = c.connection;
