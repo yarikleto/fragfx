@@ -24,7 +24,7 @@ std::string CmdVersion(const sdk::CCommand &) {
     return "";
 }
 
-using Function = std::string (*)(const sdk::CCommand &); // returns the problem
+using Function = std::string (*)(const sdk::CCommand &);
 
 const struct { const char *name, *help; Function run; } kCommands[] = {
     {"afx_version", "Shows the FragFX version and hook status.", CmdVersion},
@@ -74,7 +74,7 @@ bool Split(const std::string &line, sdk::CCommand &args) {
     }
     return true;
 }
-} // namespace
+}
 
 namespace console {
 
@@ -103,7 +103,6 @@ bool Init() {
     sdk::ConCommandBase::dllId = sdk::VCall<int>(cvar, sdk::kAllocateDLLIdentifier);
 
     for (auto &c : kCommands) {
-        // Intentionally leaked: the engine keeps pointers to it until process exit.
         auto *command = new Command(c.name, c.help, c.run);
         sdk::VCall<void>(cvar, sdk::kRegisterConCommand, static_cast<sdk::ConCommandBase *>(command), 0);
         if (sdk::VCall<void *>(cvar, sdk::kFindCommand, c.name) != command) {
@@ -125,4 +124,4 @@ bool Run(const std::string &line, std::string &problem) {
     return false;
 }
 
-} // namespace console
+}

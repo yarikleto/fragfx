@@ -1,4 +1,3 @@
-// What the running game shows. It changes many times a second, so each part of the page takes only what it needs.
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useSyncExternalStore } from 'react'
@@ -7,18 +6,14 @@ import type { Layer } from './Layers'
 import type { Hit } from './Looks'
 
 export type StoredView = { position: [number, number, number]; angles: [number, number, number]; fov: number }
-/** The tick can lie between two. */
 export type Point = StoredView & { tick: number; selected?: boolean }
 export type Part = 'position' | 'angles' | 'fov'
-/** What is missing is as usual: curved, hold, no offset. */
-export type CameraPath = { points: Point[]; smooth?: Partial<Record<Part, 'curve' | 'line'>>; hold?: boolean; /** In ticks. */ offset?: number }
+export type CameraPath = { points: Point[]; smooth?: Partial<Record<Part, 'curve' | 'line'>>; hold?: boolean; offset?: number }
 export const noPath: CameraPath = { points: [] }
-/** One of afx_cam set. Those with choices are no numbers. */
 export type FlightSetting = { name: string; value: string; usual: boolean; least?: number; most?: number; choices?: [string, string] }
 export type Range = [number, number]
-/** Names and values, as the page of afx_killfeed describes them. */
 export type KillOptions = [string, string][]
-type Person = { number: number; /** SteamID64, or 0 for bots. */ player: string; name: string } | null
+type Person = { number: number; player: string; name: string } | null
 export type SeenKill = { id: number; tick: number; killer: Person; victim: Person; helper: Person; weapon: string; icons: string[]; shown: boolean; rule: number }
 export type HeardSound = { name: string; muted: boolean }
 export type StudioState = {
@@ -36,15 +31,12 @@ export type StudioState = {
     angles: [number, number, number]
     fov: number
     speed: number
-    drawing?: { on: boolean; axes: boolean; cameras: boolean; /** Their height, 0 for none. */ numbers: number }
+    drawing?: { on: boolean; axes: boolean; cameras: boolean; numbers: number }
     watched: string
     hud: Hud | ''
-    /** SteamID64 of the only player whose kills are shown, or 0. */
     kills: string
     keep: boolean
-    /** SteamID64 of the player whose kills are marked, or 0. */
     mark: string
-    /** 0: as the game has it. */
     killSeconds: number
     ownKillSeconds: number
     rules: KillOptions[]
@@ -52,14 +44,11 @@ export type StudioState = {
     muted: Sound[]
     mutedNames: string[]
     layers: Layer[]
-    /** The name of a layer, all or none. */
     shownLayer: string
     drawings: number
     recording: string
     seconds: number
-    /** For recordings: name=value,... or none. */
     variables: string
-    /** The next click in the game's window picks what is there. */
     picking: boolean
   }
   path: CameraPath
@@ -67,8 +56,7 @@ export type StudioState = {
   flight: FlightSetting[] | null
   range: Range | null
   canUndo: boolean
-  recorded: { seconds: number; problem: string | null; /** The video and its layers. After a problem, what there is of them. */ files: string[] } | null
-  /** Only while they are watched. */
+  recorded: { seconds: number; problem: string | null; files: string[] } | null
   kills: SeenKill[] | null
   sounds: HeardSound[] | null
   picked: { layer: string; hits: Hit[] } | null
@@ -108,7 +96,6 @@ function keepSame<T extends object>(old: T, now: T, parts: (keyof T)[]) {
   for (const part of parts) if (JSON.stringify(old[part]) === JSON.stringify(now[part])) now[part] = old[part]
 }
 const show = (state: StudioState) => {
-  // Parts that stayed the same must stay the same object, or everything would be drawn again.
   if (current) {
     keepSame(current, state, ['path', 'views', 'flight', 'range', 'recorded', 'kills', 'sounds', 'picked'])
     keepSame(current.game, state.game, ['muted', 'mutedNames', 'rules', 'layers', 'position', 'angles'])
@@ -136,7 +123,6 @@ export function studio(action: Action): Promise<boolean> {
 }
 
 let lastStep = Date.now()
-/** Changes of the path with the same step are undone together. */
 export const newStep = () => ++lastStep
 
 type Line = { now: Promise<boolean>; next?: Action; later?: Promise<boolean> }
@@ -148,7 +134,6 @@ function begin(key: string, action: Action) {
   return line.now
 }
 
-/** For sliders and dragging: while one change is on its way, only the newest of the next ones is kept. Tells whether it, or the one in its place, was taken. */
 export function studioLatest(key: string, action: Action): Promise<boolean> {
   const line = lines.get(key)
   if (!line) return begin(key, action)
@@ -160,7 +145,6 @@ export function studioLatest(key: string, action: Action): Promise<boolean> {
   }))
 }
 
-/** The last of such changes. It takes the place of one that still waits, and is done when the promise is. */
 export function studioFinish(key: string, action: Action) {
   const line = lines.get(key)
   if (line) line.next = undefined

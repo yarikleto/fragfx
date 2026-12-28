@@ -1,9 +1,7 @@
-//! What happened in a demo: rounds, score, players and kills.
 use crate::demo::{Contents, Demo, Event};
 use serde::Serialize;
 use std::collections::HashMap;
 
-/// `reason` of the round end that the game sends when enough players have joined.
 const GAME_COMMENCING: i64 = 16;
 
 #[derive(Serialize, Clone, Debug)]
@@ -12,7 +10,6 @@ pub struct Match {
     pub map: String,
     pub ticks: i64,
     pub tickrate: f64,
-    /// False if the end of the file is missing or damaged.
     pub complete: bool,
     pub players: Vec<Player>,
     pub rounds: Vec<Round>,
@@ -31,9 +28,7 @@ pub enum Side {
 #[serde(rename_all = "camelCase")]
 pub struct Player {
     pub name: String,
-    /// SteamID64 in quotes, as in job files. None for a bot.
     pub steam_id: Option<String>,
-    /// The side on which the player's team began. Teams change sides, so this is what tells them apart.
     pub team: Option<Side>,
     pub kills: usize,
 }
@@ -43,39 +38,30 @@ pub struct Player {
 pub struct Round {
     pub number: usize,
     pub start: i64,
-    /// When it was decided.
     pub end: i64,
-    /// When the next one starts, or the end of the demo.
     pub until: i64,
-    /// None if the demo ends before that.
     pub winner: Option<Side>,
-    /// Won rounds of the team that began as T, and of the other one.
     pub score: [u32; 2],
 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Kill {
-    /// Position in `rounds`.
     pub round: usize,
     pub tick: i64,
-    /// Positions in `players`.
     pub killer: usize,
     pub victim: usize,
     pub killer_side: Option<Side>,
     pub victim_side: Option<Side>,
     pub weapon: String,
     pub headshot: bool,
-    /// When the killer dies in this round. This can be before the kill, for example with a grenade.
     pub killer_death: Option<i64>,
 }
 
-/// The kills of one player in one round.
 #[derive(Serialize, Clone, PartialEq, Debug)]
 pub struct Moment {
     pub round: usize,
     pub player: usize,
-    /// Positions in `kills`.
     pub kills: Vec<usize>,
 }
 
@@ -92,13 +78,11 @@ impl Side {
         if self == Side::T { Side::Ct } else { Side::T }
     }
 
-    /// The team that is on this side, or the side of this team. `swapped`: the teams are not on their first sides.
     fn swap_if(self, swapped: bool) -> Side {
         if swapped { self.other() } else { self }
     }
 }
 
-/// What the events say, in their order. Players are user numbers, which change when somebody connects again.
 #[derive(Clone, Debug)]
 enum Note {
     MatchStart,
@@ -153,17 +137,13 @@ impl Match {
     }
 }
 
-/// A round while it is put together. `first` and `last` are positions in the notes.
 struct Part {
     first: usize,
     start: i64,
-    /// Position and time of its end, and who won.
     end: Option<(usize, i64, Side)>,
-    /// Positions of the deaths.
     deaths: Vec<usize>,
 }
 
-/// Only the rounds that count: not the warmup, and not what was played before the match was started again.
 fn find_rounds(notes: &[(i64, Note)]) -> Vec<Part> {
     let new = |first, start| Part { first, start, end: None, deaths: Vec::new() };
     let mut rounds: Vec<Part> = Vec::new();
@@ -177,18 +157,17 @@ fn find_rounds(notes: &[(i64, Note)]) -> Vec<Part> {
                 }
                 rounds = vec![new(at, *tick)];
             }
-            // Whatever follows is the next match or its warmup.
             Note::MatchEnd => break,
             Note::RoundStart => {
                 if open {
-                    rounds.pop(); // started again without an end
+                    rounds.pop();
                 }
                 rounds.push(new(at, *tick));
             }
             Note::RoundEnd { winner, reason } => {
                 if !open {
                     let start = rounds.last().map_or(0, |r| r.end.map_or(0, |e| e.1));
-                    rounds.push(new(at, start)); // its start is not in the demo
+                    rounds.push(new(at, start));
                 }
                 match Side::new(*winner).filter(|_| *reason != GAME_COMMENCING) {
                     Some(winner) => rounds.last_mut().expect("just added").end = Some((at, *tick, winner)),
@@ -197,14 +176,13 @@ fn find_rounds(notes: &[(i64, Note)]) -> Vec<Part> {
             }
             Note::Death { .. } => {
                 if rounds.is_empty() {
-                    rounds.push(new(0, 0)); // the demo begins during a round
+                    rounds.push(new(0, 0));
                 }
                 rounds.last_mut().expect("just added").deaths.push(at);
             }
             Note::Team { .. } | Note::Spawn { .. } => {}
         }
     }
-    // A match that was only started again at the end of the demo has not replaced the one before.
     if !rounds.iter().any(|r| r.end.is_some()) && !before_restart.is_empty() {
         rounds = before_restart;
     }
@@ -214,9 +192,7 @@ fn find_rounds(notes: &[(i64, Note)]) -> Vec<Part> {
     rounds
 }
 
-/// Who was on which side at what time.
 struct Sides {
-    /// For each player: positions in the notes from which on they were on a side, or on none.
     changes: Vec<Vec<(usize, Option<Side>)>>,
 }
 
@@ -226,7 +202,6 @@ impl Sides {
         for (at, (_, note)) in notes.iter().enumerate() {
             let (user, before, now) = match *note {
                 Note::Team { user, new, old } => (user, Side::new(old), Side::new(new)),
-                // Demos often begin after everybody has joined, so the first news about a player is often late.
                 Note::Spawn { user, team } => (user, Side::new(team), Side::new(team)),
                 _ => continue,
             };
@@ -245,7 +220,6 @@ impl Sides {
     }
 }
 
-/// Everybody once, also those who connected several times.
 struct People {
     list: Vec<Player>,
     by_user: HashMap<i64, usize>,
@@ -263,7 +237,7 @@ impl People {
                 people.list.push(Player { name: String::new(), steam_id: steam_id.clone(), team: None, kills: 0 });
                 people.list.len() - 1
             });
-            people.list[at].name = player.name.clone(); // the newest one
+            people.list[at].name = player.name.clone();
             people.by_user.insert(user, at);
         }
         people
@@ -276,7 +250,7 @@ fn build(demo: &Demo, notes: &[(i64, Note)], contents: &Contents) -> Match {
         if let Note::Death { user, killer, .. } = note {
             for user in [user, killer].into_iter().filter(|u| **u != 0) {
                 people.by_user.entry(*user).or_insert_with(|| {
-                    let name = format!("Player {user}"); // the demo does not say who this is
+                    let name = format!("Player {user}");
                     people.list.push(Player { name, steam_id: None, team: None, kills: 0 });
                     people.list.len() - 1
                 });
@@ -287,7 +261,6 @@ fn build(demo: &Demo, notes: &[(i64, Note)], contents: &Contents) -> Match {
     let parts = find_rounds(notes);
     let everybody = 0..people.list.len();
 
-    // A round is looked at when it ends: at its start, some players may not have changed sides yet.
     let last_note = |p: &Part| p.end.map(|e| e.0).or(p.deaths.last().copied()).unwrap_or(p.first);
     let mut swapped = vec![false; parts.len()];
     for i in 1..parts.len() {
@@ -304,7 +277,6 @@ fn build(demo: &Demo, notes: &[(i64, Note)], contents: &Contents) -> Match {
         })
         .collect();
 
-    // (round, position in the notes, victim, killer)
     let mut deaths = Vec::new();
     for (round, part) in parts.iter().enumerate() {
         for &at in &part.deaths {
@@ -312,7 +284,6 @@ fn build(demo: &Demo, notes: &[(i64, Note)], contents: &Contents) -> Match {
             deaths.push((round, at, people.by_user[user], people.by_user.get(killer).copied()));
         }
     }
-    // Those about whom the demo says nothing are on the other side than the players they fought.
     let mut learned = true;
     while learned {
         learned = false;
@@ -381,7 +352,6 @@ fn build(demo: &Demo, notes: &[(i64, Note)], contents: &Contents) -> Match {
     Match { map, ticks, tickrate, complete: contents.complete, players, rounds, kills, moments }
 }
 
-/// The name that players know.
 fn weapon_name(name: &str) -> String {
     let known = match name.strip_suffix("_off").unwrap_or(name) {
         "ak47" => "AK-47",
@@ -435,7 +405,6 @@ mod tests {
     use super::*;
     use crate::demo;
 
-    /// A match of two against two: users 1 and 2 begin as T, 3 and 4 as CT.
     struct Story {
         notes: Vec<(i64, Note)>,
         players: HashMap<i64, demo::Player>,
@@ -511,9 +480,7 @@ mod tests {
         assert_eq!(m.rounds.iter().map(|r| (r.number, r.score)).collect::<Vec<_>>(), [(1, [1, 0]), (2, [1, 1])]);
         assert_eq!(m.kills.len(), 2);
 
-        // Nothing was played after this start, so the match before it is still the one to show.
         assert_eq!(story.note(Note::MatchStart).end().rounds.len(), 2);
-        // After the end, the server warms up for the next match.
         story.round(T, &[]).note(Note::MatchEnd).note(Note::MatchStart).round(CT, &[(1, 3)]);
         assert_eq!(story.end().rounds.len(), 1);
     }
@@ -527,10 +494,10 @@ mod tests {
 
     #[test]
     fn teams_keep_their_score_when_they_change_sides() {
-        let mut story = Story::new(); // as in most demos, the first news about the teams comes at half-time
+        let mut story = Story::new();
         story.note(Note::MatchStart).kill(1, 3).note(Note::RoundEnd { winner: T, reason: 9 });
         story.swap(&[(1, CT), (2, CT), (3, T), (4, T)]).round(CT, &[(1, 3)]);
-        story.swap(&[(1, T), (2, T), (3, CT), (4, CT)]).round(CT, &[(3, 1)]).round(CT, &[(4, 1)]); // overtime
+        story.swap(&[(1, T), (2, T), (3, CT), (4, CT)]).round(CT, &[(3, 1)]).round(CT, &[(4, 1)]);
         let m = story.end();
         assert_eq!(m.rounds.last().unwrap().score, [2, 2]);
         assert_eq!(m.players.iter().map(|p| p.team).collect::<Vec<_>>(), [TERROR, TERROR, COUNTER, COUNTER]);
@@ -542,7 +509,7 @@ mod tests {
         let mut story = Story::new();
         story.note(Note::MatchStart).kill(3, 1).kill(2, 3).note(Note::RoundEnd { winner: CT, reason: 9 });
         assert_eq!(sides(&story.end()), [(None, None), (None, None)]);
-        story.note(Note::Spawn { user: 1, team: T }); // the others follow from who fought whom
+        story.note(Note::Spawn { user: 1, team: T });
         assert_eq!(sides(&story.end()), [(COUNTER, TERROR), (TERROR, COUNTER)]);
     }
 
@@ -557,7 +524,7 @@ mod tests {
     #[test]
     fn a_demo_can_begin_and_end_during_a_round() {
         let mut story = Story::with_teams();
-        story.kill(1, 3).note(Note::RoundEnd { winner: T, reason: 9 }).kill(1, 4); // the last kill comes after the end
+        story.kill(1, 3).note(Note::RoundEnd { winner: T, reason: 9 }).kill(1, 4);
         story.note(Note::RoundStart).kill(3, 1);
         let m = story.end();
         assert_eq!(m.rounds.iter().map(|r| r.winner).collect::<Vec<_>>(), [TERROR, None]);
@@ -616,7 +583,6 @@ mod tests {
             let reference: serde_json::Value = serde_json::from_slice(&reference).unwrap();
             assert_eq!(serde_json::json!(kills), reference["kills"]);
             assert_eq!(serde_json::Value::from_iter(rounds), reference["rounds"]);
-            // The reference has the score by side, and FragFX by team.
             let mut score = m.rounds.last().unwrap().score.map(u64::from);
             let mut expected = ["ct", "t"].map(|side| reference["score"][side].as_u64().unwrap());
             score.sort_unstable();

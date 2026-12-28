@@ -1,4 +1,3 @@
-//! The menu bar of macOS. It is the usual one, but Quit asks first while clips are rendered.
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Usual, Submenu};
 use tauri::{AppHandle, Result, Wry};
 
@@ -21,7 +20,6 @@ pub fn create(handle: &AppHandle) -> Result<Menu<Wry>> {
             &quit,
         ],
     )?;
-    // Without this menu, copy and paste do not work in the text fields.
     let edit = Submenu::with_items(
         handle,
         "Edit",

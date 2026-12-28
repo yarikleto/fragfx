@@ -1,4 +1,3 @@
-//! Turns chosen kills into the clips of a job.
 use crate::demo::Demo;
 use crate::job::{self, Clip, Job, Look, View};
 use crate::layers::{self, Layer};
@@ -8,26 +7,21 @@ use crate::settings::ClipSettings;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-/// Clips of one player with less than this between them become one.
-const SHORTEST_GAP: f64 = 4.0; // seconds
+const SHORTEST_GAP: f64 = 4.0;
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Planned {
-    /// Without folder and ending.
     pub name: String,
     pub start: i64,
     pub end: i64,
     pub kills: usize,
-    /// Length of the video in seconds.
     pub seconds: f64,
-    /// For how many of these seconds the player is dead, so that the game shows somebody else.
     pub dead: Option<f64>,
     #[serde(skip)]
     account: u32,
 }
 
-/// The clips for these kills, given by their positions in the match.
 pub fn plan(m: &Match, kills: &[usize], settings: &ClipSettings) -> Vec<Planned> {
     let ticks = |seconds: f64| (seconds * m.tickrate).round() as i64;
     let (before, after) = (ticks(settings.before.clamp(0.0, 60.0)), ticks(settings.after.clamp(0.0, 60.0)));
@@ -35,7 +29,6 @@ pub fn plan(m: &Match, kills: &[usize], settings: &ClipSettings) -> Vec<Planned>
     kills.sort_by_key(|k| (k.killer, k.tick));
     kills.dedup_by_key(|k| (k.killer, k.victim, k.tick));
 
-    // (its last kill, start, end, number of kills)
     let mut parts: Vec<(&Kill, i64, i64, usize)> = Vec::new();
     for kill in kills {
         let round = &m.rounds[kill.round];
@@ -56,7 +49,7 @@ pub fn plan(m: &Match, kills: &[usize], settings: &ClipSettings) -> Vec<Planned>
     let slow = settings.slow as f64;
     let clips = parts.into_iter().filter(|p| p.1 < p.2).filter_map(|(kill, start, end, kills)| {
         let player = &m.players[kill.killer];
-        let steam_id = player.steam_id.as_deref()?; // the game finds a player only by this
+        let steam_id = player.steam_id.as_deref()?;
         let death = kill.killer_death.filter(|d| *d < end);
         Some(Planned {
             name: format!("r{:02}_{}_{kills}k", m.rounds[kill.round].number, in_file_name(&player.name, steam_id)),
@@ -71,7 +64,6 @@ pub fn plan(m: &Match, kills: &[usize], settings: &ClipSettings) -> Vec<Planned>
     clips.collect()
 }
 
-/// Without what file names cannot have on some system, and without the quotes that jobs refuse.
 fn in_file_name(name: &str, otherwise: &str) -> String {
     let allowed = |c: &char| !c.is_control() && !r#"/\:*?"<>|"#.contains(*c);
     let name: String = name.chars().filter(allowed).take(40).collect();
@@ -79,30 +71,25 @@ fn in_file_name(name: &str, otherwise: &str) -> String {
     if name.is_empty() { otherwise.into() } else { name.into() }
 }
 
-/// This path, or with a number if it is taken.
 fn free(folder: &Path, name: &str, ending: &str, taken: impl Fn(&Path) -> bool) -> PathBuf {
     let names = (1..).map(|n| if n == 1 { format!("{name}{ending}") } else { format!("{name} {n}{ending}") });
     names.map(|n| folder.join(n)).find(|p| !taken(p)).expect("there is always another number")
 }
 
-/// Where the clips of a demo go.
 fn folder(demo: &Demo, settings: &ClipSettings) -> PathBuf {
     let name = demo.path.file_stem().unwrap_or_default().to_string_lossy();
     settings.folder().join(in_file_name(&name, "demo"))
 }
 
 impl ClipSettings {
-    /// The folder that is really used, also when none was chosen.
     pub fn folder(&self) -> PathBuf {
         self.folder.clone().unwrap_or_else(|| platform::videos_dir().join("FragFX"))
     }
 
-    /// None for formats that have no choice.
     pub fn quality(&self) -> Option<i64> {
         (self.preset == "h264").then_some(self.crf)
     }
 
-    /// How a clip looks and sounds with these settings.
     pub fn look(&self, view: &View) -> Result<Look, String> {
         let mut look = Look { hud: job::hud(&self.hud)?, mute: self.sounds()?, ..Look::default() };
         look.game_settings = job::game_settings(&self.game_settings)?;
@@ -112,8 +99,6 @@ impl ClipSettings {
         Ok(look)
     }
 
-    /// Passes what has changed since `before` on to a clip that was made earlier. The HUD and the layers are
-    /// chosen for each clip.
     pub fn update(&self, before: &ClipSettings, look: &mut Look, view: &View) -> Result<(), String> {
         if (self.own_kills, self.keep_kills) != (before.own_kills, before.keep_kills) {
             self.choose_kills(look, view);
@@ -147,7 +132,6 @@ pub struct Part {
     pub look: Look,
 }
 
-/// The view of the player that the game shows now, if it shows one.
 pub fn view_of(player: &str) -> Option<View> {
     job::account(player).map(View::Player)
 }
@@ -165,7 +149,6 @@ fn name_of_part(m: &Match, tick: i64, view: &View) -> String {
     format!("r{round:02}_{what}")
 }
 
-/// A free name for a video that is recorded by hand with these layers, with its folder. `known`: files of clips.
 pub fn recording(
     m: &Match,
     demo: &Demo,
@@ -187,7 +170,6 @@ fn made_folder(demo: &Demo, settings: &ClipSettings) -> Result<PathBuf, String> 
     Ok(folder)
 }
 
-/// A list of clips that FragFX has made, and its file.
 #[derive(Clone)]
 pub struct Made {
     pub job: Job,
@@ -195,7 +177,6 @@ pub struct Made {
 }
 
 impl Made {
-    /// An empty list with these settings, and a name for its file that is not taken.
     pub fn new(demo: &Demo, settings: &ClipSettings) -> Result<Made, String> {
         let folder = made_folder(demo, settings)?;
         let name = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -212,7 +193,6 @@ impl Made {
         Ok(Made { job, file: free(&folder, &name, ".json", |p| p.exists()) })
     }
 
-    /// Whether new clips of this demo with these settings belong into this list.
     pub fn fits(&self, demo: &Demo, settings: &ClipSettings) -> bool {
         let job = &self.job;
         job.demo.path == demo.path
@@ -239,7 +219,6 @@ impl Made {
         Ok(())
     }
 
-    /// Adds a part of the demo that is chosen by hand.
     pub fn add_part(&mut self, m: &Match, part: Part, settings: &ClipSettings) -> Result<(), String> {
         let start = part.start.max(job::earliest_start(m.tickrate));
         let end = part.end.min(m.ticks);
@@ -258,10 +237,8 @@ impl Made {
         Ok(())
     }
 
-    /// Adds a clip that may come from another list. It gets a place in the folder of this one.
     pub fn take(&mut self, mut clip: Clip) {
         let folder = self.file.parent().unwrap_or(Path::new("/"));
-        // Not file_stem: a player's name can have a dot in it.
         let name = clip.output.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let name = job::without_ending(&name);
         let known: Vec<_> = self.job.clips.iter().flat_map(Clip::files).map(|file| job::same_file(&file)).collect();
@@ -281,7 +258,6 @@ mod tests {
 
     const RATE: i64 = 128;
 
-    /// Two rounds of 100 seconds, the first one from second 10 on. Kills: (player, second, second of the killer's death).
     fn sample(kills: &[(usize, i64, Option<i64>)]) -> Match {
         let player = |name: &str, id: Option<&str>| Player {
             name: name.into(),
@@ -336,7 +312,6 @@ mod tests {
 
     #[test]
     fn kills_close_together_share_a_clip() {
-        // The first clip would end at 52; the next one would start 3 seconds later, and the last one 4 seconds later.
         let m = sample(&[(0, 50, None), (0, 58, None), (0, 67, None)]);
         assert_eq!(times(&m, &settings(3.0, 2.0)), [(47, 60, 2), (64, 69, 1)]);
     }
@@ -358,7 +333,7 @@ mod tests {
         m.rounds[0].start = 0;
         let clips = plan(&m, &[0], &settings(10.0, 1.0));
         assert_eq!(clips[0].start, job::earliest_start(128.0));
-        assert_eq!(plan(&m, &[1], &settings(10.0, 1.0)), []); // over before the game can record
+        assert_eq!(plan(&m, &[1], &settings(10.0, 1.0)), []);
     }
 
     #[test]
@@ -366,7 +341,7 @@ mod tests {
         let m = sample(&[(0, 50, None), (0, 51, None), (1, 60, None), (2, 70, None), (3, 80, None)]);
         let clips = plan(&m, &[0, 1, 2, 3, 4], &settings(1.0, 1.0));
         let names: Vec<_> = clips.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["r01_kolt_2k", "r01_w Том_1k", "r01_76561198000000003_1k"]); // and nothing for the bot
+        assert_eq!(names, ["r01_kolt_2k", "r01_w Том_1k", "r01_76561198000000003_1k"]);
     }
 
     #[test]

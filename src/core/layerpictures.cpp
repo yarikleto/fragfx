@@ -8,7 +8,6 @@ namespace {
 using layers::Kind;
 using layers::Layer;
 
-// Layers of the same frame share what takes long to work out.
 struct Shared {
     struct Scene {
         bool has[2] = {}, hasCut[2] = {};
@@ -61,7 +60,6 @@ cutout::Bgra Gray(const cutout::Shades &shades) {
     return picture;
 }
 
-// Without transparency.
 cutout::Bgra Opaque(const Layer &layer, const passes::Frame &f) {
     const passes::Pictures &p = f.Of(layer.look);
     switch (layer.kind) {
@@ -93,7 +91,7 @@ template <typename T> encoder::Picture Keep(std::vector<T> made) {
     return {{kept, kept->data()}, kept->size() * sizeof(T)};
 }
 
-} // namespace
+}
 
 encoder::Preset PresetOf(const Layer &layer, encoder::Preset recording) {
     if (layers::IsTransparent(layer)) return encoder::Preset::Transparent;
@@ -125,7 +123,7 @@ const cutout::Bgra &ForWindow(const layers::List &list, const passes::Frame &fra
         else one = Opaque(list[place], frame);
         if (columns == 1) break;
         const size_t w = width / columns, h = height / columns, left = place % columns * w, top = place / columns * h;
-        for (size_t y = 0; y < h; y++) // the bottom row comes first
+        for (size_t y = 0; y < h; y++)
             for (size_t x = 0; x < w; x++)
                 memcpy(&all[((height - 1 - top - y) * width + left + x) * 4], &one[((height - 1 - y * columns) * width + x * columns) * 4], 4);
     }
@@ -133,4 +131,4 @@ const cutout::Bgra &ForWindow(const layers::List &list, const passes::Frame &fra
     return shown;
 }
 
-} // namespace layerpictures
+}

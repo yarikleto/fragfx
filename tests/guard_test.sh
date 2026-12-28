@@ -1,5 +1,4 @@
 #!/bin/bash
-# Checks that the library refuses to load into the real game without -insecure. Never opens the game window.
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$GAME_DIR" || exit 1
 out=$(DYLD_LIBRARY_PATH="$GAME_DIR/bin:$GAME_DIR/bin/osx64" DYLD_INSERT_LIBRARIES="$ROOT/build/libafx.dylib" \

@@ -43,14 +43,12 @@ bool IsWeapon(const std::string &name, const char *others) {
     });
 }
 
-// `!` in front turns a condition around.
 bool TakeNot(std::string &value) {
     const bool negated = value[0] == '!';
     if (negated) value.erase(0, 1);
     return negated;
 }
 
-// What the value must be, or an empty text if it is fine.
 std::string Refuse(Type type, std::string value) {
     Who who;
     double seconds;
@@ -128,7 +126,6 @@ bool Matches(const Options &rule, const Kill &kill, const Find &find) {
     return true;
 }
 
-// The prefix is what stands before the names of players, weapon and icons: "set-" in rules, nothing in made-up kills.
 void Take(const Options &options, const std::string &prefix, const Find &find, Change &change) {
     for (const auto &[name, value] : options) {
         for (int r = 0; r < kRoles; r++) {
@@ -147,7 +144,7 @@ void Take(const Options &options, const std::string &prefix, const Find &find, C
     }
 }
 
-} // namespace
+}
 
 bool ReadWho(const std::string &text, Who &who) {
     auto number = [&](size_t from, size_t most) {
@@ -216,4 +213,4 @@ bool MakeUp(const Options &fake, const Find &find, Change &kill, std::string &er
     return true;
 }
 
-} // namespace killrules
+}

@@ -1,4 +1,3 @@
-// The home page. Its glass comes from ui/; everything else is plain markup styled in style.css.
 import { withBase } from 'vitepress'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { GlassButton } from '../../../ui/liquid-glass/glass-button'
@@ -41,10 +40,8 @@ const features = [
 
 const href = (path: string) => (path.startsWith('/') ? withBase(path) : path)
 
-// Light around the clip in the colors of its current picture: a tiny copy of the video, blurred by the style.
 function glow(canvas: HTMLCanvasElement, video: HTMLVideoElement) {
   const ctx = canvas.getContext('2d')!
-  // The same part of the picture that `object-fit: cover` shows in the clip.
   const draw = (source: CanvasImageSource, width: number, height: number) => {
     const shape = video.clientWidth / video.clientHeight
     const w = Math.min(width, height * shape)
@@ -56,7 +53,7 @@ function glow(canvas: HTMLCanvasElement, video: HTMLVideoElement) {
   const follow = (now: number) => {
     if (now - last > 80) {
       last = now
-      ctx.globalAlpha = 0.25 // blend into the picture before, so that the light changes softly
+      ctx.globalAlpha = 0.25
       draw(video, video.videoWidth, video.videoHeight)
     }
     request = video.requestVideoFrameCallback(follow)
@@ -73,14 +70,13 @@ function glow(canvas: HTMLCanvasElement, video: HTMLVideoElement) {
   }
 }
 
-// A clip that was recorded with the tool, with a lens that floats over it.
 function Clip({ light }: { light: RefObject<HTMLCanvasElement | null> }) {
   const video = useRef<HTMLVideoElement>(null)
   useEffect(() => glow(light.current!, video.current!), [light])
   useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    video.current!.muted = true // browsers only start silent videos by themselves
-    video.current!.play().catch(() => {}) // the picture stays when the browser says no
+    video.current!.muted = true
+    video.current!.play().catch(() => {})
   }, [])
   return (
     <div className="clip" aria-hidden="true">

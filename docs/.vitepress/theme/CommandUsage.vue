@@ -1,10 +1,8 @@
 <script setup>
-// Shows how a command is typed. `usage` is the list at the top of its page in docs/commands/, or in docs/commands/hlae/.
 import { withBase } from 'vitepress'
 
 defineProps({ name: String, usage: Array })
 
-// "start <file> [h264|prores]" -> words, values to fill in, and optional values. Brackets inside brackets stay together.
 function parse(args = '') {
   const parts = []
   let depth = 0
@@ -25,7 +23,6 @@ function parse(args = '') {
     const inner = optional ? part.slice(1, -1) : part
     const choices = /[()[\]]/.test(inner) ? [inner] : inner.split('|')
     const kind = optional ? 'optional' : /[<([]/.test(inner) ? 'value' : 'word'
-    // <file> -> file, but "x<id>" and "<name>=<value>" keep their brackets
     return { kind, choices: choices.map((c) => c.replace(/^<([^<>]*)>$/, '$1')) }
   })
 }

@@ -1,4 +1,3 @@
-// The list of layers and what the game has to draw for it, without the game.
 #include "../src/core/layers.h"
 #include "../src/core/materials.h"
 #include "../src/core/text.h"
@@ -160,7 +159,7 @@ int main() {
     for (const char *line : {"clean", "hud record=off", "world"}) Read(some, line, error);
     Expect("layers only for looking at are not drawn for a recording", Drawings(some) == 2 && Recorded(some).size() == 2 && Drawings({some[1]}) == 1);
     using materials::Class;
-    const struct { const char *name, *group, *shader; Class expected; } kMaterials[] = { // as the game has them
+    const struct { const char *name, *group, *shader; Class expected; } kMaterials[] = {
         {"buildings/trim10", "World textures", "LightmappedGeneric", Class::World},
         {"effects/metalrail011a", "World textures", "LightmappedGeneric", Class::World},
         {"models/props/de_vertigo/fanblade", "Model textures", "VertexLitGeneric", Class::World},

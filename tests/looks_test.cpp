@@ -1,4 +1,3 @@
-// Rules, variables and parts of the picture, without the game.
 #include "../src/core/looks.h"
 #include "../src/core/text.h"
 #include <cstdio>
@@ -120,7 +119,7 @@ int main() {
     Expect("rules for players only", KeepsWorld(look({"player=watched", "team=t look=hide", "part=weapons look=hide", "part=figures color=#ff0000"})) && KeepsWorld({}));
     Expect("rules for more", !KeepsWorld(look({"look=hide"})) && !KeepsWorld(look({"part=map look=hide"})) && !KeepsWorld(look({"model=*leet*"})) && !KeepsWorld(look({"part=figures look=cover"})));
 
-    const struct { const char *name, *group, *shader; Part expected; } kMaterials[] = { // as the game has them
+    const struct { const char *name, *group, *shader; Part expected; } kMaterials[] = {
         {"wood/woodtrim_ext_02", "World textures", "LightmappedGeneric", Part::Map},
         {"effects/metalrail011a", "World textures", "LightmappedGeneric", Part::Map},
         {"skybox/sky_dustup", "SkyBox textures", "UnlitGeneric", Part::Sky},

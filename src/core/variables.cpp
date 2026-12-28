@@ -19,4 +19,4 @@ looks::Variables Change(const looks::Variables &wanted) {
     return before;
 }
 
-} // namespace variables
+}

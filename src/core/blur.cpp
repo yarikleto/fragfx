@@ -11,7 +11,6 @@ void main() {
     at = gl_Vertex.xy * 0.5 + 0.5;
 }
 )";
-// The held weapon is drawn into the first tenth of the depth.
 constexpr const char *kBlur = R"(#version 120
 #extension GL_ARB_shader_texture_lod : enable
 varying vec2 at;
@@ -37,14 +36,14 @@ void main() {
         vec2 place = at + way * vec2(cos(turn), sin(turn)) * pixel;
         float there = Distance(place), reach = Size(there);
         if (there > here) reach = min(reach, size);
-        float share = clamp(reach - way + 1.0, 0.0, 1.0) * min(reach, 1.0); // sharp things stay out of it
+        float share = clamp(reach - way + 1.0, 0.0, 1.0) * min(reach, 1.0);
         sum += pow(texture2DLod(picture, place, 0.0).rgb, vec3(2.2)) * share;
         all += share;
     }
     gl_FragColor = vec4(pow(sum / all, vec3(1.0 / 2.2)), 1.0);
 }
 )";
-constexpr double kSizeForHeight = 0.004; // so that every size of the picture looks the same
+constexpr double kSizeForHeight = 0.004;
 
 GLuint MakeProgram() {
     const GLuint program = glCreateProgram();
@@ -63,7 +62,6 @@ GLuint MakeProgram() {
     return 0;
 }
 
-// A texture that a picture of the game can be copied into.
 struct Target {
     GLuint framebuffer = 0, texture = 0;
     int width = 0, height = 0;
@@ -81,7 +79,6 @@ struct Target {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
                 glTexParameteri(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, GL_LUMINANCE);
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8_EXT, w, h, 0, GL_DEPTH_STENCIL_EXT, GL_UNSIGNED_INT_24_8_EXT, nullptr);
-                // Without both, the framebuffer counts as incomplete, and nothing is copied.
                 glDrawBuffer(GL_NONE);
                 glReadBuffer(GL_NONE);
             }
@@ -92,7 +89,7 @@ struct Target {
     }
 };
 
-} // namespace
+}
 
 namespace blur {
 
@@ -133,4 +130,4 @@ bool Draw(GLuint picture, int width, int height, double nearest, double farthest
     return true;
 }
 
-} // namespace blur
+}

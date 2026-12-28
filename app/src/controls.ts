@@ -1,5 +1,3 @@
-// Which control does what a console command does. The build fails when a command from docs/commands/ is missing here,
-// or when nothing on the page has the name of the control as data-control. hlae: what the app can do without a command.
 export const controls = {
   camera: { title: 'Free camera', place: 'studio', does: ['afx_cam on', 'afx_cam off', 'afx_cam'] },
   fov: { title: 'Zoom, field of view', place: 'studio', does: ['afx_cam fov <degrees>'] },

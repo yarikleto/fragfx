@@ -40,7 +40,6 @@ header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center
 .round { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--text-2); }
 .round:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); color: var(--text-1); }
 
-/* Controls */
 .choice > legend, .field > span, .slider, .settings > legend { font-size: 13px; color: var(--text-2); }
 .choice > div { display: flex; gap: 2px; margin-top: 6px; padding: 3px; border-radius: 11px; background: rgba(0, 0, 0, 0.28); }
 .choice label { position: relative; flex: 1; }
@@ -59,9 +58,8 @@ header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center
 .field input, .field textarea { -webkit-user-select: text; user-select: text; }
 .field textarea { font-family: ui-monospace, monospace; resize: vertical; }
 .field input::placeholder, .field textarea::placeholder { color: var(--text-3); }
-/* Select boxes lose their arrow with their system look. */
 .field select, .numbers select { padding-right: 30px; background: rgba(0, 0, 0, 0.28) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23b7c2d2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 10px center; }
-.field .path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; } /* the end of a path says more than its start */
+.field .path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; }
 .field .path:hover, .field select:hover { border-color: rgba(255, 255, 255, 0.25); }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text-2); }
 .checks { display: grid; gap: 7px; min-width: 0; padding: 0; border: 0; }
@@ -83,12 +81,10 @@ summary { font-size: 13px; font-weight: 500; color: var(--brand-1); cursor: poin
 .sounds button:hover:not(:disabled) { color: var(--text-1); }
 .sounds button[aria-pressed='true'] { color: var(--text-3); text-decoration: line-through; }
 
-/* The glass does not scroll, only what is on it. */
 .panel { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); align-self: start; max-height: 100%; }
 .scroll { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 20px; overflow: hidden auto; border-radius: inherit; }
 .scroll > .switch + p, .scroll > h2 + p { margin-top: -8px; font-size: 13px; }
 
-/* Start */
 .welcome { display: grid; align-content: safe center; justify-items: center; gap: 36px; min-height: 0; padding: 24px 24px 48px; overflow-y: auto; }
 .drop { display: grid; justify-items: center; gap: 14px; width: min(640px, 100%); padding: 56px 32px; border: 1.5px dashed rgba(255, 255, 255, 0.22); border-radius: 28px; background: var(--pane); text-align: center; }
 .drop.over { border-color: var(--brand-2); background: rgba(240, 163, 43, 0.08); }
@@ -103,7 +99,6 @@ summary { font-size: 13px; font-weight: 500; color: var(--brand-1); cursor: poin
 .recent strong { font-weight: 600; color: var(--text-1); }
 .recent button:hover strong { color: var(--brand-1); }
 
-/* Match */
 .match { display: grid; grid-template: minmax(0, 1fr) / 208px minmax(0, 1fr) 300px; gap: 20px; min-height: 0; padding: 8px 16px 16px 20px; }
 .players { overflow-y: auto; overflow-x: hidden; }
 .players > p { overflow-wrap: anywhere; font-size: 13px; }
@@ -137,7 +132,6 @@ summary { font-size: 13px; font-weight: 500; color: var(--brand-1); cursor: poin
 .when span { font-size: 13px; color: var(--text-3); }
 .feed { display: flex; flex-wrap: wrap; gap: 6px; }
 .empty { padding: 48px 16px; text-align: center; }
-/* As in the game, which draws such a frame around your own kills. */
 .kill { display: inline-flex; gap: 8px; align-items: center; max-width: 100%; padding: 3px 9px; border: 2px solid transparent; border-radius: 5px; background: rgba(0, 0, 0, 0.55); font-size: 13px; line-height: 1.4; white-space: nowrap; }
 .kill span { font-size: 12px; color: var(--text-2); }
 .kill b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
@@ -148,7 +142,6 @@ summary { font-size: 13px; font-weight: 500; color: var(--brand-1); cursor: poin
 .warning p, p.warning { color: var(--brand-1); }
 .warning li { color: var(--text-2); }
 
-/* Studio */
 .studio-place { display: grid; min-height: 0; overflow-x: clip; }
 .studio { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 300px; gap: 16px; min-height: 0; padding: 4px 16px 14px; }
 .deck { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
@@ -215,7 +208,6 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
 .links { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
 .marked { border-radius: 10px; outline: 2px solid var(--brand-2); outline-offset: 4px; }
 
-/* Clips */
 .export { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 300px; gap: 24px; min-height: 0; padding: 8px 16px 16px 24px; }
 .export > section { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 16px; min-height: 0; }
 .jobs { overflow-y: auto; }
@@ -246,7 +238,6 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
 .settings > legend { margin-bottom: 10px; }
 .settings > .choice + p { margin-top: -8px; font-size: 13px; }
 
-/* Small windows */
 @media (max-width: 1080px) {
   .match { grid-template-columns: 168px minmax(0, 1fr) 264px; gap: 16px; }
   .moments li { grid-template-columns: 18px 128px minmax(0, 1fr) auto; gap: 12px; padding: 12px 6px; }
@@ -266,7 +257,6 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
   .drop { padding: 20px 32px; }
 }
 
-/* Over the page */
 .shade { position: fixed; inset: 0; z-index: 10; }
 .palette.palette { position: fixed; top: min(16vh, 120px); left: 50%; z-index: 11; width: min(620px, 92vw); padding: 10px; transform: translateX(-50%); }
 .palette input { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; background: rgba(0, 0, 0, 0.28); font-size: 16px; -webkit-user-select: text; user-select: text; }
@@ -288,12 +278,11 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
 .game .ready { font-size: 13px; }
 .game.game:focus { outline: none; }
 .notice { position: fixed; bottom: 20px; left: 50%; z-index: 20; display: flex; gap: 12px; align-items: center; width: max-content; max-width: min(640px, 90vw); padding: 10px 10px 10px 18px; border: 1px solid rgba(240, 163, 43, 0.55); border-radius: 16px; background: var(--pane-strong); transform: translateX(-50%); }
-.reading { position: fixed; bottom: 20px; left: 50%; z-index: 20; padding: 10px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--pane-strong); transform: translateX(-50%); animation: appear 0.2s 0.3s both; } /* most demos are read before that */
+.reading { position: fixed; bottom: 20px; left: 50%; z-index: 20; padding: 10px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--pane-strong); transform: translateX(-50%); animation: appear 0.2s 0.3s both; }
 @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
 .notice p { color: var(--text-1); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .notice .round { flex: none; }
 
-/* Layers */
 .layers { display: grid; }
 .layers > li { border-top: 1px solid var(--line); }
 .layers > li:last-child { border-bottom: 1px solid var(--line); }
@@ -309,7 +298,6 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
 .layer-settings .link { font-size: 13px; text-align: left; }
 .layer-settings .choice label > span { padding: 5px 4px; }
 
-/* Looks */
 .main-parts { display: grid; gap: 6px; min-width: 0; padding: 0; border: 0; }
 .main-parts legend { margin-bottom: 6px; font-size: 13px; color: var(--text-2); }
 .main-part { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 28px; font-size: 13px; color: var(--text-1); }
@@ -326,7 +314,6 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
 .hits small { color: var(--text-3); }
 .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
-/* The settings of a layer take the place of everything else in the panel. */
 .scroll:has(.layer-view) > :not(:has(.layer-view)), .more:has(.layer-view) > summary { display: none; }
 .layer-view, .all-layers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .layer-view .layer { gap: 6px; }

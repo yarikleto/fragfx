@@ -1,8 +1,3 @@
-"""Prints the licenses of everything by others in the fragfx program and the app, for the releases.
-
-Usage: licenses.py TARGET... (Rust targets). The packages of the app must be installed (npm ci in app/).
-Some packages come without their license text. It is then in this folder, under the name of their repository.
-"""
 import glob
 import json
 import os
@@ -19,7 +14,7 @@ def run(*command, folder=ROOT):
 
 def rust(targets):
     names = set()
-    for target in targets:  # only what ends up in the programs, without tools used for building them
+    for target in targets:
         tree = run("cargo", "tree", "--locked", "--package", "fragfx", "--package", "fragfx-app", "--edges",
                    "normal,no-proc-macro", "--prefix", "none", "--format", "{p}", "--target", target)
         names |= {tuple(line.split()[:2]) for line in tree.splitlines() if line}
@@ -28,14 +23,14 @@ def rust(targets):
             yield package["name"], package["version"], package["license"], package["repository"] or "", \
                 os.path.dirname(package["manifest_path"])
     yield "counter-strike-demo-parser", "0.5.0", "MIT", "https://github.com/yarikleto/counter-strike-demo-parser", \
-        os.path.join(ROOT, "crates/fragfx-core/src")  # demo.rs has parts of it
+        os.path.join(ROOT, "crates/fragfx-core/src")
 
 
 def web():
     app = os.path.join(ROOT, "app")
     for folder in run("npm", "ls", "--omit=dev", "--all", "--parseable", folder=app).splitlines()[1:]:
         if "/@types/" in folder or folder.endswith("/csstype"):
-            continue  # descriptions for the compiler, not part of the app
+            continue
         with open(os.path.join(folder, "package.json"), encoding="utf-8") as f:
             package = json.load(f)
         repository = package.get("repository") or ""
@@ -45,7 +40,7 @@ def web():
 
 
 def main(targets):
-    users = {}  # license text: the packages that have it
+    users = {}
     print("FragFX contains these libraries. Their license texts follow the list.\n")
     for name, version, license_name, repository, folder in sorted([*rust(targets), *web()]):
         files = [f for f in glob.glob(folder + "/*")

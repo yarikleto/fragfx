@@ -39,10 +39,10 @@ MatchClock GetMatchClock() { return {74697, 128}; }
 uint64_t GetWatchedPlayer() { return 76561198000000001; }
 std::vector<Player> GetPlayers() { return {{76561198000000001, "a b", 3, 1, 5}, {0, "bot", 4, 2, 6}}; }
 bool Exec(const std::string &command) { return g_done += "exec " + command + ";", true; }
-} // namespace engine
+}
 namespace hud {
 const std::string &Choice() { static std::string choice = "full"; return choice; }
-} // namespace hud
+}
 namespace killfeed {
 const Choice &Now() {
     static Choice choice{76561198000000002, 76561198000000001, true, 2.5, 0, {{{"weapon", "knife*"}, {"killer-name", "a \\ b"}}, {{"show", "no"}}}};
@@ -53,7 +53,7 @@ static bool g_supported = false;
 static std::deque<Seen> g_last;
 bool Watch() { return g_supported; }
 const std::deque<Seen> &Last() { return g_last; }
-} // namespace killfeed
+}
 static layers::List g_layers;
 namespace layering {
 const layers::List &Now() { return g_layers; }
@@ -65,17 +65,17 @@ static Picked g_picked;
 bool WaitForClick(bool on, std::string &error) { return on && !g_demo.playing ? (error = "play a demo first.", false) : (g_waits = on, true); }
 bool WaitsForClick() { return g_waits; }
 const Picked &LastPicked() { return g_picked; }
-} // namespace layering
+}
 namespace mute {
 const Choice &Now() { static Choice choice{{"radio", "music"}, {"weapons/awp"}}; return choice; }
 static bool g_listens = false;
 static std::vector<Sound> g_heard = {{"weapons/ak47/ak47_01.wav", true}};
 void Listen(bool on) { g_listens = on; }
 const std::vector<Sound> &Heard() { return g_heard; }
-} // namespace mute
+}
 namespace background {
 bool Keep(Reason, bool on) { return g_done += on ? "keep;" : "", true; }
-} // namespace background
+}
 namespace console {
 void Print(const char *, ...) {}
 bool Run(const std::string &line, std::string &problem) {
@@ -84,12 +84,12 @@ bool Run(const std::string &line, std::string &problem) {
     g_done += line + ";";
     return true;
 }
-} // namespace console
+}
 namespace playback {
 void Open(const std::string &file) { g_done += "open " + file + ";"; }
 void Jump(int tick, bool playOn) { g_done += "jump " + std::to_string(tick) + (playOn ? " on;" : " paused;"); }
 bool Busy() { return false; }
-} // namespace playback
+}
 namespace recorder {
 bool Begin(const std::string &file, const Settings &s, bool, std::string &) {
     g_done += "record " + file + " " + std::to_string(s.fps * s.slow) + " " + s.preset + " " + std::to_string(s.crf) + ";";
@@ -109,7 +109,7 @@ void Stop() {
     g_result.saved = {{"", "/video.mov"}, {"hud", "/video hud.mov"}};
 }
 const Result &Last() { return g_result; }
-} // namespace recorder
+}
 namespace camera {
 const campath::Path &Path() { return g_path; }
 int PathVersion() { return g_version; }
@@ -126,7 +126,7 @@ std::string PlayPath() { return "a path needs at least two points."; }
 void ShowPoint(size_t index) { g_done += "show " + std::to_string(index) + ";"; }
 void StopPath() {}
 Status GetStatus() { return {"off", {}, 400, {}}; }
-} // namespace camera
+}
 
 static int g_failed = 0;
 static void Expect(const char *name, bool ok) {
@@ -202,7 +202,7 @@ int main(int argc, char **argv) {
     Expect("tells the time of the match and what is drawn", Has(first, "\"start\":74697,\"rate\":128.0000,\"drawing\":{\"on\":false,\"axes\":false,\"cameras\":true,\"numbers\":24.0000}"));
     Expect("tells the rules", Has(first, "\"mark\":\"76561198000000001\",\"killSeconds\":2.5000,\"ownKillSeconds\":0.0000,"
                                          "\"rules\":[[[\"weapon\",\"knife*\"],[\"killer-name\",\"a \\\\ b\"]],[[\"show\",\"no\"]]],\"numbers\":\"off\""));
-    Expect("does not repeat a state that did not change", Count(Say(a, "", 200), "{\"state\"") <= 1); // one a second shows that it is alive
+    Expect("does not repeat a state that did not change", Count(Say(a, "", 200), "{\"state\"") <= 1);
     Expect("shows that it is alive", Has(Say(a, "", 1100), "state"));
 
     Expect("keeps the game running behind other windows", g_done == "keep;");

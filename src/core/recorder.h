@@ -13,46 +13,43 @@ struct Result {
     double seconds = 0;
     unsigned long long frames = 0;
     int width = 0, height = 0;
-    int firstTick = 0, lastTick = 0; // demo ticks of the first and last recorded frame
-    std::vector<take::File> saved;   // the video and its layers; after a failure, what there is of them
+    int firstTick = 0, lastTick = 0;
+    std::vector<take::File> saved;
 };
 
-// Main thread only.
-std::string Command(const sdk::CCommand &args); // afx_record
-const looks::Variables &VariablesNow();         // that recordings set
-std::string SetVariables(const looks::Variables &variables); // returns the problem
-void OnTick();                                  // every main-loop pass
+std::string Command(const sdk::CCommand &args);
+const looks::Variables &VariablesNow();
+std::string SetVariables(const looks::Variables &variables);
+void OnTick();
 
 struct Settings {
-    int fps = 60;  // of the video
-    int slow = 1;  // how many times slower than the match it is
+    int fps = 60;
+    int slow = 1;
     std::string preset = "h264";
-    int crf = 0;       // for H.264, 1 to 51; 0 for the usual quality
-    std::string speed; // of the encoder of H.264; empty for the usual one
+    int crf = 0;
+    std::string speed;
 };
-// Prepares a recording. With hold, it waits in the Ready state for Trigger(); otherwise it starts by itself.
 bool Begin(const std::string &file, const Settings &settings, bool hold, std::string &error);
 bool Ready();
-void Trigger();       // the first frame follows within kTriggerFrames frames
-void Stop();          // completes the file; IsIdle() turns true when it is done
-void Cancel();        // drops a recording that was not triggered yet
+void Trigger();
+void Stop();
+void Cancel();
 bool IsIdle();
-const Result &Last(); // valid while IsIdle()
+const Result &Last();
 bool IsRecording();
-bool IsStarted();             // from Trigger() until the last frame
-const layers::List &Layers(); // that are recorded besides the usual video; empty while IsIdle()
+bool IsStarted();
+const layers::List &Layers();
 double Seconds();
-void PlayDemoAtStart(); // resumes a paused demo with the first frame
+void PlayDemoAtStart();
 void SetDemoTick(int tick);
-double FrameSeconds(); // movie time per frame, or 0 when nothing is being recorded
+double FrameSeconds();
 
-// The full path of a file named by the user. Relative names are in $AFX_OUTPUT_DIR or ~/Movies.
 std::string ResolvePath(std::string name);
 
-constexpr int kPrepareFrames = 10; // frames until host_framerate is reliably active
+constexpr int kPrepareFrames = 10;
 constexpr int kTriggerFrames = 3;
 
-void OnFrame(void *sdlWindow); // just before a frame is presented; may be another thread
-void OnExit();                 // the game is closing
+void OnFrame(void *sdlWindow);
+void OnExit();
 
-} // namespace recorder
+}

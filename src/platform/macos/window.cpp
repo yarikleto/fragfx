@@ -15,14 +15,12 @@ void UpdateOnMainThread(void *context) {
     CFRelease(context);
 }
 
-// SDL waits here for the main thread, which may itself be waiting for this frame. Later versions of SDL can skip the
-// wait in the same way (SDL_MAC_OPENGL_ASYNC_DISPATCH).
 void UpdateWithoutWaiting(id context, SEL selector) {
     if (pthread_main_np()) return g_update(context, selector);
     dispatch_async_f(dispatch_get_main_queue(), const_cast<void *>(CFRetain(context)), UpdateOnMainThread);
 }
 
-} // namespace
+}
 
 void KeepRunningWhenMoved() {
     g_selector = sel_registerName("explicitUpdate");

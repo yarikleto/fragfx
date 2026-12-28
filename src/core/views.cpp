@@ -19,7 +19,7 @@ std::string Line(const std::string &name, const View &v) {
     return name + text;
 }
 
-} // namespace
+}
 
 Result Run(pathfile::Views &views, const std::vector<std::string> &words, const View &shown, const View &aim) {
     Result r;
@@ -60,4 +60,4 @@ Result Run(pathfile::Views &views, const std::vector<std::string> &words, const 
     return r;
 }
 
-} // namespace views
+}

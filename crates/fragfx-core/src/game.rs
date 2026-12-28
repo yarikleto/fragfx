@@ -1,4 +1,3 @@
-//! The game as a running process.
 use crate::platform;
 use crate::settings::Settings;
 use crate::setup::Setup;
@@ -8,11 +7,9 @@ use std::process::{Child, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-/// A game that was started to work in it. It keeps running when this is dropped.
 pub struct Game(Child);
 
 impl Game {
-    /// Starts the game with the remembered settings. What it prints goes to `log`.
     pub fn start(setup: &Setup, settings: &Settings, log: &Path) -> Result<Game, String> {
         let mut command = setup.game_command()?;
         let output = File::create(log).map_err(|e| format!("cannot write {}: {e}", log.display()))?;
@@ -30,7 +27,6 @@ impl Game {
         matches!(self.0.try_wait(), Ok(None))
     }
 
-    /// Asks the game to end and waits for it. A game that does not react is stopped.
     pub fn close(&mut self) {
         stop(&mut self.0);
     }
@@ -41,7 +37,6 @@ pub(crate) fn window_options(width: i64, height: i64, full_screen: bool) -> [Str
     ["-novid".into(), mode.into(), "-w".into(), width.to_string(), "-h".into(), height.to_string()]
 }
 
-/// Splits at spaces, except inside double quotes.
 fn split_options(text: &str) -> Vec<String> {
     let (mut options, mut quoted) = (vec![None::<String>], false);
     for c in text.chars() {
@@ -67,7 +62,6 @@ pub fn runs() -> bool {
     platform::game_is_running()
 }
 
-/// Returns whether the process has ended.
 pub(crate) fn wait(process: &mut Child, most: Duration) -> bool {
     let began = Instant::now();
     while matches!(process.try_wait(), Ok(None)) {

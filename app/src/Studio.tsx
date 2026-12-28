@@ -10,7 +10,7 @@ import { newStep, noPath, studio, studioDialogs, studioLatest, studioNow, studio
 import { clock, playerOf, roundAt, Timeline, useView } from './Timeline'
 import { Variables } from './Variables'
 
-export function Studio({ state, match, start, active }: { state: State; match: Match; /** Where to begin. */ start: number; active: boolean }) {
+export function Studio({ state, match, start, active }: { state: State; match: Match; start: number; active: boolean }) {
   const { pin } = state.settings.studio
   useEffect(() => void studioWindow(true, pin), [pin])
   const ready = useStudio((s) => s.link === 'on' && s.rightDemo)
@@ -21,7 +21,6 @@ export function Studio({ state, match, start, active }: { state: State; match: M
   )
 }
 
-/** Until the game shows the demo. */
 function Before({ state, start }: { state: State; start: number }) {
   const link = useStudio((s) => s.link)
   const moving = useStudio((s) => s.game.moving)

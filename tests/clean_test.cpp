@@ -1,4 +1,3 @@
-// Whose kills are shown and which sounds are heard, without the game.
 #include "../src/core/console.h"
 #include "../src/core/engine.h"
 #include "../src/core/killfeed.h"
@@ -24,7 +23,7 @@ Demo GetDemo() { return g_demo; }
 bool HookKills(const KillFeed &feed) { return g_feed = feed, g_supported; }
 void ShowKill(const killrules::Change &kill) { g_madeUp.push_back(kill); }
 bool HookSounds(bool (*plays)(const char *)) { return g_plays = plays, g_supported; }
-} // namespace engine
+}
 void playback::MuteVoices(bool on) { g_voicesMuted = on; }
 void console::Print(const char *format, ...) {
     char line[2048];

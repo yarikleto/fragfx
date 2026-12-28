@@ -25,26 +25,26 @@ bool Exec(const std::string &command) { return g_done += command + ";", true; }
 bool GetCvar(const char *, std::string &) { return false; }
 bool HasInput() { return true; }
 bool HookView(ViewCallback callback) { return g_onView = callback, true; }
-} // namespace engine
+}
 namespace console {
 void Print(const char *, ...) {}
-} // namespace console
+}
 namespace control {
 bool RecordKey() { return false; }
-} // namespace control
+}
 namespace overlay {
 double Aspect() { return 4.0 / 3; }
 void Push(std::vector<pathdraw::Line>) {}
 void Clear() {}
-} // namespace overlay
+}
 namespace playback {
 void Jump(int, bool) {}
 bool Busy() { return false; }
-} // namespace playback
+}
 namespace recorder {
 double FrameSeconds() { return 1 / 60.0; }
 std::string ResolvePath(std::string name) { return name; }
-} // namespace recorder
+}
 
 static int g_failed = 0;
 static void Expect(const char *name, bool ok) {
@@ -62,7 +62,7 @@ static std::string Cam(const std::string &rest) { return camera::Command(Line("a
 static std::string PathOf(const std::string &rest) { return camera::PathCommand(Line("afx_path " + rest)); }
 
 constexpr float kPlayer = -777;
-static float Look(double tick, float player = kPlayer) { // where the picture is, on the x axis
+static float Look(double tick, float player = kPlayer) {
     g_pictureTick = tick, g_demo.tick = int(tick);
     float position[3] = {player, 0, 0}, angles[3] = {0, 0, 0}, fov = 90;
     g_onView(position, angles, &fov);

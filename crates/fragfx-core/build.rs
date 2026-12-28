@@ -1,4 +1,3 @@
-//! Takes the version from Makefile, and compiles the rules for camera paths, kills and layers that the game library also uses.
 use std::fs;
 
 const SHARED: [&str; 7] = ["campath", "killrules", "layers", "looks", "materials", "pathfile", "text"];

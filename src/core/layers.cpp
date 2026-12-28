@@ -108,7 +108,6 @@ bool Same(const std::string &a, const std::string &b) {
     return a.find('*') == std::string::npos && text::Fits(a, b);
 }
 
-// The name becomes a part of the names of files.
 bool IsName(const std::string &name) {
     return !name.empty() && name.size() <= kLongestName && name[0] != '.' && name[0] != ' ' && name.back() != ' ' && name.back() != '.' &&
            std::none_of(name.begin(), name.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f || strchr("/\\:*?\"<>|", c); }) &&
@@ -139,7 +138,7 @@ int Place(const List &list, const std::string &name, std::string &error) {
     return -1;
 }
 
-} // namespace
+}
 
 const char *KindName(Kind kind) { return kKinds[int(kind)].name; }
 std::vector<std::string> KindNames() {
@@ -345,4 +344,4 @@ List Recorded(const List &list) {
 
 int Drawings(const List &list) { return 1 + MakePlan(Recorded(list)).Passes(); }
 
-} // namespace layers
+}

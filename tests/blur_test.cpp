@@ -1,4 +1,3 @@
-// Blurs a made-up picture without the game: stripes, near on the left and far on the right.
 #include "../src/core/blur.h"
 #include <OpenGL/OpenGL.h>
 #include <cstdint>
@@ -43,7 +42,6 @@ static void DrawStripes() {
     glDisable(GL_SCISSOR_TEST);
 }
 
-// How much the stripes between two columns differ, from 0 to 255.
 static int Contrast(int from, int to) {
     std::vector<uint8_t> row(kWidth);
     glReadPixels(0, kHeight / 2, kWidth, 1, GL_RED, GL_UNSIGNED_BYTE, row.data());

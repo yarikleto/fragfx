@@ -9,7 +9,6 @@ namespace {
 
 constexpr int kColors = 3, kSteps = 1023, kSmallestDifference = 2;
 
-// Without negative numbers this is much faster than std::lround.
 int Round(float value) { return int(value + 0.5f); }
 
 template <typename F> void ForEach(size_t count, F work) {
@@ -25,7 +24,6 @@ template <typename F> void ForEach(size_t count, F work) {
 }
 
 uint16_t From8Bit(float value) { return uint16_t(Round(std::clamp(value, 0.0f, 255.0f) * 257)); }
-// ProRes keeps 10 bits, so everything is worked out for a transparency that it can keep.
 int ToStep(float share) { return int(Round(std::clamp(share, 0.0f, 1.0f) * kSteps)); }
 uint16_t FromStep(int step) { return uint16_t(step << 6 | step >> 4); }
 float ToShare(uint16_t value) { return float(value >> 6) / kSteps; }
@@ -36,7 +34,6 @@ float Covers(const Both &both, size_t at) {
     return 1 - std::clamp(float(light) / (255 * kColors), 0.0f, 1.0f);
 }
 
-// The least that something must cover to turn one color into the other.
 float Needed(const uint8_t *clean, const uint8_t *world) {
     int difference = 0;
     float needed = 0;
@@ -49,7 +46,7 @@ float Needed(const uint8_t *clean, const uint8_t *world) {
     return difference > kSmallestDifference ? needed : 0;
 }
 
-} // namespace
+}
 
 Shades Coverage(const Figures &figures, bool weapon) {
     Shades coverage(figures.players.black.size() / 4);
@@ -116,7 +113,6 @@ Distances ToDistances(std::vector<float> depth, double nearest, double farthest)
 void KeepPlayers(Distances &distances, const Figures &figures, bool weapon, double farthest) {
     const Shades coverage = Coverage(figures, weapon);
     ForEach(distances.size(), [&](size_t i) {
-        // At a smoothed edge the distance is that of the wall behind, unless most of the pixel is a player.
         const bool solid = Covers(figures.players, i * 4) >= 0.5f || (weapon && Covers(figures.weapon, i * 4) >= 0.5f);
         if (!coverage[i] || !solid) distances[i] = float(farthest);
     });
@@ -142,4 +138,4 @@ void ToVideoLevels(Shades &shades) {
     ForEach(shades.size(), [&](size_t i) { shades[i] = uint16_t(64 + Round(float(shades[i]) * (940 - 64) / 65535)); });
 }
 
-} // namespace cutout
+}

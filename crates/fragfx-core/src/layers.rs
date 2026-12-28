@@ -1,5 +1,3 @@
-//! Parts of the picture that get files of their own. What is allowed is in src/core/layers.cpp, which the game library
-//! uses too.
 use crate::killrules::{self, Options, copy};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -9,26 +7,20 @@ use std::path::{Path, PathBuf};
 const KIND: &str = "kind";
 const RULES: &str = "rules";
 const VARIABLES: &str = "variables";
-/// In rules: the player that the clip is about.
 const CLIP: &str = "clip";
-/// In rules: the player whose view is shown.
 pub(crate) const WATCHED: &str = "watched";
 
-/// A layer as people write it: its kind, and the settings that differ from the usual ones.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(try_from = "Value", into = "Value")]
 pub struct Layer {
     pub kind: String,
-    /// Also the name, if it has one of its own.
     pub settings: Options,
-    /// How things in the picture are drawn. The first that fits counts.
     pub rules: Vec<Options>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct LayerFile {
     pub name: String,
-    /// A folder, if the layer has a picture for each frame.
     pub file: PathBuf,
 }
 
@@ -52,7 +44,6 @@ unsafe extern "C" {
 type Read = Result<Vec<LayerFile>, (usize, String)>;
 
 extern "C" fn add(context: *mut c_void, name: *const c_char, name_size: usize, file: *const c_char, size: usize) {
-    // SAFETY: `context` is the `Read` in `read`, and the texts have these sizes (layers.cpp).
     let (read, name, file) = unsafe { (&mut *context.cast::<Read>(), copy(name, name_size), copy(file, size)) };
     if let Ok(files) = read {
         files.push(LayerFile { name, file: file.into() });
@@ -60,13 +51,11 @@ extern "C" fn add(context: *mut c_void, name: *const c_char, name_size: usize, f
 }
 
 extern "C" fn fail(context: *mut c_void, line: usize, problem: *const c_char, size: usize) {
-    // SAFETY: as in `add`.
     let (read, problem) = unsafe { (&mut *context.cast::<Read>(), copy(problem, size)) };
     *read = Err((line, problem));
 }
 
 extern "C" fn add_kind(context: *mut c_void, kind: *const c_char, setting: *const c_char, value: *const c_char) {
-    // SAFETY: `context` is the list in `kinds`, and the texts end with a zero (layers.cpp).
     let (kinds, [kind, setting, value]) = unsafe {
         let texts = [kind, setting, value].map(|text| CStr::from_ptr(text).to_string_lossy().into_owned());
         (&mut *context.cast::<Vec<Layer>>(), texts)
@@ -77,18 +66,14 @@ extern "C" fn add_kind(context: *mut c_void, kind: *const c_char, setting: *cons
     }
 }
 
-/// Each kind of layer with all its settings as they usually are.
 pub fn kinds() -> Vec<Layer> {
     let mut kinds: Vec<Layer> = Vec::new();
-    // SAFETY: `kinds` outlives the call, which does not keep it.
     unsafe { fragfx_layer_kinds((&raw mut kinds).cast(), add_kind) };
     kinds
 }
 
-/// How many times the game draws each picture while it records these layers.
 pub fn drawings(layers: &[Layer]) -> usize {
     let lines = all_words(&for_player(layers, WATCHED), "\n");
-    // SAFETY: the text outlives the call, which does not keep it.
     let count = unsafe { fragfx_count_drawings(lines.as_ptr().cast(), lines.len()) };
     usize::try_from(count).unwrap_or(1)
 }
@@ -103,7 +88,6 @@ fn read(layers: &[Layer], video: &Path) -> Read {
     let lines = all_words(&for_player(layers, WATCHED), "\n");
     let video = video.to_string_lossy();
     let mut read: Read = Ok(Vec::new());
-    // SAFETY: the texts and `read` outlive the call, which does not keep them.
     unsafe {
         let context = (&raw mut read).cast();
         fragfx_read_layers(lines.as_ptr().cast(), lines.len(), video.as_ptr().cast(), video.len(), context, add, fail);
@@ -111,7 +95,6 @@ fn read(layers: &[Layer], video: &Path) -> Read {
     read
 }
 
-/// As the game reads them.
 pub(crate) fn words(layer: &Layer) -> String {
     let settings = layer.settings.iter().map(|(name, value)| format!(" {name}=\"{value}\""));
     let rules = layer.rules.iter().map(|rule| format!(" [{}]", killrules::words(rule)));
@@ -122,12 +105,10 @@ fn players_of_clip(rule: &Options) -> impl Iterator<Item = &(String, String)> {
     rule.iter().filter(|(name, value)| name == "player" && value == CLIP)
 }
 
-/// Whether a rule is for the player that the clip is about.
 pub(crate) fn need_player(layers: &[Layer]) -> bool {
     layers.iter().flat_map(|layer| &layer.rules).any(|rule| players_of_clip(rule).next().is_some())
 }
 
-/// With this player in the rules that are for the player of the clip.
 pub(crate) fn for_player(layers: &[Layer], player: &str) -> Vec<Layer> {
     let mut layers = layers.to_vec();
     for (name, value) in layers.iter_mut().flat_map(|layer| &mut layer.rules).flatten() {
@@ -142,12 +123,10 @@ pub(crate) fn all_words(layers: &[Layer], between: &str) -> String {
     layers.iter().map(words).collect::<Vec<_>>().join(between)
 }
 
-/// The video and everything that a recording of these layers makes besides it.
 pub(crate) fn all_files(layers: &[Layer], video: &Path) -> Vec<PathBuf> {
     [video.to_path_buf()].into_iter().chain(files(layers, video).into_iter().map(|layer| layer.file)).collect()
 }
 
-/// What a recording of these layers makes besides the video.
 pub(crate) fn files(layers: &[Layer], video: &Path) -> Vec<LayerFile> {
     let files = read(layers, video).unwrap_or_default();
     files.into_iter().filter(|layer| !layer.file.as_os_str().is_empty()).collect()
@@ -225,7 +204,6 @@ impl From<Layer> for Value {
     }
 }
 
-/// Whether these layers can be recorded together.
 pub fn check(layers: &[Layer]) -> Result<(), String> {
     read(layers, Path::new("a.mp4")).map(drop).map_err(|(number, problem)| numbered(number, &problem))
 }

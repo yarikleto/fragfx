@@ -1,4 +1,3 @@
-//! Everything FragFX does outside the game. The command and the desktop app only show it.
 pub mod campath;
 pub mod clips;
 pub mod demo;
@@ -22,8 +21,6 @@ use std::path::{Component, Path, PathBuf};
 
 pub const VERSION: &str = env!("FRAGFX_VERSION");
 
-/// Relative paths start at `folder`, and `~` is the user's folder. `.` and `..` are removed without looking at the
-/// disk, so that two ways to write a path are recognized as one.
 fn full_path(path: &Path, folder: &Path) -> PathBuf {
     let path = match (path.strip_prefix("~"), std::env::home_dir()) {
         (Ok(rest), Some(home)) => home.join(rest),
@@ -42,7 +39,6 @@ fn full_path(path: &Path, folder: &Path) -> PathBuf {
     result
 }
 
-/// Writes a whole file, so that a crash cannot leave half of it.
 fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
     let mut new = path.as_os_str().to_owned();
     new.push(".new");

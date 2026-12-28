@@ -9,7 +9,6 @@ const huds = { full: 'full HUD', killfeed: 'kill feed only', crosshair: 'kill fe
 const formats = { h264: 'H.264', prores: 'ProRes 422 HQ' }
 const count = (n: number) => (n === 1 ? '1 clip' : `${n} clips`)
 
-/** The game lists the players of a demo in one line: name (SteamID64), name (SteamID64). */
 const lines = (note: string) => note.replace(/Players: (?=.*\(7656\d{13}\))/, 'Players:\n').replace(/(\(7656\d{13}\)), /g, '$1\n')
 
 export function Export({ state, filesOver, inert, onMatch }: { state: State; filesOver: boolean; inert: boolean; onMatch: () => void }) {
@@ -77,7 +76,6 @@ export function Export({ state, filesOver, inert, onMatch }: { state: State; fil
   )
 }
 
-/** The window of the game may need more room than the display has now. */
 function DisplayNotice({ state }: { state: State }) {
   const [changes, setChanges] = useState(false)
   const { change_display } = state.settings
@@ -95,7 +93,6 @@ function DisplayNotice({ state }: { state: State }) {
   )
 }
 
-/** For clips made from a demo. Job files from elsewhere have their own. */
 function Settings({ state }: { state: State }) {
   const { clips } = state.settings
   const change = (part: Partial<ClipSettings>) => backend.changeSettings({ clips: part })

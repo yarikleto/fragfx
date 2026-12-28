@@ -1,4 +1,3 @@
-// The free camera: how keys and mouse move it. Needs nothing of the game.
 #pragma once
 #include "campath.h"
 #include <string>
@@ -16,13 +15,13 @@ enum Key {
 struct Setting {
     const char *name;
     double usual, least, most;
-    const char *choices[2]; // for one that is no number: what 0 and 1 are called
+    const char *choices[2];
 };
 
 enum SettingId {
     kSmooth, kSmoothMove, kSmoothTurn, kSmoothZoom,
     kKeySpeed, kMouseSpeed,
-    kKeyFirst, // one for each Key, in their order
+    kKeyFirst,
     kMouseTurn = kKeyFirst + kKeys, kMouseLook,
     kMouseButtons, kMouseForward, kMouseBack, kMouseLeft, kMouseRight, kMouseUp, kMouseDown,
     kWheel, kMouseZoomIn, kMouseZoomOut, kWheelStep, kTurnWithTilt,
@@ -41,18 +40,17 @@ public:
     const campath::View &Shown() const { return shown_; }
     double Speed() const { return speed_; }
     void SetSpeed(double speed);
-    void Put(const campath::View &view);           // at once
-    const campath::View &Aim() const { return aim_; } // where a smooth flight ends
-    void AimAt(const campath::View &view);         // glides there if smooth flying is on
+    void Put(const campath::View &view);
+    const campath::View &Aim() const { return aim_; }
+    void AimAt(const campath::View &view);
 
     void Fly(const Held &held, double seconds);
     void Mouse(const Held &held, int x, int y, double sensitivity);
     void Wheel(const Held &held, int steps);
 
-    // Returns the problem.
     std::string Set(const std::string &name, const std::string &value);
     void SetUsual();
-    std::string Value(int setting) const; // as text that Set() reads
+    std::string Value(int setting) const;
     bool IsUsual(int setting) const { return values_[setting] == kTable[setting].usual; }
 
 private:
@@ -62,8 +60,8 @@ private:
     void Glide(double seconds);
 
     campath::View aim_, shown_;
-    double speed_ = 400; // units per second
+    double speed_ = 400;
     double values_[kSettings];
 };
 
-} // namespace flight
+}

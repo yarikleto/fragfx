@@ -1,5 +1,3 @@
-//! Cleans up after a game that ended during a recording, and keeps the picture that it had recorded. The game notes
-//! which files it creates (src/core/note.cpp) and locks this note as long as it runs.
 use crate::setup;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Seek, Write};
@@ -8,15 +6,12 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::Duration;
 
-/// After a crash of the game, ffmpeg still completes its file.
 const COMPLETING: Duration = Duration::from_secs(10);
 
-/// Where the game puts its notes.
 pub(crate) fn notes(settings: &Path) -> PathBuf {
     settings.join("recordings")
 }
 
-/// Returns what the user should know. Recordings that still run are left alone.
 pub fn clean_up(settings: &Path) -> Vec<String> {
     clean_up_with(&notes(settings), &setup::find_ffmpeg(), COMPLETING)
 }
@@ -27,17 +22,13 @@ fn clean_up_with(notes: &Path, ffmpeg: &Result<PathBuf, String>, patience: Durat
     notes.filter_map(|note| end_recording(&note.path(), ffmpeg, patience)).collect()
 }
 
-/// The usual video of a recording, or a layer.
 struct Part {
-    /// None: an unfinished recording is of no use.
     video: Option<PathBuf>,
-    /// A file, or a folder with one for each frame.
     picture: PathBuf,
     muxed: PathBuf,
 }
 
 impl Part {
-    /// Where the picture is. The game removes the first file when it has completed the second.
     fn kept(&self) -> &PathBuf {
         if self.picture.exists() || !self.muxed.exists() { &self.picture } else { &self.muxed }
     }
@@ -69,10 +60,8 @@ impl Note {
 
 enum Picture {
     Saved(PathBuf),
-    /// The game had completed it, with its sound.
     Complete(PathBuf),
     Lost,
-    /// It is good, but cannot be saved now.
     Stays(String),
 }
 
@@ -95,7 +84,7 @@ fn end_recording(path: &Path, ffmpeg: &Result<PathBuf, String>, patience: Durati
         [&part.picture, &part.muxed].into_iter().filter(|file| Some(*file) != kept).for_each(|file| remove(file));
     }
     note.others.iter().for_each(|other| remove(other));
-    let _ = file.set_len(0); // for a cleanup that has opened the note already and waits to lock it
+    let _ = file.set_len(0);
     if stays.is_empty() {
         let _ = fs::remove_file(path);
     } else {
@@ -106,7 +95,6 @@ fn end_recording(path: &Path, ffmpeg: &Result<PathBuf, String>, patience: Durati
         });
         let _ = file.rewind().and_then(|()| file.write_all(lines.collect::<String>().as_bytes()));
     }
-    // Closing is not enough: a program that was started meanwhile may hold the same lock for a moment.
     let _ = file.unlock();
     tell(&pictures)
 }
@@ -147,7 +135,6 @@ fn tell(pictures: &[(&Part, Option<Picture>)]) -> Option<String> {
     (!told.is_empty()).then(|| format!("CS:GO ended during a recording. {}", told.join(" ")))
 }
 
-/// Of a folder only the pictures, so that nothing else can be lost.
 fn remove(path: &Path) {
     if !path.is_dir() {
         let _ = fs::remove_file(path);
@@ -164,7 +151,7 @@ fn remove(path: &Path) {
 fn save_folder(folder: &Path, wanted: &Path) -> Picture {
     let changed = || fs::metadata(folder).and_then(|m| m.modified()).ok().and_then(|at| at.elapsed().ok());
     while changed().is_some_and(|ago| ago < Duration::from_secs(1)) {
-        sleep(Duration::from_millis(250)); // ffmpeg still writes
+        sleep(Duration::from_millis(250));
     }
     if fs::read_dir(folder).is_ok_and(|mut files| files.next().is_none()) {
         return Picture::Lost;
@@ -193,7 +180,6 @@ fn save(part: &Part, video: &Path, ffmpeg: &Result<PathBuf, String>, patience: D
                 Err(e) => Picture::Stays(e.to_string()),
             };
         }
-        // A recording never begins with a file that exists, so this one is from it.
         Err(e) if e.kind() == ErrorKind::NotFound && video.exists() => return Picture::Complete(video.into()),
         Err(e) if e.kind() == ErrorKind::NotFound => return Picture::Lost,
         Err(e) => return Picture::Stays(e.to_string()),
@@ -203,7 +189,6 @@ fn save(part: &Part, video: &Path, ffmpeg: &Result<PathBuf, String>, patience: D
         Ok(ffmpeg) => ffmpeg,
         Err(problem) => return Picture::Stays(problem.clone()),
     };
-    // A picture is lost only if ffmpeg itself works.
     if let Err(problem) = run(Command::new(ffmpeg).arg("-version")) {
         return Picture::Stays(problem);
     }
@@ -227,7 +212,6 @@ fn save(part: &Part, video: &Path, ffmpeg: &Result<PathBuf, String>, patience: D
     }
 }
 
-/// Waits as long as ffmpeg still writes.
 fn is_complete(picture: &Path, ffmpeg: &Path, patience: Duration) -> bool {
     let unchanged = || {
         let changed = fs::metadata(picture).and_then(|m| m.modified()).ok();
@@ -237,7 +221,6 @@ fn is_complete(picture: &Path, ffmpeg: &Path, patience: Duration) -> bool {
         let quiet = unchanged();
         let mut probe = Command::new(ffmpeg);
         probe.args(["-loglevel", "error", "-nostdin", "-i"]).arg(picture).args(["-frames:v", "1", "-f", "null", "-"]);
-        // The list of frames at the end of the file is written in one go.
         if quiet >= Duration::from_secs(1) && run(&mut probe).is_ok() {
             return true;
         }
@@ -275,7 +258,6 @@ mod tests {
     }
 
     impl Crash {
-        /// `video`: the name of the recording. An empty one belongs to a job.
         fn new(video: &str) -> Crash {
             let crash = Crash { folder: tempfile::tempdir().unwrap() };
             fs::create_dir(crash.path("notes")).unwrap();
@@ -338,7 +320,6 @@ mod tests {
         }
     }
 
-    /// Adds a layer to the note.
     fn add_layer(crash: &Crash, video: Option<&str>, name: &str) {
         let note = crash.path("notes/recording-1");
         let line = |kind: &str, name: &str| format!("{kind} {}\n", crash.path(name).display());
@@ -442,7 +423,7 @@ mod tests {
             assert!(told.len() == 1 && told[0].contains("tries again"), "{told:?}");
             assert_eq!(crash.files(), ["a.part-video", "mine.part", "recording-1"]);
         }
-        fs::create_dir(crash.path("a.part")).unwrap(); // ffmpeg cannot write there
+        fs::create_dir(crash.path("a.part")).unwrap();
         fs::write(crash.path("a.part/mine"), "x").unwrap();
         assert!(crash.clean_up(&setup::find_ffmpeg())[0].contains("tries again"));
         fs::remove_file(crash.path("a.part/mine")).unwrap();

@@ -1,4 +1,3 @@
-//! What the page can do in Studio.
 use crate::state::App;
 use fragfx_core::campath::CameraPath;
 use fragfx_core::killrules::Options;
@@ -17,107 +16,39 @@ const SMALLEST_IN_STUDIO: LogicalSize<f64> = LogicalSize::new(760.0, 360.0);
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase")]
 pub enum Action {
-    Open {
-        tick: i64,
-    },
-    Play {
-        on: bool,
-    },
-    Jump {
-        tick: i64,
-    },
-    Camera {
-        on: bool,
-    },
-    SetCamera {
-        setting: CameraSetting,
-        value: f64,
-    },
-    Hud {
-        choice: String,
-    },
-    SetLayers {
-        layers: Vec<Layer>,
-    },
-    ShowLayer {
-        name: String,
-    },
-    Pick {
-        layer: String,
-        on: bool,
-    },
-    /// The window comes back in front of the game.
+    Open { tick: i64 },
+    Play { on: bool },
+    Jump { tick: i64 },
+    Camera { on: bool },
+    SetCamera { setting: CameraSetting, value: f64 },
+    Hud { choice: String },
+    SetLayers { layers: Vec<Layer> },
+    ShowLayer { name: String },
+    Pick { layer: String, on: bool },
     ComeBack,
-    SetVariables {
-        variables: String,
-    },
-    KillsOf {
-        player: Option<String>,
-    },
-    KeepKills {
-        on: bool,
-    },
-    MarkKillsOf {
-        player: Option<String>,
-    },
-    KillSeconds {
-        own: bool,
-        seconds: Option<f64>,
-    },
-    KillNumbers {
-        choice: String,
-    },
-    SetKillRule {
-        position: Option<usize>,
-        rule: Options,
-    },
-    MoveKillRule {
-        from: usize,
-        to: usize,
-    },
-    RemoveKillRule {
-        position: Option<usize>,
-    },
-    ShowFakeKill {
-        kill: Options,
-    },
-    Mute {
-        sounds: Vec<String>,
-    },
-    MuteSound {
-        name: String,
-        on: bool,
-    },
-    Watch {
-        kills: bool,
-        sounds: bool,
-    },
+    SetVariables { variables: String },
+    KillsOf { player: Option<String> },
+    KeepKills { on: bool },
+    MarkKillsOf { player: Option<String> },
+    KillSeconds { own: bool, seconds: Option<f64> },
+    KillNumbers { choice: String },
+    SetKillRule { position: Option<usize>, rule: Options },
+    MoveKillRule { from: usize, to: usize },
+    RemoveKillRule { position: Option<usize> },
+    ShowFakeKill { kill: Options },
+    Mute { sounds: Vec<String> },
+    MuteSound { name: String, on: bool },
+    Watch { kills: bool, sounds: bool },
     AddPoint,
-    SetPath {
-        path: CameraPath,
-        step: u64,
-    },
-    /// What is typed after afx_path or afx_cam.
-    PathCommand {
-        words: String,
-    },
-    CameraCommand {
-        words: String,
-    },
-    ShowPoint {
-        position: usize,
-    },
-    PlayPath {
-        on: bool,
-    },
+    SetPath { path: CameraPath, step: u64 },
+    PathCommand { words: String },
+    CameraCommand { words: String },
+    ShowPoint { position: usize },
+    PlayPath { on: bool },
     Undo,
-    SetRange {
-        range: Option<[i64; 2]>,
-    },
+    SetRange { range: Option<[i64; 2]> },
     Record,
-    UseAsClip {
-        camera_path: bool,
-    },
+    UseAsClip { camera_path: bool },
 }
 
 #[tauri::command]
@@ -125,7 +56,6 @@ pub fn studio_state(app: State<Arc<App>>) -> Shown {
     app.studio.shown()
 }
 
-/// Whether it worked. A problem is shown.
 #[tauri::command(async)]
 pub fn studio(app: State<Arc<App>>, window: WebviewWindow, action: Action) -> bool {
     let studio = &app.studio;
@@ -188,7 +118,6 @@ impl FileKind {
     }
 }
 
-/// `hlae`: in the format of HLAE.
 #[tauri::command(async)]
 pub fn save_camera_file(app: State<Arc<App>>, window: WebviewWindow, kind: FileKind, hlae: bool) {
     let ending = if hlae { "xml" } else { "json" };
@@ -220,11 +149,9 @@ pub fn show_recording(app: State<Arc<App>>, handle: AppHandle) {
     }
 }
 
-/// The size of the window before Studio, while it is in Studio.
 #[derive(Default)]
 pub struct WindowBefore(Mutex<Option<LogicalSize<f64>>>);
 
-/// In Studio the window can be low, to fit beside the game, and can stay above it.
 #[tauri::command(async)]
 pub fn studio_window(
     app: State<Arc<App>>,
@@ -260,7 +187,6 @@ pub fn studio_window(
     Ok(())
 }
 
-/// Before the app ends in Studio.
 pub fn remember_window(handle: &AppHandle) {
     let state = handle.state::<WindowBefore>();
     let in_studio = state.0.lock().unwrap_or_else(|broken| broken.into_inner()).is_some();

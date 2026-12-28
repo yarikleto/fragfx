@@ -32,14 +32,13 @@ constexpr const char *kAll = "all", *kNone = "none", *kQueue = "mat_queue_mode";
 
 layers::List g_layers;
 std::string g_shown = kNone;
-int g_ticksForPick = 0; // until there must be an answer
+int g_ticksForPick = 0;
 layering::Picked g_picked;
 std::atomic<bool> g_waitsForClick{false};
 bool g_answersClick = false;
 std::atomic<void *> g_window{nullptr};
-// They let the click count that brings the window to the front.
 std::pair<const char *, std::string> g_hints[] = {{"SDL_MOUSE_FOCUS_CLICKTHROUGH", "0"}, {"SDL_MAC_MOUSE_FOCUS_CLICKTHROUGH", "0"}};
-std::string g_title; // of the game's window, while it says something else
+std::string g_title;
 bool g_heldButton = false, g_heldEscape = false;
 
 template <typename Function> Function Sdl(const char *name) { return reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, name)); }
@@ -60,8 +59,6 @@ void EndWait() {
         for (const auto &[name, value] : g_hints) setHint(name, value.c_str());
 }
 
-// While the game holds the mouse, there is no pointer, and the middle of the picture counts. A click that brings the
-// game to the front lets it take the mouse before the click arrives, so only a mouse that it has held for a while counts.
 bool HoldsMouse() {
     using Clock = std::chrono::steady_clock;
     static std::optional<Clock::time_point> since;
@@ -87,14 +84,12 @@ layers::List Visible() {
     return one ? layers::List{*one} : layers::List{};
 }
 
-// While a recording runs, the window gets the layer later, so that the usual video has the usual picture.
 const cutout::Bgra *Instead() {
     const layers::List visible = Visible();
     const passes::Frame *frame = visible.empty() || !recorder::IsIdle() ? nullptr : passes::Latest(layers::MakePlan(visible));
     return frame ? &layerpictures::ForWindow(visible, *frame) : nullptr;
 }
 
-// With a thread of its own the game would still draw one pass while the next one is prepared.
 void DrawOnMainThread(bool on) {
     static bool isOn = false;
     std::string users;
@@ -167,7 +162,7 @@ std::string PickCommand(const std::vector<std::string> &words) {
     return error;
 }
 
-} // namespace
+}
 
 namespace layering {
 
@@ -240,13 +235,13 @@ bool OnEvent(const void *sdlEvent) {
     auto number = [&](int offset) { int32_t v; memcpy(&v, event + offset, sizeof v); return v; };
     constexpr int kEscape = 41;
     switch (uint32_t(number(0))) {
-    case 0x300: // key down
+    case 0x300:
         if (number(16) != kEscape) return false;
         if (!g_waitsForClick) return g_heldEscape;
         EndWait();
         return g_heldEscape = true;
     case 0x301: return number(16) == kEscape && std::exchange(g_heldEscape, false);
-    case 0x401: // mouse button down
+    case 0x401:
         if (!g_waitsForClick) return false;
         PickAt(number(20), number(24));
         return g_heldButton = true;
@@ -269,7 +264,6 @@ void OnTick() {
         return DrawOnMainThread(false);
     }
     DrawOnMainThread(true);
-    // The frames before a recording are not drawn several times, because the clip begins at a certain moment.
     if (recorder::IsStarted()) drawn.insert(drawn.end(), recorded.begin(), recorded.end());
     if (drawn.empty() && !g_ticksForPick) return passes::Stop();
     passes::ShowInstead(Instead);
@@ -306,4 +300,4 @@ std::string Command(const sdk::CCommand &args) {
     return error;
 }
 
-} // namespace layering
+}

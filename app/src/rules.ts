@@ -1,8 +1,6 @@
-// The rules of a layer, and the simple choices that stand for them. The list of rules is the only truth: every choice is read from it.
 export type Rule = Partial<Record<'part' | 'material' | 'group' | 'shader' | 'model' | 'player' | 'team' | 'look' | 'color' | 'tint' | 'opacity' | 'swap', string>>
 export type How = 'usual' | 'hide' | 'cover' | 'color' | 'tint' | 'opacity' | 'teams'
 export type Look = { how: How | 'mixed'; value?: string; teams?: { t: string; ct: string } }
-/** parts: what the row is about. write: the names for it in a rule. */
 export type Row = { label: string; parts: string[]; write?: string[]; ofPlayers?: boolean; teams?: boolean; for: string[] }
 
 export const mostRules = 32
@@ -39,7 +37,6 @@ function read(rule?: Rule): Look {
   return !first ? { how: 'usual' } : others.length || first[0] === 'swap' ? { how: 'mixed' } : { how: first[0] as How, value: first[1] }
 }
 
-/** How the row is really drawn, apart from rules for single players and materials. */
 export function lookOfRow(rules: Rule[], row: Row): Look {
   const whole = rules.filter((r) => isWhole(r) && (row.ofPlayers || !r.team))
   const [t, ct] = ['t', 'ct'].map((team) => {
@@ -54,7 +51,6 @@ export const exceptionsOf = (rules: Rule[], row: Row) => rules.filter((r) => !is
 const start: Partial<Record<How, string>> = { color: '#ff8000', tint: '#808080', opacity: '0.5' }
 export const teamColors = { t: '#ff8000', ct: '#3080ff' }
 
-/** Rules keep their places. New ones go above a wider rule that would win. */
 export function setRow(rules: Rule[], row: Row, how: How, value?: string, teams = teamColors): Rule[] {
   const write = row.write ?? row.parts
   const isOwn = (r: Rule) => isWhole(r) && !!r.part && write.includes(r.part)
@@ -80,7 +76,6 @@ export function setRow(rules: Rule[], row: Row, how: How, value?: string, teams 
   return got.how === how && got.value === lookOfRow(wanted, row).value ? next : insert(others, wanted)
 }
 
-/** Which players a layer shows: all, only some, or something that only the rules can say. */
 export function shownPlayers(rules: Rule[]): { who: 'all' | 'some' | 'mixed'; players: string[] } {
   const end = rules.findIndex(isCover)
   if (end < 0) return { who: 'all', players: [] }
@@ -111,7 +106,6 @@ export function showNoLonger(rules: Rule[], player: string): Rule[] {
   return [...rules.filter((r) => r.player !== player), ...moved]
 }
 
-/** What the list says about exactly this target, and how to say something else about it. */
 export const ruleFor = (rules: Rule[], target: Rule) => rules.find((r) => same(targetOf(r), target))
 export const lookFor = (rules: Rule[], target: Rule) => read(ruleFor(rules, target))
 export function setRule(rules: Rule[], target: Rule, look?: Rule): Rule[] {
@@ -123,7 +117,6 @@ export function setRule(rules: Rule[], target: Rule, look?: Rule): Rule[] {
   return [next, ...rules.filter((_, i) => i !== at)]
 }
 
-/** Neighbors that were written by one choice are one line. */
 export function linesOf(rules: Rule[]): { from: number; count: number; label?: string }[] {
   const lines: { from: number; count: number; label?: string }[] = []
   for (let from = 0; from < rules.length; ) {

@@ -1,4 +1,3 @@
-"""Tests the job runner with generated demo headers and a fake game. Never starts CS:GO."""
 import json
 import os
 import shutil
@@ -12,11 +11,10 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAYER = "76561198000000000"
-PATHS = os.path.join(ROOT, "tests", "paths")  # also read by tests/campath_test.cpp
+PATHS = os.path.join(ROOT, "tests", "paths")
 GOOD_PATH = os.path.join(PATHS, "good.json")
 FRAGFX = os.path.join(ROOT, "build", "fragfx")
 
-# Plays the part of the game: $FAKE decides what happens on each start.
 FAKE_GAME = r'''#!/bin/bash
 n=$(( $(cat "$FAKE_DIR/starts" 2>/dev/null || echo 0) + 1 )); echo $n > "$FAKE_DIR/starts"; cp "$AFX_JOB" "$FAKE_DIR/plan$n"
 say() { echo "$*" >> "$AFX_JOB_STATUS"; }
@@ -86,7 +84,7 @@ class RenderTest(unittest.TestCase):
         c.update(changes)
         return {k: v for k, v in c.items() if v is not None}
 
-    def start(self, job, fake="ok", timeout="30", running="steam_osx"):  # a first start under Rosetta is slow
+    def start(self, job, fake="ok", timeout="30", running="steam_osx"):
         self.write("job.json", job if isinstance(job, bytes) else json.dumps(job).encode())
         env = dict(os.environ, HOME=self.dir, PATH=self.dir + ":" + os.environ["PATH"], RUNNING=running, GAME_DIR=self.dir,
                    FAKE=fake, FAKE_DIR=self.dir)

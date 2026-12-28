@@ -17,7 +17,6 @@ extern char **environ;
 namespace encoder {
 namespace {
 
-// The game's library path must not leak into ffmpeg: it would load the game's old libraries.
 std::vector<char *> CleanEnvironment() {
     std::vector<char *> env;
     for (char **e = environ; *e; e++)
@@ -48,8 +47,6 @@ bool Spawn(const std::vector<std::string> &args, int stdinFd, const std::string 
     posix_spawnattr_setsigdefault(&attr, &defaults);
     posix_spawnattr_setsigmask(&attr, &none);
     short flags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK;
-    // ffmpeg must not inherit the game's files. One of them is the lock that allows only one running game: after
-    // a crash, ffmpeg would keep it a little longer and stop the next game from starting.
 #ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
     flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 #else
@@ -77,7 +74,7 @@ bool Wait(pid_t pid, const std::string &log, std::string &error) {
     while (std::getline(in, line))
         if (!line.empty()) last = line;
     constexpr int kFullDisk = 256 - ENOSPC;
-    if (last.empty() && WIFEXITED(status) && WEXITSTATUS(status) == kFullDisk) last = strerror(ENOSPC); // it had no space for its log either
+    if (last.empty() && WIFEXITED(status) && WEXITSTATUS(status) == kFullDisk) last = strerror(ENOSPC);
     std::ostringstream os;
     os << "ffmpeg failed (" << (WIFSIGNALED(status) ? "signal " : "exit code ")
        << (WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status)) << ")";
@@ -86,7 +83,6 @@ bool Wait(pid_t pid, const std::string &log, std::string &error) {
     return false;
 }
 
-// ffmpeg would change the shades of gray by up to 3 steps if it had to work out their range.
 constexpr const char *kToVideo = "out_color_matrix=bt709:out_range=tv", *kAsItIs = "in_range=pc:out_range=pc";
 struct Form {
     const char *input, *output, *profile, *scaling, *padding;
@@ -100,14 +96,13 @@ const Form &FormOf(Preset preset) {
     return kForms[int(preset)];
 }
 
-// ffmpeg counts the pictures at a percent sign.
 std::string Escaped(const std::string &path) {
     std::string escaped;
     for (char c : path) escaped += c == '%' ? "%%" : std::string(1, c);
     return escaped;
 }
 
-} // namespace
+}
 
 std::string Ffmpeg() {
     const char *path = getenv("AFX_FFMPEG");
@@ -123,7 +118,7 @@ bool VideoPipe::Open(const std::string &ffmpeg, const std::string &out, const st
     }
     fcntl(fds[0], F_SETFD, FD_CLOEXEC);
     fcntl(fds[1], F_SETFD, FD_CLOEXEC);
-    signal(SIGPIPE, SIG_IGN); // a dead encoder is reported by write() instead of killing the game
+    signal(SIGPIPE, SIG_IGN);
 
     const Form &form = FormOf(preset);
     std::vector<std::string> args = {
@@ -182,7 +177,7 @@ bool Mux(const std::string &ffmpeg, const std::string &video, const std::string 
          const std::string &logPath, double seconds, int slow, Preset preset, std::string &error) {
     std::vector<std::string> args = {ffmpeg, "-hide_banner", "-loglevel", "error", "-nostats", "-n", "-i", video};
     if (!wav.empty()) args.insert(args.end(), {"-f", "wav", "-i", wav, "-map", "0:v", "-map", "1:a"});
-    if (!wav.empty() && slow > 1) { // like a tape that runs slower
+    if (!wav.empty() && slow > 1) {
         const std::string rate = std::to_string(soundtrack::kSampleRate);
         args.insert(args.end(), {"-af", "asetrate=" + rate + "/" + std::to_string(slow) + ",aresample=" + rate});
     }
@@ -194,4 +189,4 @@ bool Mux(const std::string &ffmpeg, const std::string &video, const std::string 
     return Spawn(args, -1, logPath, pid, error) && Wait(pid, logPath, error);
 }
 
-} // namespace encoder
+}

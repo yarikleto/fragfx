@@ -10,7 +10,6 @@ export default defineConfig({
   esbuild: { jsx: 'automatic' },
   resolve: {
     alias: { '@ui': path('../ui') },
-    // The glass in ui/ has no packages of its own.
     dedupe: ['react', 'react-dom', '@ui-sdk/core', '@ui-sdk/react'],
   },
   server: { port: 5199, strictPort: true, fs: { allow: ['..'] } },

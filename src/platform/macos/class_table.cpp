@@ -15,7 +15,6 @@ struct Range {
     const char *begin, *end;
 };
 
-// Text and constants, but not the machine code.
 std::vector<Range> Data(const mach_header_64 *header, intptr_t slide) {
     std::vector<Range> ranges;
     auto *lc = reinterpret_cast<const load_command *>(header + 1);
@@ -42,8 +41,6 @@ template <typename Accept> void *const *FindPointer(const std::vector<Range> &da
     return nullptr;
 }
 
-// The type information begins with a pointer of its own, then the name. A table begins with the offset, then the type
-// information, then the functions.
 void **FindTable(const std::vector<Range> &data, const char *name, long offset) {
     void *const *typeName = FindPointer(data, name, [](void *const *) { return true; });
     if (!typeName) return nullptr;
@@ -73,7 +70,7 @@ const Class &ClassOf(const void *object) {
     return at->second;
 }
 
-} // namespace
+}
 
 namespace platform {
 
@@ -109,7 +106,6 @@ void **FindClassTable(const char *file, const char *name, long offset) {
         const std::string path = _dyld_get_image_name(i);
         if (path.size() < ending.size() || path.compare(path.size() - ending.size(), ending.size(), ending)) continue;
         const std::vector<Range> data = Data(reinterpret_cast<const mach_header_64 *>(_dyld_get_image_header(i)), _dyld_get_image_vmaddr_slide(i));
-        // The text can also be the end of a longer name, so every place is tried.
         for (const Range &r : data)
             for (const char *text = r.begin; (text = static_cast<const char *>(memmem(text, size_t(r.end - text), name, strlen(name) + 1))); text++)
                 if (void **table = FindTable(data, text, offset)) return table;
@@ -117,4 +113,4 @@ void **FindClassTable(const char *file, const char *name, long offset) {
     return nullptr;
 }
 
-} // namespace platform
+}

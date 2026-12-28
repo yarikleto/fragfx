@@ -25,17 +25,15 @@ using materials::Class;
 using platform::Act;
 
 enum ViewRenderSlot { kRenderView = 6, kGetDrawnThing = 28, kPreHud = 40, kDrawVeil = 42, kShowsHiddenParts = 43 };
-constexpr int kDrawOverAll = 29;    // of VEngineRenderView014
-constexpr int kFindMaterial = 84;   // of VMaterialSystem080
-constexpr size_t kVeilPlace = 0x648; // in the view: how gray it is, from 0 to 1
+constexpr int kDrawOverAll = 29;
+constexpr int kFindMaterial = 84;
+constexpr size_t kVeilPlace = 0x648;
 enum RenderContextSlot { kBind = 9, kDepthRange = 11 };
 enum MaterialSlot { kGetName = 0, kGetTextureGroupName = 1, kGetShaderName = 49 };
 enum WhatToDraw { kDrawHeldWeapon = 1, kDrawHud = 2 };
 constexpr uint32_t kBlack = 0xff000000, kWhite = 0xffffffff;
-// The held weapon is drawn into this front part of the depth.
 constexpr float kLeastWeaponDepth = 0.05f, kMostWeaponDepth = 0.5f;
 
-// The start of the game's description of a view.
 struct View {
     char other[0x10];
     int width, unscaledWidth, height;
@@ -65,14 +63,13 @@ DepthRangeFn g_depthRange = nullptr;
 enum class Pass { Main, WithoutWeapon, World, Players, Hud };
 enum Stage { kPlayers, kEffects, kWeapon, kStages };
 
-// The game can draw with a thread of its own. What that one does is not touched.
 thread_local bool t_drawing = false;
 Pass g_pass = Pass::Main;
 int g_stage = kPlayers;
 bool g_overWhite = false, g_beforeHud = true, g_cleared = false, g_weaponSeen = false;
 void *g_target = nullptr, *g_mainTarget = nullptr;
-std::optional<Class> g_drawn; // what the material that is set now draws
-std::optional<GLuint> g_main; // the picture that becomes the window
+std::optional<Class> g_drawn;
+std::optional<GLuint> g_main;
 std::optional<GLuint> g_maybeMain;
 
 constexpr uint64_t kUnknown = ~0ull;
@@ -80,18 +77,18 @@ struct Known {
     std::string name, group, shader;
     materials::Part part;
     Class is;
-    unsigned version = 0;       // of the plan that the next line belongs to
-    std::vector<uint64_t> fits; // for each scene, a bit for each rule that can fit
+    unsigned version = 0;
+    std::vector<uint64_t> fits;
 };
 std::unordered_map<void *, Known> g_known;
 const Known *g_material = nullptr;
 void *g_wantsMaterial = nullptr, *g_view = nullptr;
-looks::Shown g_shown = looks::Shown::Show; // as the rules say
+looks::Shown g_shown = looks::Shown::Show;
 bool g_drawsVeil = false;
 
 layers::Plan g_plan;
 unsigned g_version = 1;
-exposure::State g_exposure; // that the usual picture began with
+exposure::State g_exposure;
 bool g_wanted = false;
 std::optional<passes::Question> g_question;
 std::vector<passes::Hit> g_hits;
@@ -103,14 +100,13 @@ struct Copies {
     Copy usual, clean, withoutWeapon, withoutWeaponHud, world, worldHud, stages[kStages][2], hud[2];
     Copy depth{Copy::Depth}, depthWithoutWeapon{Copy::Depth}, worldDepth{Copy::Depth};
 };
-std::deque<Copies> g_copies; // for each scene
+std::deque<Copies> g_copies;
 
-// The scene that is drawn now, with what its rules need for this frame.
 struct {
     size_t place = 0;
     const layers::Scene *scene = nullptr;
     bool drawsMain = true;
-    std::vector<int> players; // that a rule is about; -1: not in the match
+    std::vector<int> players;
     std::vector<painting::Paint> paints;
     std::vector<void *> swaps;
 
@@ -155,12 +151,10 @@ void Begin(const layers::Scene &scene, size_t place, bool drawsMain) {
 }
 
 owners::Owner OwnerNow() {
-    // During a trail the game still names what it drew before.
     if (materials::IsTrail(g_material->name.c_str())) return {};
     return owners::Of(sdk::VCall<void *>(g_view, kGetDrawnThing), g_wantsMaterial);
 }
 
-// The first rule that fits, or -1.
 int RuleFor(Known &known) {
     const looks::Rules &rules = g_now.Look().rules;
     if (rules.empty() || !g_beforeHud) return -1;
@@ -186,7 +180,6 @@ int RuleFor(Known &known) {
 
 void Take(Copy &copy) { copy.Take(*g_main, g_frame.width, g_frame.height); }
 
-// In a pass for players the parts are copied one after the other, each alone on black or white.
 void NextStage(int stage) {
     for (; g_stage < stage; g_stage++) {
         Take(g_now.To().stages[g_stage][g_overWhite]);
@@ -211,7 +204,6 @@ Act DecideByPass(Class is) {
 
 Act Decide(Class is) {
     const Act act = DecideByPass(is);
-    // A players layer is the difference between two pictures. Who is covered must leave the same gap in both.
     if (g_pass == Pass::World && is == Class::Figure && g_shown == looks::Shown::Cover) return Act::Cover;
     if (act == Act::Hide || g_shown == looks::Shown::Show) return act;
     return g_shown == looks::Shown::Hide ? Act::Hide : Act::Cover;
@@ -245,7 +237,7 @@ const uint32_t *OnClear() {
 Known &Learn(void *material) {
     const char *name = sdk::VCall<const char *>(material, kGetName);
     Known &known = g_known[material];
-    if (known.name.empty() || known.name != name) { // another map can put another material into the same place
+    if (known.name.empty() || known.name != name) {
         const char *group = sdk::VCall<const char *>(material, kGetTextureGroupName), *shader = sdk::VCall<const char *>(material, kGetShaderName);
         known = {name, group ? group : "", shader ? shader : "", {}, {}, 0, {}};
         known.part = materials::PartOf(name, known.group.c_str(), known.shader.c_str());
@@ -268,7 +260,6 @@ void OnBind(void *context, void *material, void *wants) {
     g_bind(context, shader && materials::CanSwap(known.shader.c_str(), shader) ? other : material, wants);
 }
 
-// The passes that see everything a depth layer needs.
 bool GivesDepth() { return g_pass == Pass::Main || (g_pass == Pass::Players && !g_overWhite && !g_now.drawsMain); }
 
 void OnDepthRange(void *context, float from, float to) {
@@ -293,7 +284,6 @@ void OnDrawOverAll(void *self, uint8_t *color, void *material, bool value) {
 }
 bool OnShowsHiddenParts(void *self) { return (t_drawing && g_now.Look().hiddenParts) || g_showsHiddenParts(self); }
 
-// Everything but the HUD is drawn.
 void OnPreHud(void *self, const void *view) {
     g_preHud(self, view);
     if (!t_drawing) return;
@@ -302,7 +292,7 @@ void OnPreHud(void *self, const void *view) {
     painting::Use(nullptr);
     painting::Ask(nullptr);
     if (g_pass == Pass::Hud) return platform::Fill(g_overWhite ? kWhite : kBlack);
-    if (!g_main) g_main = g_maybeMain; // inside a wall the camera sees no part of the map
+    if (!g_main) g_main = g_maybeMain;
     if (!g_main || g_now.place == g_copies.size()) return;
     Copies &to = g_now.To();
     const layers::Scene &scene = *g_now.scene;
@@ -339,7 +329,6 @@ struct Call {
     }
 };
 
-// Changes the game for the passes of a scene, and changes it back.
 class Changed {
 public:
     Changed(const Call &call, const looks::Look &look, bool namesOwners)
@@ -411,7 +400,6 @@ void Answer(const Call &call) {
     const passes::Question asked = *std::exchange(g_question, std::nullopt);
     const layers::Scene scene{asked.look};
     auto pixel = [](double percent, int size) { return std::clamp(int(percent * size / 100), 0, size - 1); };
-    // The game's picture has its top row first.
     const painting::Question question{pixel(asked.across, g_frame.width), pixel(asked.down, g_frame.height), *g_main, [](float depth) {
         static float before = -1;
         if (g_hits.empty()) before = -1;
@@ -471,7 +459,6 @@ void OnRenderView(void *self, View *view, const void *hud, int clear, int what) 
     Begin(g_plan.scenes[0], 0, true);
     g_exposure = exposure::Get();
     call.Draw(Pass::Main, false, 0);
-    // Without the main picture the game still draws with another thread, or shows a loading screen.
     if (g_main) {
         Copy &usual = g_copies[0].usual;
         Take(usual);
@@ -494,7 +481,7 @@ void OnRenderView(void *self, View *view, const void *hud, int clear, int what) 
     platform::HoldHudClock(false);
 }
 
-} // namespace
+}
 
 namespace passes {
 
@@ -544,4 +531,4 @@ bool Ask(const Question &question) {
 const Frame *Latest(const layers::Plan &needed) { return g_hasFrame && g_frame.plan.Has(needed) ? &g_frame : nullptr; }
 void ShowInstead(const cutout::Bgra *(*picture)()) { g_instead = picture; }
 
-} // namespace passes
+}

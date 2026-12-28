@@ -5,7 +5,7 @@
 
 namespace {
 
-constexpr int kNumbers = 0x6d0; // where they begin in the game's object
+constexpr int kNumbers = 0x6d0;
 unsigned char *g_object = nullptr;
 
 const unsigned char *Target(const unsigned char *offset) {
@@ -14,12 +14,10 @@ const unsigned char *Target(const unsigned char *offset) {
     return offset + sizeof distance + distance;
 }
 
-} // namespace
+}
 
 namespace exposure {
 
-// It calls a short function that gets the object and hands it on:
-// push rbp; mov rbp, rsp; call ...; lea rdi, [rip + object]; pop rbp; jmp ...
 bool Find(void *renderView) {
     constexpr int kFurthest = 0x800;
     constexpr unsigned char kBegin[] = {0x55, 0x48, 0x89, 0xe5, 0xe8}, kGet[] = {0x48, 0x8d, 0x3d}, kEnd[] = {0x5d, 0xe9}, kCall = 0xe8;
@@ -41,4 +39,4 @@ State Get() {
 }
 void Set(const State &state) { memcpy(g_object + kNumbers, state.data(), state.size()); }
 
-} // namespace exposure
+}

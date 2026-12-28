@@ -1,10 +1,4 @@
 #!/bin/bash
-# Drives a real CS:GO instance for in-game checks. State lives in build/ingame/.
-#   game.sh start [game args]   launch in a small window and wait until the tool has loaded
-#   game.sh cmd "command"...    run console commands
-#   game.sh wait TEXT [secs]    wait until TEXT appears in this run's output
-#   game.sh log                 print this run's output
-#   game.sh stop                quit, and stop only the process started here
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 D="$ROOT/build/ingame"; mkdir -p "$D"
@@ -23,7 +17,6 @@ import json, os, socket, sys
 game = socket.socket(socket.AF_UNIX)
 game.settimeout(30)
 game.connect(os.path.expanduser("~/Library/Application Support/FragFX/game.socket"))
-# afx_version is always answered, so its answer says that everything before it was taken.
 lines = sys.argv[1:] + ["afx_version"]
 game.sendall("".join(f"{i} {line}\n" for i, line in enumerate(lines)).encode())
 for line in game.makefile(encoding="utf-8"):
@@ -36,5 +29,12 @@ log) cat "$D/log";;
 stop) alive || { echo "not running"; exit 0; }
     "$0" cmd quit; for ((i = 0; i < 60; i++)); do alive || { echo "quit cleanly"; exit 0; }; sleep 0.25; done
     kill -TERM "$(pid)"; echo "had to terminate"; exit 1;;
-*) sed -n 2,7p "$0"; exit 2;;
+*) cat <<'END'
+game.sh start [game args]   launch in a small window and wait until the tool has loaded
+game.sh cmd "command"...    run console commands
+game.sh wait TEXT [secs]    wait until TEXT appears in this run's output
+game.sh log                 print this run's output
+game.sh stop                quit, and stop only the process started here
+END
+    exit 2;;
 esac

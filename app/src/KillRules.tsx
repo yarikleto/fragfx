@@ -1,4 +1,3 @@
-// The window in which a rule for the kill feed, or a made-up kill, is put together.
 import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { useState, type ReactNode } from 'react'
 import type { Match } from './backend'
@@ -23,7 +22,6 @@ const labels: Values = {
   weapon: 'Weapon', 'set-weapon': 'Weapon', seconds: 'seconds',
 }
 
-/** A rule in a few words. */
 export function describe(match: Match, rule: KillOptions) {
   const conditions: string[] = [], changes: string[] = []
   for (const [name, written] of rule) {

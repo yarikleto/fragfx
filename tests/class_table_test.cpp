@@ -1,4 +1,3 @@
-// Looks into this program itself, as the library looks into the files of the game.
 #include "../src/platform/class_table.h"
 #include <cstdint>
 #include <cstdio>

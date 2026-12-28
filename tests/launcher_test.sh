@@ -1,21 +1,19 @@
 #!/bin/bash
-# Checks `fragfx launch` and `fragfx doctor` with a fake game.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
 pid=
 trap '[ -z "$pid" ] || kill -9 "$pid" 2>/dev/null; rm -rf "$TMP"' EXIT
 fails=0
-export HOME="$TMP/home" # otherwise the interrupted recordings of the person who runs this are cleaned up
+export HOME="$TMP/home"
 
-# Fake pgrep: reports only the processes listed in $RUNNING. Fake game: prints how it was started.
 mkdir -p "$TMP/bin" "$TMP/game dir"
 printf '#!/bin/bash\nfor p in $RUNNING; do [ "$p" = "${@: -1}" ] && exit 0; done\nexit 1\n' > "$TMP/bin/pgrep"
 printf '#!/bin/bash\necho "args=$* app=$SteamAppId out=$AFX_OUTPUT_DIR"\n' > "$TMP/game dir/csgo_osx64.sh"
 cp "$ROOT/build/fake_game" "$TMP/game dir/csgo_osx64"
 chmod +x "$TMP/bin/pgrep" "$TMP/game dir/csgo_osx64.sh"
 
-check() { # name, expected exit (0 or fail), expected text, actual exit, output
+check() {
     local ok=1
     if [ "$2" = 0 ]; then [ "$4" -eq 0 ] || ok=0; else [ "$4" -ne 0 ] || ok=0; fi
     [[ "$5" == *"$3"* ]] || ok=0
@@ -47,7 +45,6 @@ out=$(AFX_FFMPEG=/nonexistent launch "" "$TMP/game dir" doctor)
 check "doctor: Steam and ffmpeg missing" fail "AFX_FFMPEG is set to /nonexistent" $? "$out"
 check "doctor: every problem is shown" fail "Start Steam" 1 "$out"
 
-# A game that records, and then crashes.
 notes="$HOME/Library/Application Support/FragFX/recordings"; mkdir -p "$notes"
 ffmpeg -v error -f lavfi -i testsrc=s=64x64:d=0.2 -f mov "$TMP/clip.mp4.part-video"; touch "$TMP/clip.mp4.wav"
 printf '#!/bin/bash\nls "%s"\n' "$TMP" > "$TMP/game dir/csgo_osx64.sh"

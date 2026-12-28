@@ -6,7 +6,6 @@ namespace {
 
 using namespace rotation;
 
-// Speed at point i from the average speeds of the segments around it; the nearer point counts more.
 template <typename Speed> auto SpeedAt(const std::vector<Point> &p, size_t i, Speed segment) {
     if (i == 0) return segment(0);
     if (i + 1 == p.size()) return segment(i - 1);
@@ -14,7 +13,6 @@ template <typename Speed> auto SpeedAt(const std::vector<Point> &p, size_t i, Sp
     return segment(i - 1) * (after / (before + after)) + segment(i) * (before / (before + after));
 }
 
-// Position and field of view: a cubic curve with the given speeds at both ends.
 double Curve(const std::vector<Point> &p, size_t i, double u, double (*get)(const View &, int), int axis) {
     auto value = [&](size_t k) { return get(p[k].view, axis); };
     auto speed = [&](size_t k) { return (value(k + 1) - value(k)) / (p[k + 1].tick - p[k].tick); };
@@ -24,8 +22,6 @@ double Curve(const std::vector<Point> &p, size_t i, double u, double (*get)(cons
     return a * (2 * u3 - 3 * u2 + 1) + va * (u3 - 2 * u2 + u) + b * (3 * u2 - 2 * u3) + vb * (u3 - u2);
 }
 
-// Direction: the same kind of curve for rotations, a Bezier curve in cumulative form
-// (Kim, Kim and Shin, "A general construction scheme for unit quaternion curves", 1995).
 Quat Turn(const std::vector<Point> &p, size_t i, double u) {
     auto rotation = [&](size_t k) { return FromAngles(p[k].view.angles); };
     auto speed = [&](size_t k) {
@@ -44,7 +40,7 @@ Quat TurnEvenly(const std::vector<Point> &p, size_t i, double u) {
 
 double Evenly(double from, double to, double u) { return from + (to - from) * u; }
 
-} // namespace
+}
 
 View Evaluate(const Path &path, double tick) {
     const std::vector<Point> &points = path.points;
@@ -60,7 +56,7 @@ View Evaluate(const Path &path, double tick) {
         v.position[axis] = path.straight[kPosition] ? Evenly(from.position[axis], to.position[axis], u)
                                                     : Curve(points, i, u, [](const View &w, int a) { return w.position[a]; }, axis);
     v.fov = path.straight[kFov] ? Evenly(from.fov, to.fov, u) : Curve(points, i, u, [](const View &w, int) { return w.fov; }, 0);
-    v.fov = std::max(kMinFov, std::min(kMaxFov, v.fov)); // the curve can swing a little past its points
+    v.fov = std::max(kMinFov, std::min(kMaxFov, v.fov));
     ToAngles(path.straight[kAngles] ? TurnEvenly(points, i, u) : Turn(points, i, u), v.angles);
     return v;
 }
@@ -89,4 +85,4 @@ std::string Check(const std::vector<Point> &points, size_t least) {
     return "";
 }
 
-} // namespace campath
+}

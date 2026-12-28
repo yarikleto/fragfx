@@ -10,7 +10,6 @@
 #include <utility>
 
 namespace {
-// VEngineClient014 slots, checked in the running game.
 enum EngineSlot { kGetPlayerInfo = 8, kGetPlayerForUserId = 9, kGetLocalPlayer = 12, kGetLastTimeStamp = 14, kIsInGame = 26, kGetLevelNameShort = 53, kGetNetChannelInfo = 78,
                   kIsPlayingDemo = 82, kGetDemoPlaybackTick = 86, kGetDemoPlaybackTotalTicks = 89, kIsDemoPaused = 90,
                   kExecuteClientCmd = 108, kClientCmdUnrestricted = 113 };
@@ -22,7 +21,6 @@ void *Client() {
     return client;
 }
 
-// 64-bit ConVar layout: ConCommandBase (0x30), IConVar vtable, parent, default value, current string.
 struct ConVarView {
     char base[0x30];
     void *iconvarVtable;
@@ -30,38 +28,34 @@ struct ConVarView {
     const char *defaultValue;
     const char *stringValue;
     int stringLength;
-    uint32_t floatValue, intValue; // both XOR-ed with the low half of the variable's address
+    uint32_t floatValue, intValue;
 };
 
-// Player slots. These follow the live demo camera; the player's networked fields hold what was watched
-// when the demo was recorded.
 enum PlayerSlot { kGetObserverMode = 357, kGetObserverTarget = 358 };
 
 void *Entity(int index) {
     static void *entities = nullptr;
     if (!entities)
         if (auto factory = platform::FindFactory("client")) entities = factory("VClientEntityList003", nullptr);
-    return entities ? sdk::VCall<void *, int>(entities, 3 /* GetClientEntity */, index) : nullptr;
+    return entities ? sdk::VCall<void *, int>(entities, 3 , index) : nullptr;
 }
 void *Viewer() { return Client() ? Entity(sdk::VCall<int>(Client(), kGetLocalPlayer)) : nullptr; }
 
-// The start of the game's global variables for drawing a frame.
 struct Globals {
     float realTime;
     int frameCount;
     float absoluteFrameTime, absoluteFrameTimeDeviation, currentTime, frameTime;
-    int maxClients, tickCount; // tickCount is not used: during demos it is sometimes ahead by several ticks
-    float intervalPerTick, interpolation; // interpolation: 0 to 1, the way from this tick to the next
+    int maxClients, tickCount;
+    float intervalPerTick, interpolation;
 };
 
-// The client stores the pointer to them near the start of its first interface function, Connect.
 const Globals *FindGlobals() {
     auto factory = platform::FindFactory("client");
     void *client = factory ? factory("VClient018", nullptr) : nullptr;
     if (!client) return nullptr;
     auto *code = reinterpret_cast<const unsigned char *>((*reinterpret_cast<void ***>(client))[0]);
     for (int i = 0; i < 0x100; i++) {
-        if (code[i] != 0x48 || code[i + 1] != 0x89 || code[i + 2] != 0x1d) continue; // mov [rip + offset], rbx
+        if (code[i] != 0x48 || code[i + 1] != 0x89 || code[i + 2] != 0x1d) continue;
         int32_t offset;
         memcpy(&offset, code + i + 3, sizeof offset);
         auto *globals = *reinterpret_cast<const Globals *const *>(code + i + 7 + offset);
@@ -72,7 +66,6 @@ const Globals *FindGlobals() {
     return nullptr;
 }
 
-// VCLIENTENGINETOOLS001 slots (8 and 9 on Windows).
 enum ToolsSlot { kSetupEngineView = 10, kSetupAudioState = 11 };
 using SetupEngineViewFn = bool (*)(void *, float *, float *, float *);
 using SetupAudioStateFn = bool (*)(void *, float *);
@@ -84,12 +77,11 @@ bool OnSetupEngineView(void *self, float *position, float *angles, float *fov) {
     bool changed = g_setupEngineView(self, position, angles, fov);
     return g_viewCallback(position, angles, fov) || changed;
 }
-bool OnSetupAudioState(void *self, float *state) { // position, angles, and whether it is under water
+bool OnSetupAudioState(void *self, float *state) {
     bool changed = g_setupAudioState(self, state);
     return g_viewCallback(state, state + 3, nullptr) || changed;
 }
 
-// Player info: version, SteamID64, name, and more that is not needed here.
 struct PlayerInfo {
     uint64_t version, steamId;
     char name[128];
@@ -102,8 +94,6 @@ struct PlayerInfo {
 };
 using platform::Replace;
 
-// Without news from the server for half a second, the game no longer moves players smoothly: they jump and then stand
-// still. It asks the real clock, also in a demo, so a recording that renders slowly would become jerky.
 enum ChannelSlot { kGetTimeSinceLastReceived = 22 };
 using SecondsWithoutNewsFn = float (*)(void *);
 SecondsWithoutNewsFn g_secondsWithoutNews = nullptr;
@@ -116,12 +106,11 @@ using SetQuittingFn = void (*)(void *, int);
 SetQuittingFn g_setQuitting = nullptr;
 void (*g_onQuit)() = nullptr;
 
-void OnSetQuitting(void *self, int how) { // 0: not at all
+void OnSetQuitting(void *self, int how) {
     if (how) g_onQuit();
     g_setQuitting(self, how);
 }
 
-// The list of players that the game shows names from. It is found by its class among the things in the match.
 enum ResourceSlot { kGetPlayerName = 253, kGetTeam = 260 };
 void **ResourceTable() {
     static void **table = platform::FindClassTable("client", "19C_CS_PlayerResource", 0);
@@ -141,19 +130,17 @@ void *Resource() {
     return nullptr;
 }
 
-// The spectator panel keeps whether the teams are on the other sides of the screen. The function that tells it is
-// called right before the panel stores the answer, a little in front of one of the panel's own functions.
 bool SidesAreSwapped() {
     using SwappedFn = bool (*)();
     static SwappedFn swapped = []() -> SwappedFn {
         constexpr int kUpdatePanel = 81, kFurthest = 0x8000;
-        const unsigned char store[] = {0x41, 0x88, 0x87, 0xc3, 0x0d, 0, 0}; // mov [r15 + 0xdc3], al
+        const unsigned char store[] = {0x41, 0x88, 0x87, 0xc3, 0x0d, 0, 0};
         void **table = platform::FindClassTable("client", "18CCSGO_HudSpectator", 0);
         auto *code = table ? static_cast<const unsigned char *>(table[kUpdatePanel]) : nullptr;
         if (!code || !platform::InSameFile(table, code) || !platform::InSameFile(table, code - kFurthest)) return nullptr;
         for (int back = 0; back < kFurthest; back++) {
             const unsigned char *at = code - back;
-            if (memcmp(at, store, sizeof store) || at[-5] != 0xe8) continue; // call
+            if (memcmp(at, store, sizeof store) || at[-5] != 0xe8) continue;
             int32_t offset;
             memcpy(&offset, at - 4, sizeof offset);
             auto *function = const_cast<unsigned char *>(at + offset);
@@ -166,7 +153,6 @@ bool SidesAreSwapped() {
 
 constexpr int kMostPlayers = 64;
 
-// The keys 1 to 5 show the players on the left of the screen, and 6 to 0 those on the right.
 std::vector<int> SpectatorKeys() {
     enum Team { kTerrorists = 2, kCounterTerrorists = 3 };
     std::vector<int> keys(kMostPlayers + 1, -1);
@@ -185,7 +171,6 @@ std::vector<int> SpectatorKeys() {
     return keys;
 }
 
-// The part of the kill feed that gets events begins 32 bytes into the object.
 constexpr long kKillFeedEvents = 32;
 enum KillFeedSlot { kFireGameEvent = 2, kRemoveOldKills = 10 };
 enum EventSlot { kGetEventName = 2, kIsReliable, kIsLocal, kIsEmpty, kGetBool, kGetEventInt, kGetUint64, kGetFloat,
@@ -195,15 +180,13 @@ using RemoveOldKillsFn = void (*)(void *);
 FireGameEventFn g_fireGameEvent = nullptr;
 RemoveOldKillsFn g_removeOldKills = nullptr;
 engine::KillFeed g_killFeed;
-std::vector<killrules::Change> g_madeUp; // shown in the next frame
+std::vector<killrules::Change> g_madeUp;
 
 constexpr const char *kDeath = "player_death";
 const char *const kEventPlayers[killrules::kRoles] = {"attacker", "userid", "assister"};
 const char *const kEventFlags[killrules::kFlags] = {"headshot",      "penetrated",    "noscope",   "thrusmoke", "attackerblind",
                                                     "assistedflash", "dominated", "revenge",   "wipe"};
 
-// Stands in front of the event of a kill and answers what a rule changes. Other parts of the game read the same event,
-// so it stays as it is. A made-up kill has none. The order of the functions is that of the game's events.
 class KillEvent {
 public:
     KillEvent(void *real, const killrules::Change &change) : real_(real), change_(change) {}
@@ -247,9 +230,6 @@ private:
     const killrules::Change &change_;
 };
 
-// While the kill feed handles one kill: the kill, the places of its players in the game's lists, and how often it has
-// asked who the person at this computer is, which is the camera while a demo plays. It asks first to compare with the
-// victim, then with the killer, then with the helper, and marks the kill for the first that is the same.
 struct Handled {
     const killrules::Change *change = nullptr;
     int places[killrules::kRoles] = {};
@@ -281,7 +261,6 @@ const char *OnGetPlayerName(void *self, int place) {
     return g_getPlayerName(self, place);
 }
 
-// How long the kill feed keeps a kill, in seconds, and how many times longer if it is marked.
 struct KillTimes {
     float seconds, ownFactor;
 };
@@ -324,10 +303,9 @@ void OnKillFeedEvent(void *self, void *event) {
     const killrules::Change change = g_killFeed.change(ReadKill(event));
     if (change.show) ShowInKillFeed(self, event, change);
 }
-// The time of the match in seconds, which the client is given when it starts.
 float *Clock() {
     static float **globals = []() -> float ** {
-        const unsigned char store[] = {0x48, 0x89, 0x1d}; // mov [rip + offset], rbx
+        const unsigned char store[] = {0x48, 0x89, 0x1d};
         void **table = platform::FindClassTable("client", "9CHLClient", 0);
         auto *code = table ? static_cast<const unsigned char *>(table[0]) : nullptr;
         if (!code || !platform::InSameFile(table, code)) return nullptr;
@@ -344,8 +322,6 @@ float *Clock() {
     return globals && *globals ? *globals + kTime : nullptr;
 }
 
-// The same function also makes the empty lines for new kills, so it has to run even when all kills stay. Which of them
-// are old, it reads from the clock.
 void RemoveOldKills(void *feed) {
     constexpr float kJump = 3, kNoneIsOld = 0, kAllAreOld = 1e9f;
     static float last = 0;
@@ -366,18 +342,15 @@ void OnRemoveOldKills(void *self) {
     RemoveOldKills(self);
 }
 
-// Every sound of the game and of the demo is asked for its name when it begins, and this one is never played.
 constexpr const char *kNoSound = "common/null.wav";
 constexpr int kGetFileName = 0;
 using GetFileNameFn = const char *(*)(void *, char *, size_t);
 GetFileNameFn g_getFileName = nullptr;
 bool (*g_soundPlays)(const char *) = nullptr;
 
-// Names are also asked for in order to load files, and then they must be right. Only the code that begins a sound
-// compares the name with kNoSound right after the call.
 bool BeginsSound(const unsigned char *code) {
     for (int i = 0; i < 0x90; i++) {
-        if (code[i] != 0x48 || code[i + 1] != 0x8d || code[i + 2] != 0x35) continue; // lea rsi, [rip + offset]
+        if (code[i] != 0x48 || code[i + 1] != 0x8d || code[i + 2] != 0x35) continue;
         int32_t offset;
         memcpy(&offset, code + i + 3, sizeof offset);
         auto *text = reinterpret_cast<const char *>(code + i + 7 + offset);
@@ -401,7 +374,6 @@ bool ReadPlayer(int slot, PlayerInfo &info) {
     info.name[sizeof info.name - 1] = 0;
     return !info.isGotv;
 }
-// The place in the game's lists of the player whose view is shown, or 0.
 int WatchedPlace() {
     void *viewer = Viewer();
     if (!viewer || sdk::VCall<int>(viewer, kGetObserverMode) != engine::kFirstPerson) return 0;
@@ -419,11 +391,9 @@ ConVarView *FindVar(const char *name) {
 }
 
 engine::MatchClock g_matchClock;
-constexpr double kClockSteps = 0.1; // ticks
+constexpr double kClockSteps = 0.1;
 constexpr double kMostBehind = 64;
 
-// While a demo plays, the last news from the server are at most a few ticks older than the demo's tick, and often
-// just as old. So the largest difference is the server's tick at the start of the demo.
 void LearnMatchClock(const engine::Demo &demo, const Globals &globals) {
     constexpr int kEnough = 5, kMostCandidates = 64, kMostWrong = 120;
     static std::map<int, int> seen;
@@ -441,7 +411,7 @@ void LearnMatchClock(const engine::Demo &demo, const Globals &globals) {
     wrong = g_matchClock.start >= 0 && std::fabs(behind) > kMostBehind ? wrong + 1 : 0;
     if (wrong > kMostWrong) forget();
 }
-} // namespace
+}
 
 namespace engine {
 
@@ -477,7 +447,7 @@ bool GetCvarNumber(const char *name, double &value) {
     const uint32_t key = uint32_t(reinterpret_cast<uintptr_t>(var)), bits = var->floatValue ^ key;
     float number;
     memcpy(&number, &bits, sizeof number);
-    if (!std::isfinite(number) || int(var->intValue ^ key) != int(number)) return false; // not stored the way this code expects
+    if (!std::isfinite(number) || int(var->intValue ^ key) != int(number)) return false;
     value = number;
     return true;
 }
@@ -506,7 +476,6 @@ double GetPictureTick() {
     const double between = globals->interpolation, tick = demo.tick + (between >= 0 && between <= 1 ? between : 0);
     LearnMatchClock(demo, *globals);
     if (g_matchClock.start < 0) return tick;
-    // The clock has visible steps in slow motion. While the demo plays on, it stays equally far behind.
     const double now = tick + g_matchClock.start - globals->currentTime * g_matchClock.rate;
     if (std::fabs(now - behind) > kClockSteps) behind = now;
     return std::fabs(behind) < kMostBehind ? tick - behind : tick;
@@ -586,7 +555,6 @@ int GetSpectatorMode() {
 }
 
 bool HasInput() {
-    // The game captures the mouse exactly while its picture is in control.
     static auto captured = reinterpret_cast<int (*)()>(dlsym(RTLD_DEFAULT, "SDL_GetRelativeMouseMode"));
     return captured && captured();
 }
@@ -622,4 +590,4 @@ bool HookSounds(bool (*plays)(const char *)) {
     return Replace(table + kGetFileName, OnGetFileName, g_getFileName);
 }
 
-} // namespace engine
+}

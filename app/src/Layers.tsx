@@ -1,4 +1,3 @@
-// The section Layers, in Studio and in the settings for clips.
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Player } from './backend'
@@ -7,7 +6,6 @@ import { Check, Choice, Icon, Slider, TextField } from './parts'
 import { targetOf, type Rule } from './rules'
 
 export type { Rule }
-/** As in a job file: what is missing is as usual. */
 export type Layer = { kind: string; name?: string; rules?: Rule[] } & Partial<Record<Setting, string>>
 type Setting = 'record' | 'hud' | 'weapon' | 'background' | 'alpha' | 'near' | 'far' | 'curve' | 'as' | 'bloom' | 'blur' | 'sharp-from' | 'sharp-to' | 'blurred-until' | 'blurred-from' | 'blur-size' | 'smoke-veil' | 'hidden-parts' | 'variables'
 
@@ -42,16 +40,12 @@ export function Layers({ layers: taken, drawings, shown, players, watched, free,
   picking?: Picking
   onPick?: (layer: string, on: boolean) => void
   layers: Layer[]
-  /** How many times the game draws each picture. */
   drawings: number
   shown?: string
-  /** Whether the change was taken. */
   onChange: (layers: Layer[]) => Promise<boolean>
-  /** Only where a game runs. */
   onShow?: (name: string) => void
 }) {
   const kinds = useKinds()
-  // Each change begins with the list before it, also while the game has not taken that one yet.
   const [ahead, setAhead] = useState<Layer[]>()
   const newest = useRef(ahead)
   const send = async (next: Layer[]) => {
@@ -61,13 +55,11 @@ export function Layers({ layers: taken, drawings, shown, players, watched, free,
     return done
   }
   const layers = ahead ?? taken
-  // While a layer gets another name, both are here, because the new one can be refused.
   const [open, setOpen] = useState<string[]>([])
   const full = layers.length >= most
   const files = layers.filter((l) => l.record !== 'off').length
   const removed = useRef<Record<string, Layer>>({})
   const past = useRef<{ layers: Layer[]; what: string; at: number }[]>([])
-  /** what: changes of the same thing in a row, such as those of a slider, are undone together. */
   const tell = (next: Layer[], what = '') => {
     const last = past.current.at(-1), now = performance.now()
     const step = { layers, what, at: now }
@@ -182,9 +174,7 @@ export function Layers({ layers: taken, drawings, shown, players, watched, free,
 function LayerSettings({ layer, usual, live, full, looks, place, count, onChange, onAdd, onMove }: {
   looks: ReactNode
   layer: Layer
-  /** All settings that this kind has, as they usually are. */
   usual: Layer
-  /** The game shows each change at once. */
   live: boolean
   full: boolean
   place: number

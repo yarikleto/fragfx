@@ -1,4 +1,3 @@
-// Gives the command search the commands that the site describes, and checks that each one has a control.
 import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Plugin } from 'vite'
@@ -28,7 +27,6 @@ export function commands(): Plugin {
   }
 }
 
-/** Whether the counterpart is this command with values filled in, or one of its choices. */
 function fits(command: string, available: string) {
   const parts = command.replace('[add] ', '').split(' ')
   return available.split(' ').every((word, at) => parts[at]?.startsWith('<') || parts[at]?.split('|').includes(word))

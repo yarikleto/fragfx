@@ -16,7 +16,7 @@ void Transfer(GLuint from, GLuint into, int width, int height, GLbitfield what) 
     glBlitFramebufferEXT(0, 0, width, height, 0, 0, width, height, what, GL_NEAREST);
 }
 
-} // namespace
+}
 
 namespace framebuffer {
 
@@ -123,7 +123,7 @@ void Show(const std::vector<uint8_t> &bgra, int width, int height, GLuint into, 
     static std::vector<uint8_t> turned;
     KeepState keep;
     const uint8_t *rows = bgra.data();
-    if (into) { // a copy into a smoothed picture cannot turn it around
+    if (into) {
         const size_t row = size_t(width) * 4, count = size_t(height);
         turned.resize(row * count);
         for (size_t y = 0; y < count; y++) memcpy(&turned[y * row], &bgra[(count - 1 - y) * row], row);
@@ -140,4 +140,4 @@ void Show(const std::vector<uint8_t> &bgra, int width, int height, GLuint into, 
     glBlitFramebufferEXT(0, 0, width, height, 0, 0, intoWidth, intoHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 }
 
-} // namespace framebuffer
+}

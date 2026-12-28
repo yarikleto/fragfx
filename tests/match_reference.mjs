@@ -1,6 +1,3 @@
-// Writes what counter-strike-demo-parser finds in a demo, to compare it with FragFX:
-//   node tests/match_reference.mjs <folder of the parser> <demo>...
-//   FRAGFX_DEMOS=<folder of the demos> cargo test --release --package fragfx-core -- --ignored --nocapture
 import fs from 'node:fs'
 import path from 'node:path'
 

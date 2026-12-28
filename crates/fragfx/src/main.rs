@@ -1,4 +1,3 @@
-//! The `fragfx` command. Everything it does is in fragfx-core; this file only reads options and prints results.
 use clap::{ArgAction, Parser, Subcommand};
 use fragfx_core::game;
 use fragfx_core::job::Job;
@@ -11,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-// Unlike println, these do not stop the program when nobody reads its output anymore, as in `fragfx ... | head -1`.
 macro_rules! say {
     ($($text:tt)*) => {{ let _ = writeln!(std::io::stdout(), $($text)*); }};
 }
@@ -28,31 +26,40 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Start CS:GO with FragFX, always with -insecure
-    #[command(disable_help_flag = true)] // -h is the game's option for the height
+    #[command(about = "Start CS:GO with FragFX, always with -insecure", disable_help_flag = true)]
     Launch {
-        /// Options for the game, for example: -windowed -w 1920 -h 1080
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true, value_name = "GAME OPTIONS")]
+        #[arg(
+            help = "Options for the game, for example: -windowed -w 1920 -h 1080",
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            value_name = "GAME OPTIONS"
+        )]
         options: Vec<OsString>,
     },
-    /// Render the clips of a job file
+    #[command(about = "Render the clips of a job file")]
     Render {
-        /// Job file (JSON)
+        #[arg(help = "Job file (JSON)")]
         job: PathBuf,
-        /// Only check the job file
-        #[arg(long, action = ArgAction::SetTrue)]
+        #[arg(help = "Only check the job file", long, action = ArgAction::SetTrue)]
         check: bool,
-        /// Result file [default: <JOB>.result.json]
-        #[arg(long, value_name = "FILE")]
+        #[arg(help = "Result file [default: <JOB>.result.json]", long, value_name = "FILE")]
         result: Option<PathBuf>,
-        /// Seconds without progress before giving up
-        #[arg(long, value_name = "SECONDS", default_value = "120", value_parser = seconds)]
+        #[arg(
+            help = "Seconds without progress before giving up",
+            long,
+            value_name = "SECONDS",
+            default_value = "120",
+            value_parser = seconds
+        )]
         timeout: Duration,
-        /// Never change the resolution of the display, even if the video is larger
-        #[arg(long, action = ArgAction::SetTrue)]
+        #[arg(
+            help = "Never change the resolution of the display, even if the video is larger",
+            long,
+            action = ArgAction::SetTrue
+        )]
         keep_display: bool,
     },
-    /// Check that everything FragFX needs is there
+    #[command(about = "Check that everything FragFX needs is there")]
     Doctor,
 }
 
@@ -93,7 +100,6 @@ fn doctor(setup: &Setup) -> ExitCode {
     code
 }
 
-/// The job file's path with something added to its name.
 fn beside(job: &Path, end: &str) -> PathBuf {
     let mut path = job.as_os_str().to_owned();
     path.push(end);
@@ -131,7 +137,6 @@ fn render(
         return ExitCode::FAILURE;
     }
     if game::runs() {
-        // It may be rendering this job, so its result file stays as it is.
         warn!("Cannot render: CS:GO is already running; close it first.");
         return ExitCode::FAILURE;
     }

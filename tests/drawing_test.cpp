@@ -1,4 +1,3 @@
-// Finds the drawing functions in the real files of the game, without starting it.
 #include "../src/core/engine.h"
 #include "../src/core/passes.h"
 #include "../src/platform/class_table.h"

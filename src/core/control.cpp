@@ -27,7 +27,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 constexpr auto kPause = std::chrono::milliseconds(5);
 constexpr auto kStatePause = std::chrono::milliseconds(33);
-constexpr auto kStatePauseInRecording = std::chrono::milliseconds(200); // drawing the app slows down the game
+constexpr auto kStatePauseInRecording = std::chrono::milliseconds(200);
 constexpr auto kHeartbeat = std::chrono::milliseconds(1000);
 constexpr auto kPatience = std::chrono::seconds(5);
 constexpr size_t kLongestLine = 4 << 20;
@@ -41,14 +41,13 @@ struct Client {
     int pathVersion = -1, flightVersion = -1, viewsVersion = -1, picked = layering::LastPicked().id;
     long pathFrom = 0;
     bool wantsKills = false, wantsSounds = false;
-    std::string kills, sounds; // as they were sent last
+    std::string kills, sounds;
     bool over = false;
 };
 
 std::string g_address;
 int g_listener = platform::kNone;
 std::vector<Client> g_clients;
-// A recording that was started through this connection ends with it. Nobody else would stop it.
 int g_recordingFor = platform::kNone;
 bool g_wasRecording = false;
 
@@ -68,7 +67,7 @@ const char *YesNo(bool yes) { return yes ? "true" : "false"; }
 std::string Number(double value) {
     char text[32];
     snprintf(text, sizeof text, "%.4f", std::isfinite(value) ? value : 0);
-    std::replace(text, text + strlen(text), ',', '.'); // the game may have set another decimal separator
+    std::replace(text, text + strlen(text), ',', '.');
     return text;
 }
 std::string Numbers(const double *v) { return "[" + Number(v[0]) + "," + Number(v[1]) + "," + Number(v[2]) + "]"; }
@@ -328,11 +327,11 @@ void WatchRecording() {
     if (g_recordingFor == platform::kNone) return;
     const bool here = std::any_of(g_clients.begin(), g_clients.end(), [](const Client &c) { return c.connection == g_recordingFor; });
     if (here && engine::GetDemo().playing) return;
-    recorder::Cancel(); // Stop() has no effect on a recording that has not begun
+    recorder::Cancel();
     recorder::Stop();
 }
 
-} // namespace
+}
 
 namespace control {
 
@@ -370,7 +369,6 @@ void OnTick() {
     static std::string state;
     const bool newState = now - stateMade >= (recorder::IsRecording() ? kStatePauseInRecording : kStatePause);
     for (Client &c : g_clients) Read(c);
-    // After the commands, so that a state that follows an answer shows what the command did.
     if (newState) state = State(), stateMade = now;
     for (Client &c : g_clients) {
         if (newState) Report(c, now, state);
@@ -391,4 +389,4 @@ void OnExit() {
     if (g_listener != platform::kNone) platform::StopListening(g_listener, g_address);
 }
 
-} // namespace control
+}

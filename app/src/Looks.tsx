@@ -1,4 +1,3 @@
-// What a layer draws and how: the main parts with a choice beside each, all rules and the settings of the picture.
 import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Player } from './backend'
@@ -55,9 +54,7 @@ export function Looks({ layer, usual, players, watched, free, hits, picking, onP
   layer: Layer
   usual: Layer
   players: Player[]
-  /** Where a game runs: the player who is watched. */
   watched?: Player
-  /** The camera flies, so nobody is watched. */
   free?: boolean
   hits?: Hit[]
   picking?: boolean

@@ -19,4 +19,4 @@ const engine::Player *Find(const std::vector<engine::Player> &players, const kil
     return found == players.end() ? nullptr : &*found;
 }
 
-} // namespace players
+}

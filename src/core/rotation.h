@@ -1,4 +1,3 @@
-// Rotations of the camera, for paths and for flying.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -22,7 +21,6 @@ struct Quat {
     Quat Inverse() const { return {w, -x, -y, -z}; }
 };
 
-// A rotation given as axis times angle, and back. Log takes the shorter way round.
 inline Quat Exp(const Vec &v) {
     double angle = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
     double s = angle < 1e-9 ? 0.5 : std::sin(angle / 2) / angle;
@@ -39,7 +37,7 @@ inline Quat FromAngles(const double *a) {
 }
 inline void ToAngles(const Quat &q, double *a) {
     double sine = 2 * (q.w * q.y - q.x * q.z);
-    if (std::fabs(sine) > 1 - 1e-13) { // straight down or up, yaw and roll turn around the same axis
+    if (std::fabs(sine) > 1 - 1e-13) {
         a[0] = std::copysign(90.0, sine);
         a[1] = std::remainder(2 * std::atan2(q.z, q.w) * kDegrees, 360);
         a[2] = 0;
@@ -55,4 +53,4 @@ inline Vec Rotate(const Quat &q, const Vec &v) {
     return {r.x, r.y, r.z};
 }
 
-} // namespace rotation
+}

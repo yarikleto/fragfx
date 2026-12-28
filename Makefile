@@ -1,6 +1,5 @@
 VERSION  := 0.12.0
 GAME_DIR ?= $(HOME)/Library/Application Support/Steam/steamapps/common/csgo legacy
-# CS:GO for macOS is x86_64 only, so everything loaded into it must be too.
 CXXFLAGS := -arch x86_64 -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -fvisibility=hidden \
             -mmacosx-version-min=11.0 -DGL_SILENCE_DEPRECATION -DAFX_VERSION='"$(VERSION)"'
 CORE     := src/core/console.cpp src/core/engine.cpp src/core/encoder.cpp src/core/recorder.cpp \
@@ -15,12 +14,10 @@ PLATFORM := src/platform/macos/main.cpp src/platform/macos/rebind.cpp src/platfo
             src/platform/unix/connection.cpp src/platform/unix/locked_file.cpp
 HEADERS  := $(wildcard src/core/*.h src/platform/*.h src/platform/macos/*.h)
 RUST     := Cargo.toml Cargo.lock $(shell find crates/fragfx crates/fragfx-core -type f)
-# fragfx itself runs natively on both kinds of Mac.
 RUST_TARGETS := aarch64-apple-darwin x86_64-apple-darwin
 
 all: build/fragfx build/libafx.dylib
 
-# Without it, the released programs name the folders of the Mac that built them.
 RELEASE_ENV := MACOSX_DEPLOYMENT_TARGET=11.0 RUSTFLAGS='--remap-path-prefix=$(CURDIR)=/fragfx --remap-path-prefix=$(HOME)=/home'
 
 build/fragfx: $(RUST) $(foreach name,campath killrules layers looks materials pathfile text,src/core/$(name).cpp src/core/$(name).h) src/core/rotation.h Makefile
@@ -110,16 +107,13 @@ build/fake_game: tests/fake_game.c Makefile
 	@mkdir -p build
 	$(CC) -arch x86_64 -Wall -Wextra tests/fake_game.c -o $@
 
-# What both downloads contain.
 PACKAGE := build/package/fragfx
 
-# Tests that need neither the game nor a window. All tests can run at the same time: make -j test
 CHECKS := check-core check-soundtrack check-campath check-flight check-camera check-control check-class-table check-clean check-layers check-looks check-blur check-cutout check-take check-note check-render check-encoder check-launcher
 check: $(CHECKS)
 
 check-core:
 	cargo test --quiet --locked --package fragfx-core
-# The app only compiles with the files that go into it.
 check-app: $(PACKAGE)/THIRD-PARTY-LICENSES.txt
 	node --test tests/rules_test.ts
 	cd app && npm run build
@@ -157,7 +151,6 @@ check-encoder: build/encoder_test
 check-launcher: all build/fake_game build/note_test
 	./tests/launcher_test.sh
 
-# The other tests use the installed game's files, but do not open its window.
 test: check check-app test-console test-drawing test-guard
 
 test-console: build/console_test
@@ -167,7 +160,6 @@ test-drawing: build/drawing_test
 test-guard: all
 	GAME_DIR="$(GAME_DIR)" ./tests/guard_test.sh
 
-# The files of a release. docs/.vitepress/release.js and .github/release.sh know these names too.
 CLI  := build/dist/fragfx-cli-$(VERSION)-macos.tar.gz
 DMG  := build/dist/FragFX-$(VERSION)-macos.dmg
 dist: $(CLI) $(DMG)
@@ -187,7 +179,6 @@ app/node_modules: app/package-lock.json
 	cd app && npm ci --no-audit --no-fund
 	touch $@
 
-# make app builds FragFX.app only for this Mac, which is quicker.
 APP_FILES := $(shell find app ui crates/fragfx-app -type f -not -path '*/node_modules/*' -not -path '*/gen/*')
 TAURI     := cd crates/fragfx-app && $(RELEASE_ENV) ../../app/node_modules/.bin/tauri build --ci --config '{"version":"$(VERSION)"}'
 app: $(PACKAGE)/THIRD-PARTY-LICENSES.txt

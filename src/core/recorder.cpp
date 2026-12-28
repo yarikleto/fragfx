@@ -29,20 +29,20 @@ constexpr int kMostFps = 2000, kMostFramesWithoutLayers = 30;
 enum class State { Idle, Arming, Ready, Starting, Recording, Failed, Finishing };
 std::atomic<State> g_state{State::Idle};
 
-std::mutex g_mutex; // guards everything below while the frame hook may run
+std::mutex g_mutex;
 take::Take g_take;
-layers::List g_layers; // that are recorded besides the usual video
+layers::List g_layers;
 int g_framesWithoutLayers = 0;
 int g_width = 0, g_height = 0;
-int g_fps = 60, g_gameFps = 60; // frames for each second of the video, and of the match
+int g_fps = 60, g_gameFps = 60;
 std::atomic<unsigned long long> g_frames{0};
 int g_armingTicks = 0;
 bool g_hold = false, g_playDemo = false;
 std::atomic<int> g_demoTick{0};
 recorder::Result g_last;
-std::vector<long> g_soundAtFrame; // samples in the game's WAV at each recorded frame
+std::vector<long> g_soundAtFrame;
 std::string g_error, g_wav, g_sound, g_oldFramerate;
-looks::Variables g_variables, g_usualVariables; // for recordings, and what they are otherwise
+looks::Variables g_variables, g_usualVariables;
 
 bool EndsWith(const std::string &s, const char *suffix) {
     size_t n = strlen(suffix);
@@ -76,7 +76,6 @@ void RemoveSound() {
         if (!p->empty()) unlink(p->c_str());
 }
 
-// Completes the files from whatever was recorded. The WAV must no longer be written to.
 void Finish() {
     const bool sound = g_take.Frames() && soundtrack::SampleCount(g_wav) > 0;
     std::string error;
@@ -106,10 +105,9 @@ void GiveBack() {
     variables::Change(std::exchange(g_usualVariables, {}));
 }
 
-// Stops audio and restores time; Finish() runs once the engine has executed these commands.
 void EndEngineRecording() {
     g_state = State::Finishing;
-    { std::lock_guard<std::mutex> wait(g_mutex); } // a frame in progress completes first
+    { std::lock_guard<std::mutex> wait(g_mutex); }
     engine::Exec("endmovie");
     GiveBack();
     engine::Exec("afx_record _finish");
@@ -132,7 +130,7 @@ std::string Start(const sdk::CCommand &args) {
     return error;
 }
 
-std::string SettingCommand(const std::vector<std::string> &words) { // after "set"
+std::string SettingCommand(const std::vector<std::string> &words) {
     const std::string name = words.empty() ? "" : words[0];
     std::string error;
     if (words.empty()) {
@@ -149,7 +147,7 @@ std::string SettingCommand(const std::vector<std::string> &words) { // after "se
     return recorder::SetVariables(changed);
 }
 
-} // namespace
+}
 
 namespace recorder {
 
@@ -163,7 +161,6 @@ std::string SetVariables(const looks::Variables &variables) {
     return "";
 }
 
-// Relative names must not end up in the game folder, which is the current directory.
 std::string ResolvePath(std::string p) {
     const char *home = getenv("HOME");
     if (p.rfind("~/", 0) == 0 && home) return home + p.substr(1);
@@ -207,7 +204,6 @@ bool Begin(const std::string &file, const Settings &settings, bool hold, std::st
         g_layers = recorded;
         g_framesWithoutLayers = 0;
         g_sound = out + ".part-sound";
-        // The engine chooses the folder and the upper-case extension.
         g_wav = std::string(cwd) + "/csgo/afx_rec_" + std::to_string(getpid()) + ".WAV";
         g_fps = fps;
         g_gameFps = fps * slow;
@@ -267,14 +263,14 @@ std::string Command(const sdk::CCommand &args) {
     std::string verb = args.Arg(1);
     if (verb == "start") return Start(args);
     if (verb == "set") return SettingCommand(text::Words(text::After(args.AllArgs(), 1)));
-    if (verb == "_begin") { // internal: queued behind startmovie so picture and sound start together
+    if (verb == "_begin") {
         if (g_state == State::Starting) {
             g_state = State::Recording;
             if (g_playDemo) engine::Exec("demo_resume");
         }
         return "";
     }
-    if (verb == "_finish") { // internal: queued behind endmovie so the WAV is complete
+    if (verb == "_finish") {
         if (g_state == State::Finishing) Finish();
         return "";
     }
@@ -305,7 +301,7 @@ void OnFrame(void *window) {
     int w = 0, h = 0;
     if (drawableSize) drawableSize(window, &w, &h);
     const passes::Frame *drawn = g_layers.empty() ? nullptr : passes::Latest(layers::MakePlan(g_layers));
-    if (!g_layers.empty() && !drawn) { // the first frames may come before the game draws on its main thread
+    if (!g_layers.empty() && !drawn) {
         if (!g_take.IsOpen() && ++g_framesWithoutLayers < kMostFramesWithoutLayers) return;
         g_error = "the game did not draw the layers";
     } else if (!g_take.IsOpen()) {
@@ -335,9 +331,8 @@ void OnExit() {
     State s = g_state.exchange(State::Finishing);
     if (s == State::Idle || s == State::Arming || s == State::Ready) return;
     std::lock_guard<std::mutex> lock(g_mutex);
-    // Half a clip of a job is of no use, and its file would be in the way when the job runs again.
     if (g_hold && g_error.empty()) g_error = "the game was closed";
     Finish();
 }
 
-} // namespace recorder
+}

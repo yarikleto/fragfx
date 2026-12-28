@@ -1,10 +1,9 @@
-"""Draws the glass buttons and cards of README.md, for GitHub's light and dark theme. Run it after changing a text."""
 from pathlib import Path
 
 HERE = Path(__file__).parent
 FONT = "font-family=\"-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif\""
 LINE = 'fill="none" stroke="COLOR" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"'
-CARDS = [  # name, title, two lines of text, icon in a box of 36 x 36
+CARDS = [
     ("record", "Recording", "Every frame, with sound,", "in H.264 or ProRes",
      f'<circle cx="18" cy="18" r="9.5" {LINE}/><circle cx="18" cy="18" r="4.5" fill="COLOR"/>'),
     ("camera", "Free camera", "Fly through a demo,", "playing or paused",
@@ -28,7 +27,6 @@ THEMES = {
 
 
 def glass(c, w, h, r, content, label):
-    """A quiet pane: light falls on it from the top left, and a thin rim catches it."""
     x, y, pw, ph = 4.5, 2.5, w - 9, h - 9
     rect = f'x="{x}" y="{y}" width="{pw}" height="{ph}" rx="{r}"'
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{label}">

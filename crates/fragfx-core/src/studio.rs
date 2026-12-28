@@ -1,4 +1,3 @@
-//! Controls the running game. The other side, and what the lines between them look like, is in src/core/control.h.
 use crate::campath::{self, CameraPath, Clock, Views};
 use crate::demo::Demo;
 use crate::job::{self, Look};
@@ -15,7 +14,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const TRY_AGAIN: Duration = Duration::from_millis(500);
-/// The game reports at least once a second, unless it is loading or jumping.
 const SILENCE: Duration = Duration::from_millis(2500);
 const ANSWER: Duration = Duration::from_secs(5);
 const FLIGHT_FILE: &str = "camera.json";
@@ -29,49 +27,35 @@ pub struct GameState {
     pub tick: i64,
     pub total: i64,
     pub paused: bool,
-    /// A demo is being opened, or a jump is on its way.
     pub moving: bool,
     pub camera: String,
     pub position: [f64; 3],
     pub angles: [f64; 3],
     pub fov: f64,
     pub speed: f64,
-    /// The server's tick at the start of the demo, or -1 while it is not known.
     pub start: i64,
-    /// Ticks in a second, or 0 while it is not known.
     pub rate: f64,
     pub drawing: Drawing,
-    /// SteamID64 of the player whose view is shown, or 0.
     pub watched: String,
     pub hud: String,
-    /// SteamID64 of the only player whose kills are shown, or 0.
     pub kills: String,
-    /// Kills stay in the kill feed.
     pub keep: bool,
-    /// SteamID64 of the player whose kills are marked, or 0.
     pub mark: String,
-    /// 0: as the game has it.
     pub kill_seconds: f64,
     pub own_kill_seconds: f64,
     pub rules: Vec<Options>,
-    /// Whether players in the kill feed have their number: on, only or off.
     pub numbers: String,
     pub muted: Vec<String>,
     pub muted_names: Vec<String>,
     pub layers: Vec<Layer>,
-    /// The name of the layer that the game shows instead of the usual picture, all or none.
     pub shown_layer: String,
-    /// How many times the game draws each picture for the layers.
     pub drawings: usize,
     pub recording: String,
     pub seconds: f64,
-    /// Values of the game's variables for recordings, as `name=value,...` or none.
     pub variables: String,
-    /// The next click in the game's window picks what is there.
     pub picking: bool,
 }
 
-/// Something that is drawn at one place of the picture.
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
 #[serde(default)]
 pub struct Hit {
@@ -80,7 +64,6 @@ pub struct Hit {
     pub group: String,
     pub shader: String,
     pub model: String,
-    /// As in a rule.
     pub player: Option<String>,
     pub name: Option<String>,
 }
@@ -88,17 +71,14 @@ pub struct Hit {
 #[derive(Serialize, Clone, PartialEq, Debug)]
 pub struct Picked {
     pub layer: String,
-    /// From front to back.
     pub hits: Vec<Hit>,
 }
 
-/// What is drawn of the camera path in the game.
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
 pub struct Drawing {
     pub on: bool,
     pub axes: bool,
     pub cameras: bool,
-    /// The height of the numbers, or 0 for none.
     pub numbers: f64,
 }
 
@@ -109,7 +89,6 @@ impl GameState {
         known.then(|| Clock { zero: self.start as f64 / self.rate, rate: self.rate })
     }
 
-    /// What is seen and heard now, or None without the game.
     pub fn look(&self) -> Option<Look> {
         let seconds = |seconds: f64| Some(seconds).filter(|s| *s > 0.0);
         let look = Look {
@@ -137,7 +116,6 @@ impl GameState {
 pub struct Recorded {
     pub seconds: f64,
     pub problem: Option<String>,
-    /// The video and its layers. After a problem, what there is of them.
     pub files: Vec<PathBuf>,
 }
 
@@ -146,7 +124,6 @@ pub struct Recorded {
 pub enum Link {
     #[default]
     None,
-    /// The game has the library of another version of FragFX.
     OtherVersion,
     On,
 }
@@ -156,19 +133,15 @@ pub enum Link {
 pub struct Shown {
     pub link: Link,
     pub busy: bool,
-    /// The game shows the demo that is open here.
     pub right_demo: bool,
     pub cannot_open: bool,
     pub game: GameState,
     pub path: CameraPath,
-    /// Stored for the map of the demo.
     pub views: Views,
-    /// How the free camera flies: a list with name, value and limits, as the game tells it.
     pub flight: Value,
     pub range: Option<[i64; 2]>,
     pub can_undo: bool,
     pub recorded: Option<Recorded>,
-    /// The last kills and sounds, as the game tells them while they are watched.
     pub kills: Value,
     pub sounds: Value,
     pub picked: Option<Picked>,
@@ -183,7 +156,6 @@ struct Kept {
 
 struct Open {
     demo: Demo,
-    /// Where to go when the game has loaded it.
     target: Option<i64>,
 }
 
@@ -194,34 +166,23 @@ struct Inner {
     heard: Option<Instant>,
     next_line: u64,
     path_line: u64,
-    /// The last line that makes the game move. States from before its answer are too old to tell about it.
     move_line: u64,
     last_answer: u64,
     play_on: bool,
-    /// The path that the game has, once it is known, and the length of the demo in which it was changed last, or 0.
     game_path: Option<(CameraPath, i64)>,
-    /// The views that the game has for its map, once they are known, and the name of this map.
     game_views: Option<(String, Views)>,
-    /// What the game tells about these before it has answered is what it had before.
     flight_line: u64,
     views_line: u64,
     layers_line: u64,
-    /// The game did not take the stored layers. They stay stored until there are others.
     layers_refused: bool,
-    /// The layers for the next start.
     layers: Vec<Layer>,
-    /// The layer in which something is being picked.
     picks_in: Option<String>,
-    /// From its answer on, the game says whether it still waits for the click.
     pick_line: u64,
-    /// The names and values of `Shown::flight` that are not the usual ones.
     flight: BTreeMap<String, String>,
-    /// The path here and the one in the game have been brought together since the game or the demo changed.
     settled: bool,
     views_settled: bool,
     answers: HashMap<u64, Option<String>>,
     past: Vec<CameraPath>,
-    /// Changes with the same number are one step for undo.
     step: Option<u64>,
     open: Option<Open>,
     opening: bool,
@@ -232,7 +193,6 @@ type OnRecordKey = Box<dyn Fn() + Send + Sync>;
 
 pub struct Studio {
     address: PathBuf,
-    /// For the paths of the demos, the views of the maps and how the camera flies.
     folder: PathBuf,
     inner: Mutex<Inner>,
     answered: Condvar,
@@ -240,13 +200,11 @@ pub struct Studio {
     on_record_key: OnRecordKey,
 }
 
-/// Where the game can be reached.
 pub fn address() -> PathBuf {
     platform::control_address()
 }
 
 impl Studio {
-    /// `on_record_key` must not wait for the game: it is called while its messages are read.
     pub fn new(
         address: PathBuf,
         folder: &Path,
@@ -424,7 +382,6 @@ impl Studio {
         self.answered.notify_all();
     }
 
-    /// Sends one of our own commands and returns its problem.
     fn ask(&self, command: &str) -> Result<(), String> {
         let line = self.change(|s| {
             let line = s.send(command)?;
@@ -446,7 +403,6 @@ impl Studio {
         }
     }
 
-    /// The demo that is open in the app. Without a target nothing is loaded yet.
     pub fn set_demo(&self, demo: Option<&Demo>) {
         self.change(|s| {
             if s.open.as_ref().map(|o| &o.demo.path) == demo.map(|d| &d.path) {
@@ -462,7 +418,6 @@ impl Studio {
         });
     }
 
-    /// Goes to this tick, paused. Loads the demo first if the game shows something else.
     pub fn open_at(&self, tick: i64) -> Result<(), String> {
         self.change(|s| {
             let tick = tick.max(1);
@@ -476,10 +431,8 @@ impl Studio {
         self.change(|s| s.send(if on { "demo_resume" } else { "demo_pause" }).map(drop))
     }
 
-    /// Plays on if the demo plays now.
     pub fn jump(&self, tick: i64) -> Result<(), String> {
         self.change(|s| {
-            // During a jump the demo is always paused.
             if !s.shown.game.moving {
                 s.play_on = !s.shown.game.paused;
             }
@@ -504,7 +457,6 @@ impl Studio {
         self.ask(&format!("afx_hud {}", job::hud(choice)?))
     }
 
-    /// Shows only the kills of this player, or everybody's.
     pub fn kills_of(&self, player: Option<&str>) -> Result<(), String> {
         let Some(player) = player else { return self.ask("afx_killfeed all") };
         let account = job::account(player).ok_or("Bots cannot be chosen.")?;
@@ -515,7 +467,6 @@ impl Studio {
         layers::check(layers).map_err(|e| format!("Layers, {e}."))?;
         let layers = layers::for_player(layers, layers::WATCHED);
         self.ask(&format!("@layers {}", layers::all_words(&layers, "|")))?;
-        // The next change begins with this list, and the game tells it only a moment later.
         self.change(|s| {
             s.shown.game.drawings = layers::drawings(&layers);
             s.shown.game.layers = layers;
@@ -523,12 +474,10 @@ impl Studio {
         Ok(())
     }
 
-    /// The name of a layer, all or none.
     pub fn show_layer(&self, name: &str) -> Result<(), String> {
         self.ask(&format!("afx_layer show \"{name}\""))
     }
 
-    /// Shows this layer and lets the user click something in it. The answer is in `Shown::picked`.
     pub fn pick(&self, layer: &str, on: bool) -> Result<(), String> {
         if !on {
             self.change(|s| s.picks_in = None);
@@ -542,7 +491,6 @@ impl Studio {
         self.ask("@pick 1").inspect_err(|_| self.change(|s| s.picks_in = None))
     }
 
-    /// For recordings: `name=value,...` or none.
     pub fn set_variables(&self, variables: &str) -> Result<(), String> {
         self.ask(&format!("@variables {variables}"))
     }
@@ -556,7 +504,6 @@ impl Studio {
         self.ask(&format!("afx_mute {}", if sounds.is_empty() { "none".into() } else { sounds.join(" ") }))
     }
 
-    /// Whether the game tells its last kills and sounds.
     pub fn watch(&self, kills: bool, sounds: bool) -> Result<(), String> {
         let connected = self.change(|s| {
             if !kills {
@@ -573,14 +520,12 @@ impl Studio {
         self.ask(&format!("@watch {} {}", i32::from(kills), i32::from(sounds)))
     }
 
-    /// Gives the kills of this player a red frame, or nobody's.
     pub fn mark_kills_of(&self, player: Option<&str>) -> Result<(), String> {
         let Some(player) = player else { return self.ask("afx_killfeed mark none") };
         let account = job::account(player).ok_or("Bots cannot be chosen.")?;
         self.ask(&format!("afx_killfeed mark {}", job::steam_id(account)))
     }
 
-    /// None: as long as the game keeps them.
     pub fn kill_seconds(&self, own: bool, seconds: Option<f64>) -> Result<(), String> {
         let name = if own { "own-seconds" } else { "seconds" };
         self.ask(&format!("afx_killfeed {name} {}", seconds.map_or("default".into(), |s| s.to_string())))
@@ -590,7 +535,6 @@ impl Studio {
         self.ask(&format!("afx_killfeed numbers {}", if ["on", "only"].contains(&choice) { choice } else { "off" }))
     }
 
-    /// Puts a rule in the place of another one, counted from 0, or behind all others.
     pub fn set_kill_rule(&self, position: Option<usize>, rule: &Options) -> Result<(), String> {
         let rule = killrules::checked(rule, false)?;
         let words = killrules::words(&rule);
@@ -605,7 +549,6 @@ impl Studio {
         self.ask(&format!("afx_killfeed rule move {} {}", from + 1, to + 1))
     }
 
-    /// None: all of them.
     pub fn remove_kill_rule(&self, position: Option<usize>) -> Result<(), String> {
         self.ask(&position.map_or("afx_killfeed rule clear".into(), |p| format!("afx_killfeed rule remove {}", p + 1)))
     }
@@ -621,12 +564,10 @@ impl Studio {
         self.ask(&format!("afx_mute {} \"{name}\"", if on { "add" } else { "remove" }))
     }
 
-    /// What is typed after `afx_path`.
     pub fn path_command(&self, words: &str) -> Result<(), String> {
         self.ask(&format!("afx_path {words}"))
     }
 
-    /// What is typed after `afx_cam`.
     pub fn camera_command(&self, words: &str) -> Result<(), String> {
         self.ask(&format!("afx_cam {words}"))
     }
@@ -639,7 +580,6 @@ impl Studio {
         campath::save_views(&views, file)
     }
 
-    /// Adds the views of a file. One with the same name is replaced.
     pub fn open_views(&self, file: &Path) -> Result<(), String> {
         let views = campath::load_views(file)?;
         self.change(|s| {
@@ -652,7 +592,6 @@ impl Studio {
         self.ask("afx_path add")
     }
 
-    /// `step`: changes with the same number are undone together.
     pub fn set_path(&self, path: &CameraPath, step: u64) -> Result<(), String> {
         let path = checked(path)?;
         self.change(|s| {
@@ -674,7 +613,6 @@ impl Studio {
         })
     }
 
-    /// Counts from 0.
     pub fn show_point(&self, position: usize) -> Result<(), String> {
         self.ask(&format!("@show {}", position + 1))
     }
@@ -700,7 +638,6 @@ impl Studio {
         self.change(|s| s.shown.range = range.filter(|[start, end]| start < end));
     }
 
-    /// `crf`: None for the usual quality of the preset.
     pub fn record(&self, file: &Path, fps: i64, slow: i64, preset: &str, crf: Option<i64>) -> Result<(), String> {
         self.change(|s| s.shown.recorded = None);
         self.ask(&format!("@record {fps} {slow} {preset} {} {}", crf.unwrap_or(0), file.display()))
@@ -710,7 +647,6 @@ impl Studio {
         self.ask("afx_record stop")
     }
 
-    /// Lets the game complete a recording and end by itself. False if it cannot be asked.
     pub fn quit_game(&self) -> bool {
         self.change(|s| s.send("quit").is_ok())
     }
@@ -759,17 +695,14 @@ pub enum CameraSetting {
     Speed,
 }
 
-/// The path as the game would read it, or what is wrong with it.
 fn checked(path: &CameraPath) -> Result<CameraPath, String> {
     campath::parse(campath::to_json(path).to_string().as_bytes(), 0, None)
 }
 
-/// Without the folder of a workshop map, as the game tells it.
 fn short_map(demo: &Demo) -> &str {
     demo.map.rsplit(['/', '\\']).next().unwrap_or_default()
 }
 
-/// A file that cannot be read is kept beside the new one that will take its place.
 fn read<T: Default>(file: &Path, understand: impl FnOnce(&[u8]) -> Option<T>) -> T {
     let Ok(text) = std::fs::read(file) else { return T::default() };
     understand(&text).unwrap_or_else(|| {
@@ -778,7 +711,6 @@ fn read<T: Default>(file: &Path, understand: impl FnOnce(&[u8]) -> Option<T>) ->
     })
 }
 
-/// Without this file everything still works until the app ends.
 fn write(file: &Path, content: &Value) {
     if let Some(folder) = file.parent() {
         let _ = std::fs::create_dir_all(folder);
@@ -786,7 +718,6 @@ fn write(file: &Path, content: &Value) {
     let _ = crate::replace_file(file, &format!("{content}\n"));
 }
 
-/// The names and values of the settings that the user has changed.
 fn unusual(flight: &Value) -> BTreeMap<String, String> {
     let changed = flight.as_array().into_iter().flatten().filter(|s| s["usual"] == false);
     changed.filter_map(|s| Some((s["name"].as_str()?.into(), s["value"].as_str()?.into()))).collect()
@@ -876,7 +807,7 @@ impl Inner {
             self.shown.cannot_open = true;
             self.open.iter_mut().for_each(|o| o.target = None);
         } else if wanted {
-            let _ = self.go_or_load(); // the game has just been started
+            let _ = self.go_or_load();
         }
     }
 
@@ -904,7 +835,6 @@ impl Inner {
         }
     }
 
-    /// Whether more than the selection is different.
     fn differs(&self, path: &CameraPath) -> bool {
         path.unselected() != self.shown.path.unselected()
     }
@@ -926,7 +856,6 @@ impl Inner {
 
     fn set_path(&mut self, path: CameraPath) -> Result<(), String> {
         self.shown.path = path;
-        // Without the game the path waits here until its demo is loaded.
         if self.link_is_on() { self.send_path() } else { Ok(()) }
     }
 
@@ -948,7 +877,6 @@ impl Inner {
         self.flight_line = self.send(&format!("@flight{words}")).unwrap_or_default();
     }
 
-    /// `line`: our line that this path comes from, or 0. `demo`: the length of the demo that it was changed in, or 0.
     fn path_from_game(&mut self, path: CameraPath, line: u64, demo: i64) {
         self.game_path = Some((path.clone(), demo));
         let old_news = line != 0 && line < self.path_line;
@@ -970,7 +898,6 @@ mod tests {
 
     const TICKS: i32 = 12800;
 
-    /// Plays the part of the game.
     struct Stand {
         listener: UnixListener,
         lines: BufReader<UnixStream>,
@@ -986,7 +913,6 @@ mod tests {
             let state = json!({"state": self.state.clone()});
             self.say(&state);
         }
-        /// The next line of the app, without its number, which is answered.
         fn next(&mut self) -> String {
             self.next_with(None)
         }
@@ -1158,7 +1084,7 @@ mod tests {
         for (line, tick) in [(2, 110), (3, 120), (4, 130)] {
             studio.set_path(&through(&[point(tick)]), 1).unwrap();
             assert!(game.next().starts_with("@path"));
-            game.path(&[point(tick - 10)], line - 1); // old news
+            game.path(&[point(tick - 10)], line - 1);
         }
         studio.set_path(&through(&[point(130), point(200)]), 2).unwrap();
         game.next();
@@ -1190,7 +1116,6 @@ mod tests {
         game.state(json!({"playing": true, "total": TICKS}));
         assert!(game.next().contains("\"tick\":200"));
 
-        // The app was closed and the game went on: its path is the newer one.
         let mut game = game.again();
         game.path(&[point(300)], 0);
         game.state(json!({"playing": true, "total": TICKS}));
@@ -1342,7 +1267,7 @@ mod tests {
         }
         let studio = place.studio();
         let mut game = place.game();
-        game.state(json!({"layers": []})); // from before our line
+        game.state(json!({"layers": []}));
         assert_eq!(game.next(), "@kept-layers depth far=\"5000\" name=\"far away\"");
         game.state(json!({"layers": [far], "tick": 5}));
         until(&studio, |s| s.game.tick == 5);
@@ -1385,9 +1310,9 @@ mod tests {
         game.state(json!({"picking": true, "tick": 1}));
         until(&studio, |s| s.game.tick == 1);
         assert_eq!(studio.lock().picks_in.as_deref(), Some("world"));
-        game.state(json!({"picking": false, "tick": 2})); // Esc
+        game.state(json!({"picking": false, "tick": 2}));
         until(&studio, |s| s.game.tick == 2);
-        game.say(&json!({"picked": []})); // with the command in the console
+        game.say(&json!({"picked": []}));
         game.state(json!({"tick": 3}));
         assert_eq!(until(&studio, |s| s.game.tick == 3).picked, None);
     }
@@ -1399,7 +1324,7 @@ mod tests {
         let mut game = place.game();
         let hit = json!({"part": "players", "material": "m", "group": "g", "shader": "s", "model": "x.mdl", "player": "7", "name": "a"});
         until(&studio, |s| s.link == Link::On);
-        game.say(&json!({"picked": [hit]})); // with the command in the console
+        game.say(&json!({"picked": [hit]}));
         let asked = studio.clone();
         let done = thread::spawn(move || {
             asked.pick("far away", true).unwrap();

@@ -23,4 +23,4 @@ void Write(const Files &files) {
 
 void Remove() { platform::Remove(g_note); }
 
-} // namespace note
+}

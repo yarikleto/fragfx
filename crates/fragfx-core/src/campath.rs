@@ -1,5 +1,3 @@
-//! Camera paths, stored views and their files. The rules are in src/core/campath.cpp and pathfile.cpp, which the game
-//! library uses too.
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -8,7 +6,6 @@ use std::path::Path;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Point {
-    /// Can lie between two ticks of the demo.
     #[serde(serialize_with = "whole_if_possible")]
     pub tick: f64,
     #[serde(flatten)]
@@ -46,16 +43,13 @@ pub struct CameraPath {
     pub points: Vec<Point>,
     #[serde(skip_serializing_if = "is_usual")]
     pub smooth: Smooth,
-    /// Stay at the first and the last point instead of leaving the view to the game.
     #[serde(skip_serializing_if = "Clone::clone")]
     pub hold: bool,
-    /// How many ticks the points have been shifted.
     #[serde(skip_serializing_if = "is_usual")]
     pub offset: f64,
 }
 
 impl CameraPath {
-    /// The same path, but nothing in it is selected.
     pub fn unselected(&self) -> CameraPath {
         let points = self.points.iter().map(|p| Point { selected: false, ..p.clone() }).collect();
         CameraPath { points, ..self.clone() }
@@ -78,7 +72,6 @@ fn whole_if_possible<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok,
     if whole as f64 == *value { serializer.serialize_i64(whole) } else { serializer.serialize_f64(*value) }
 }
 
-/// How the seconds in files of HLAE become ticks of the running demo.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Clock {
     pub zero: f64,
@@ -106,7 +99,6 @@ unsafe extern "C" {
 }
 
 extern "C" fn done(context: *mut c_void, ok: bool, text: *const c_char, size: usize) {
-    // SAFETY: `context` is the `Converted` of the function that made the call, and `text` has `size` bytes.
     let (converted, text) =
         unsafe { (&mut *context.cast::<Converted>(), std::slice::from_raw_parts(text.cast::<u8>(), size)) };
     let text = String::from_utf8_lossy(text).into_owned();
@@ -116,7 +108,6 @@ extern "C" fn done(context: *mut c_void, ok: bool, text: *const c_char, size: us
 fn convert(text: &[u8], least: usize, clock: Option<Clock>, xml: bool) -> Converted {
     let mut converted = Ok(String::new());
     let Clock { zero, rate } = clock.unwrap_or(NO_CLOCK);
-    // SAFETY: the text and `converted` outlive the call, which does not keep them.
     unsafe {
         fragfx_convert_path(
             text.as_ptr().cast(),
@@ -134,21 +125,17 @@ fn convert(text: &[u8], least: usize, clock: Option<Clock>, xml: bool) -> Conver
 
 fn convert_views(text: &[u8], xml: bool) -> Converted {
     let mut converted = Ok(String::new());
-    // SAFETY: as in `convert`.
     unsafe { fragfx_convert_views(text.as_ptr().cast(), text.len(), xml, (&raw mut converted).cast(), done) };
     converted
 }
 
-/// A path that is being edited can have fewer points than one that is played.
 pub const LEAST_TO_PLAY: usize = 2;
 
-/// Reads our JSON, and with a clock also the XML of HLAE.
 pub(crate) fn parse(text: &[u8], least: usize, clock: Option<Clock>) -> Result<CameraPath, String> {
     serde_json::from_str(&convert(text, least, clock, false)?).map_err(|e| e.to_string())
 }
 
 fn is_xml(text: &[u8]) -> bool {
-    // SAFETY: the text outlives the call, which does not keep it.
     unsafe { fragfx_is_xml(text.as_ptr().cast(), text.len()) }
 }
 
@@ -161,7 +148,6 @@ pub fn load(file: &Path, clock: Option<Clock>) -> Result<CameraPath, String> {
     parse(&text, LEAST_TO_PLAY, clock).map_err(|problem| format!("{}: {problem}", file.display()))
 }
 
-/// Jobs are checked without the game, so they cannot use files of HLAE.
 pub(crate) fn load_for_job(file: &Path) -> Result<CameraPath, String> {
     if std::fs::read(file).is_ok_and(|text| is_xml(&text)) {
         return Err(format!(
@@ -172,7 +158,6 @@ pub(crate) fn load_for_job(file: &Path) -> Result<CameraPath, String> {
     load(file, None)
 }
 
-/// Whether a file with this name is to be written for HLAE.
 fn wants_xml(file: &Path) -> bool {
     file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("xml"))
 }

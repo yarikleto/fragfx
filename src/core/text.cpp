@@ -55,4 +55,4 @@ bool ReadNumber(const std::string &text, double &value) {
     return (in >> value) && in.eof() && std::isfinite(value);
 }
 
-} // namespace text
+}

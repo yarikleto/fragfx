@@ -12,16 +12,15 @@ using campath::View;
 
 constexpr double kFastFactor = 4, kMaxPitch = 89, kDegreesPerCount = 0.022;
 constexpr double kMinSpeed = 10, kMaxSpeed = 5000;
-constexpr double kSecondsPerCount = 0.005; // how long a key flies as far as one step of the mouse with a button held
+constexpr double kSecondsPerCount = 0.005;
 
 double Clamp(double v, double low, double high) { return std::max(low, std::min(high, v)); }
 
-// How much of the way is left after some time, if half of it takes `half` seconds.
 double Left(double seconds, double half) { return half > 0 ? std::exp2(-seconds / half) : 0; }
 
 double Size(double fov) { return std::tan(fov * M_PI / 360); }
 
-} // namespace
+}
 
 #define NUMBER(name, usual, least, most) {name, usual, least, most, {nullptr, nullptr}}
 const Setting kTable[kSettings] = {
@@ -81,7 +80,7 @@ std::string Camera::Value(int setting) const {
     if (s.choices[0]) return s.choices[int(values_[setting])];
     char text[32];
     snprintf(text, sizeof text, "%.10g", values_[setting]);
-    std::replace(text, text + sizeof text, ',', '.'); // the game may have set another decimal separator
+    std::replace(text, text + sizeof text, ',', '.');
     return text;
 }
 
@@ -133,7 +132,6 @@ void Camera::Fly(const Held &held, double seconds) {
     auto speed = [&](Key plus, Key minus) {
         return keys * (held.keys[plus] * values_[kKeyFirst + plus] - held.keys[minus] * values_[kKeyFirst + minus]);
     };
-    // Two keys together do not fly faster than one.
     const double ahead = pressed(kForward, kBack), right = pressed(kRight, kLeft), up = pressed(kUp, kDown);
     const double pitch = aim_.angles[0] * M_PI / 180;
     const double level = ahead * std::cos(pitch), climb = up - ahead * std::sin(pitch);
@@ -156,7 +154,6 @@ void Camera::Glide(double seconds) {
     for (int i = 0; i < 3; i++) shown_.position[i] = aim_.position[i] + (shown_.position[i] - aim_.position[i]) * move;
     const rotation::Quat target = rotation::FromAngles(aim_.angles);
     rotation::ToAngles(target * rotation::Exp(rotation::Log(target.Inverse() * rotation::FromAngles(shown_.angles)) * turn), shown_.angles);
-    // By the size of the picture, so that zooming in feels as fast as zooming out.
     shown_.fov = 360 / M_PI * std::atan(Size(aim_.fov) + (Size(shown_.fov) - Size(aim_.fov)) * zoom);
     for (int i = 0; i < 3; i++) {
         if (std::fabs(aim_.position[i] - shown_.position[i]) < 1e-4) shown_.position[i] = aim_.position[i];
@@ -184,4 +181,4 @@ void Camera::Wheel(const Held &held, int steps) {
     if (!values_[kSmooth]) shown_ = aim_;
 }
 
-} // namespace flight
+}

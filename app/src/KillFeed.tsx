@@ -1,4 +1,3 @@
-// The parts of Studio for the kill feed and the sounds.
 import { useEffect, useState } from 'react'
 import type { Match, Sound } from './backend'
 import { describe, KillEditor, type Edited } from './KillRules'
@@ -164,7 +163,6 @@ export function Sounds() {
 }
 
 const watching = { kills: false, sounds: false }
-/** The game tells its last kills and sounds only while somebody looks at them. */
 function useWatching(what: keyof typeof watching, open: boolean) {
   useEffect(() => {
     if (!open) return

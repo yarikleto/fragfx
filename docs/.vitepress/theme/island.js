@@ -1,7 +1,6 @@
 import { defineComponent, h, onBeforeUnmount, onMounted, onServerPrefetch, ref } from 'vue'
 import { createElement } from 'react'
 
-// Shows a React component in a Vue page. The build renders it to HTML; the browser then brings it to life.
 export const island = (component) =>
   defineComponent({
     setup() {
@@ -16,8 +15,7 @@ export const island = (component) =>
       onMounted(async () => {
         const { createRoot, hydrateRoot } = await import('react-dom/client')
         const element = createElement(component)
-        if (!host.value) return // the visitor has already left the page
-        // React adds a shared style only once. It must outlive this page, or the next one has no style.
+        if (!host.value) return
         document.head.append(...host.value.querySelectorAll('style[data-precedence]'))
         if (host.value.firstChild) root = hydrateRoot(host.value, element)
         else (root = createRoot(host.value)).render(element)

@@ -1,4 +1,3 @@
-/* The look that the site and the app share. */
 :root {
   --page: #edf1f6;
   --glow-1: #ffcb66;
@@ -35,9 +34,7 @@
   --text-3: #8e9bb0;
 }
 
-/* Real elements, because the glass draws what it finds behind it and cannot see pseudo-elements or filters. */
 .backdrop {
-  /* Not fixed: the glass takes fixed elements for something in front of the page. */
   position: absolute;
   inset: 0;
   z-index: -1;
@@ -57,7 +54,6 @@
 
 .fx { color: var(--brand-1); }
 
-/* The glass animates new labels from an invisible state and leaves out the end. WebKit then keeps them invisible. */
 @keyframes letter-in { from { opacity: 0; filter: blur(10px) brightness(0); } to { opacity: 1; filter: none; } }
 @keyframes label-in { from { opacity: 0; filter: blur(3px); transform: translateY(4px); } to { opacity: 1; filter: none; transform: none; } }
 :root [data-glass-letter] { animation-name: letter-in; }
