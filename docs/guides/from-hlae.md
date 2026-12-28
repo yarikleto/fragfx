@@ -75,6 +75,18 @@ A stream of `mirv_streams` is a [layer](/commands/afx_layer) here. The usual vid
 | `edit name drawHud 1`, `drawViewModel 0` | `set name hud on`, `set name weapon off` |
 | `edit name record 0` | `set name record off` |
 | `preview name`, `previewEnd` | `show name`, `show none` |
+| `edit name worldTexturesAction black` | `rule add name part=map color=#000000` |
+| `edit name playerModelsAction invisible` | `rule add name part=players look=hide` |
+| `mask` as an action | `look=cover` |
+| `edit name actionFilter add "models/*" black` | `rule add name material=models/* color=#000000` |
+| `actions add replace`, `actions add glowColorMap` | `swap=<material>`, or `part=outlines team=t color=#ff8000` |
+| `edit name picker` | `pick`, which needs only one step |
+| `edit name doBloomAndToneMapping 0`, `doDepthOfField 1` | `set name bloom off`, `set name blur on` |
+| `edit name smokeOverlayAlphaFactor 0` | `set name smoke-veil 0` |
+| `edit name attachCommands "mat_postprocess_enable 0"` | `set name variables mat_postprocess_enable=0` |
+| `record matPostprocessEnable 0` | `afx_record set mat_postprocess_enable 0` |
+
+A stream of HLAE has an action for each class of things and a list of filters besides. A layer has one list of [rules](/commands/afx_layer#rules) for all of it, and the first rule that fits counts. Color map files for outlines are not read; outlines get their color by team or player instead.
 
 ## Camera paths
 

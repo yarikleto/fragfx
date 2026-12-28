@@ -264,6 +264,27 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("layers", third)
         self.assertIn("clip 2: " + self.path("clip2.mp4") + " (10.0 s) and 2 layers", r.stdout)
 
+    def test_looks_of_layers(self):
+        rules = [{"player": "clip", "tint": "#ff8000"}, {"part": "figures", "look": "cover"}]
+        layers = [{"kind": "players", "rules": rules}, {"kind": "clean", "blur": True, "variables": {"mat_postprocess_enable": 0}}]
+        other = "76561198000000001"
+        job = {"demo": "ok.dem", "layers": layers, "clips": [self.clip(1), self.clip(2, player=other)]}
+        r = self.render(job)
+        self.assertEqual((r.returncode, self.starts()), (0, 1), r.stdout + r.stderr)
+        lines = [line for line in self.read("plan1").splitlines() if line.startswith("layer")]
+        self.assertEqual([lines[0], lines[2]], [f'layer players [player="{player}" tint="#ff8000"] [look="cover" part="figures"]' for player in (PLAYER, other)])
+        self.assertEqual(lines[1], 'layer clean blur="on" variables="mat_postprocess_enable=0"')
+
+    def test_wrong_looks_of_layers(self):
+        camera = {key: value for key, value in self.clip(camera=GOOD_PATH).items() if key != "player"}
+        for clip, problem in [(self.clip(layers=[{"kind": "clean", "rules": [{"part": "wall"}]}]), "clip 1: layers, number 1: rule 1: part must be one of"),
+                              (self.clip(layers=[{"kind": "clean", "variables": {"sv_cheats": 1}}]), "'sv_cheats' is not a variable of the picture"),
+                              (camera | {"layers": [{"kind": "players", "rules": [{"player": "clip", "look": "show"}]}]}, 'a rule for the player "clip" needs a clip with player')]:
+            with self.subTest(problem):
+                r = self.render({"demo": "ok.dem", "clips": [clip]})
+                self.assertEqual((r.returncode, self.starts()), (2, 0))
+                self.assertIn(problem, r.stderr)
+
     def test_wrong_layers(self):
         for layers, problem in [(["smoke"], "clip 1: layers, number 1: unknown kind of layer 'smoke'. There are: clean, world, players, hud"),
                                 ("world", "clip 1: layers must be a list"), (["hud", "hud"], "number 2: there is already a layer 'hud'")]:

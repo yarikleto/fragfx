@@ -1189,7 +1189,7 @@ mod tests {
     #[test]
     fn layers_are_chosen_for_each_clip() {
         let (folder, app) = with_match();
-        let layer = |kind: &str| Layer { kind: kind.into(), settings: Vec::new() };
+        let layer = |kind: &str| Layer { kind: kind.into(), settings: Vec::new(), rules: Vec::new() };
         change_clips(&app, |c| c.layers = vec![layer("smoke")]);
         assert!(problem(&app).contains("Layers, number 1: unknown kind of layer 'smoke'"), "{}", problem(&app));
         change_clips(&app, |c| c.layers = vec![layer("world"), layer("players")]);

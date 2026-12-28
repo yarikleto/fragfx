@@ -65,6 +65,31 @@ pub struct GameState {
     pub drawings: usize,
     pub recording: String,
     pub seconds: f64,
+    /// Values of the game's variables for recordings, as `name=value,...` or none.
+    pub variables: String,
+    /// The next click in the game's window picks what is there.
+    pub picking: bool,
+}
+
+/// Something that is drawn at one place of the picture.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default)]
+pub struct Hit {
+    pub part: String,
+    pub material: String,
+    pub group: String,
+    pub shader: String,
+    pub model: String,
+    /// As in a rule.
+    pub player: Option<String>,
+    pub name: Option<String>,
+}
+
+#[derive(Serialize, Clone, PartialEq, Debug)]
+pub struct Picked {
+    pub layer: String,
+    /// From front to back.
+    pub hits: Vec<Hit>,
 }
 
 /// What is drawn of the camera path in the game.
@@ -146,6 +171,7 @@ pub struct Shown {
     /// The last kills and sounds, as the game tells them while they are watched.
     pub kills: Value,
     pub sounds: Value,
+    pub picked: Option<Picked>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -182,6 +208,8 @@ struct Inner {
     layers_line: u64,
     /// The layers for the next start.
     layers: Vec<Layer>,
+    /// The layer in which something is being picked.
+    picks_in: Option<String>,
     /// The names and values of `Shown::flight` that are not the usual ones.
     flight: BTreeMap<String, String>,
     /// The path here and the one in the game have been brought together since the game or the demo changed.
@@ -374,6 +402,11 @@ impl Studio {
                 }
                 "kills" => s.shown.kills = value.clone(),
                 "sounds" => s.shown.sounds = value.clone(),
+                "picked" => {
+                    if let (Some(layer), Ok(hits)) = (s.picks_in.take(), Vec::deserialize(value)) {
+                        s.shown.picked = Some(Picked { layer, hits });
+                    }
+                }
                 "recorded" => s.shown.recorded = Recorded::deserialize(value).ok(),
                 _ => {}
             }
@@ -470,11 +503,12 @@ impl Studio {
 
     pub fn set_layers(&self, layers: &[Layer]) -> Result<(), String> {
         layers::check(layers).map_err(|e| format!("Layers, {e}."))?;
-        self.ask(&set_layers(layers))?;
+        let layers = layers::for_player(layers, layers::WATCHED);
+        self.ask(&set_layers(&layers))?;
         // The next change begins with this list, and the game tells it only a moment later.
         self.change(|s| {
-            s.shown.game.layers = layers.into();
-            s.shown.game.drawings = layers::drawings(layers);
+            s.shown.game.drawings = layers::drawings(&layers);
+            s.shown.game.layers = layers;
         });
         Ok(())
     }
@@ -482,6 +516,22 @@ impl Studio {
     /// The name of a layer, all or none.
     pub fn show_layer(&self, name: &str) -> Result<(), String> {
         self.ask(&format!("afx_layer show \"{name}\""))
+    }
+
+    /// Shows this layer and lets the user click something in it. The answer is in `Shown::picked`.
+    pub fn pick(&self, layer: &str, on: bool) -> Result<(), String> {
+        if !on {
+            self.change(|s| s.picks_in = None);
+            return self.ask("@pick 0");
+        }
+        self.show_layer(layer)?;
+        self.change(|s| (s.shown.picked, s.picks_in) = (None, Some(layer.into())));
+        self.ask("@pick 1")
+    }
+
+    /// For recordings: `name=value,...` or none.
+    pub fn set_variables(&self, variables: &str) -> Result<(), String> {
+        self.ask(&format!("@variables {variables}"))
     }
 
     pub fn keep_kills(&self, on: bool) -> Result<(), String> {
@@ -756,6 +806,7 @@ impl Inner {
         (self.connection, self.heard) = (None, None);
         (self.shown.link, self.shown.busy, self.shown.game) = (Link::None, false, GameState::default());
         (self.shown.kills, self.shown.sounds) = (Value::Null, Value::Null);
+        (self.shown.picked, self.picks_in) = (None, None);
         (self.opening, self.settled, self.game_path) = (false, false, None);
         (self.views_settled, self.game_views, self.shown.flight) = (false, None, Value::Null);
         (self.flight_line, self.views_line, self.layers_line) = (0, 0, 0);
@@ -948,7 +999,7 @@ mod tests {
                 "drawing": {"on": false, "axes": false, "cameras": true, "numbers": 24}, "watched": "0", "hud": "full",
                 "kills": "0", "keep": false, "mark": "0", "killSeconds": 0, "ownKillSeconds": 0, "rules": [],
                 "numbers": "off", "muted": [], "mutedNames": [], "layers": [], "shownLayer": "none", "drawings": 1,
-                "recording": "off", "seconds": 0
+                "recording": "off", "seconds": 0, "variables": "none", "picking": false
             });
             let mut stand = Stand { listener, lines: BufReader::new(stream), state };
             stand.say(&json!({"hello": version}));
@@ -1254,9 +1305,19 @@ mod tests {
             assert_eq!(json!(look.layers), json!([far, {"kind": "hud"}]));
 
             for wrong in ["a\"b", "a|hud"] {
-                let layer = Layer { kind: "hud".into(), settings: vec![("name".into(), wrong.into())] };
+                let layer =
+                    Layer { kind: "hud".into(), settings: vec![("name".into(), wrong.into())], rules: Vec::new() };
                 assert!(studio.set_layers(&[layer]).unwrap_err().starts_with("Layers, number 1: "));
             }
+            let red: Layer =
+                serde_json::from_value(json!({"kind": "players", "rules": [{"player": "clip", "color": "#ff0000"}]}))
+                    .unwrap();
+            game.state(json!({"layers": [{"kind": "clean", "rules": [{"part": "map", "color": "#000000"}]}]}));
+            until(&studio, |s| s.game.layers.len() == 1 && s.game.layers[0].rules.len() == 1);
+            let asked = studio.clone();
+            let done = thread::spawn(move || asked.set_layers(&[red]));
+            assert_eq!(game.next(), "@layers players [color=\"#ff0000\" player=\"watched\"]");
+            done.join().unwrap().unwrap();
             let (asked, layers) = (studio.clone(), look.layers[..1].to_vec());
             let done = thread::spawn(move || asked.set_layers(&layers));
             assert_eq!(game.next(), "@layers depth far=\"5000\" name=\"far away\"");
@@ -1273,6 +1334,33 @@ mod tests {
         game.state(json!({"layers": [far], "tick": 5}));
         until(&studio, |s| s.game.tick == 5);
         assert_eq!(studio.lock().layers.len(), 1);
+    }
+
+    #[test]
+    fn a_click_picks_in_one_layer() {
+        let place = place();
+        let studio = place.studio();
+        let mut game = place.game();
+        let hit = json!({"part": "players", "material": "m", "group": "g", "shader": "s", "model": "x.mdl", "player": "7", "name": "a"});
+        until(&studio, |s| s.link == Link::On);
+        game.say(&json!({"picked": [hit]})); // with the command in the console
+        let asked = studio.clone();
+        let done = thread::spawn(move || {
+            asked.pick("far away", true).unwrap();
+            asked.set_variables("r_drawdecals=0").unwrap();
+        });
+        assert_eq!(
+            [game.next(), game.next(), game.next()],
+            ["afx_layer show \"far away\"", "@pick 1", "@variables r_drawdecals=0"]
+        );
+        done.join().unwrap();
+        assert_eq!(studio.shown().picked, None);
+        game.say(&json!({"picked": [hit, {"part": "map", "material": "wall"}]}));
+        let picked = until(&studio, |s| s.picked.is_some()).picked.unwrap();
+        assert_eq!((picked.layer.as_str(), picked.hits.len()), ("far away", 2));
+        assert_eq!((picked.hits[0].player.as_deref(), picked.hits[1].player.as_deref()), (Some("7"), None));
+        drop(game);
+        until(&studio, |s| s.picked.is_none());
     }
 
     #[test]

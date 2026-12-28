@@ -1,6 +1,7 @@
 #include "killfeed.h"
 #include "console.h"
 #include "engine.h"
+#include "players.h"
 #include "text.h"
 #include <algorithm>
 #include <cstdlib>
@@ -27,16 +28,8 @@ std::deque<killfeed::Seen> g_seen;
 
 int FindIn(const std::vector<engine::Player> &players, const Who &who) {
     if (who.kind == Who::kNobody) return 0;
-    const int watched = who.kind == Who::kWatched ? engine::GetWatchedUserId() : 0;
-    for (const engine::Player &p : players)
-        switch (who.kind) {
-        case Who::kSteamId: if (p.steamId == who.value) return p.userId; break;
-        case Who::kNumber: if (p.userId == int(who.value)) return p.userId; break;
-        case Who::kKey: if (p.key == int(who.value)) return p.userId; break;
-        case Who::kWatched: if (p.userId == watched) return p.userId; break;
-        case Who::kNobody: break;
-        }
-    return -1;
+    const engine::Player *player = players::Find(players, who);
+    return player ? player->userId : -1;
 }
 
 void Describe(const killfeed::Seen &seen) {

@@ -72,6 +72,7 @@ The **Timeline** is the area at the bottom. It has one row for each video, calle
 
 ## Next
 
+- Use the same way of stacking for [one player in color](/guides/one-player-in-color).
 - Use **Distance** for fog or a blurred background: near is dark, and far is bright.
 - Move the name together with the camera. Many editing programs call this motion tracking.
 - Read about all kinds of layers and their files in [`afx_layer`](/commands/afx_layer).

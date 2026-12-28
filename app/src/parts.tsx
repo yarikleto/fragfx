@@ -1,6 +1,8 @@
 // Small controls that several places use.
 import { GlassButton } from '@ui/liquid-glass/glass-button'
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
+import { GlassCard } from '@ui/liquid-glass/glass-card'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { Hud, Sound } from './backend'
 
 /** A button that takes the place of its opposite, such as Stop after Render. The second half of a double click does nothing. */
@@ -125,6 +127,22 @@ export function Slider({ label, value, min, max, step, unit, live, control, onCh
   )
 }
 
+/** Keeps the keyboard inside, and gives the focus back when it closes. */
+export function Window({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const now = dialog.current!
+    now.showModal()
+    return () => now.close()
+  }, [])
+  return createPortal(
+    <dialog ref={dialog} className="window" aria-label={label} onCancel={(e) => { e.preventDefault(); onClose() }}>
+      <GlassCard tintAmount="tinted" className="editor rounded-[22px]">{children}</GlassCard>
+    </dialog>,
+    document.body,
+  )
+}
+
 const sizes = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]]
 
 export function PictureSize({ width, height, onChange }: { width: number; height: number; onChange: (size: { width: number; height: number }) => void }) {
@@ -156,6 +174,7 @@ const icons = {
   pause: <path d="M4.5 3.5v9M11.5 3.5v9" strokeWidth="2.6" />,
   previous: <path d="M12.5 3.5L6 8l6.5 4.5zM3.8 3.5v9" />,
   next: <path d="M3.5 3.5L10 8l-6.5 4.5zM12.2 3.5v9" />,
+  back: <path d="M10 3L5 8l5 5" />,
   undo: <path d="M5.5 3L2.5 6l3 3M2.5 6h7a3.7 3.7 0 010 7.4H6" />,
   search: <path d="M7 12A5 5 0 107 2a5 5 0 000 10zM10.6 10.6L14 14" />,
   close: <path d="M4 4l8 8M12 4l-8 8" />,

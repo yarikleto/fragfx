@@ -37,6 +37,7 @@ namespace engine {
 Demo GetDemo() { return g_demo; }
 MatchClock GetMatchClock() { return {74697, 128}; }
 uint64_t GetWatchedPlayer() { return 76561198000000001; }
+std::vector<Player> GetPlayers() { return {{76561198000000001, "a b", 3, 1, 5}, {0, "bot", 4, 2, 6}}; }
 bool Exec(const std::string &command) { return g_done += "exec " + command + ";", true; }
 } // namespace engine
 namespace hud {
@@ -58,6 +59,11 @@ namespace layering {
 const layers::List &Now() { return g_layers; }
 bool Set(const layers::List &list, std::string &) { return g_layers = list, true; }
 const std::string &Shown() { static std::string shown = "none"; return shown; }
+static bool g_waits = false;
+static Picked g_picked;
+bool WaitForClick(bool on, std::string &error) { return on && !g_demo.playing ? (error = "play a demo first.", false) : (g_waits = on, true); }
+bool WaitsForClick() { return g_waits; }
+const Picked &LastPicked() { return g_picked; }
 } // namespace layering
 namespace mute {
 const Choice &Now() { static Choice choice{{"radio", "music"}, {"weapons/awp"}}; return choice; }
@@ -89,6 +95,9 @@ bool Begin(const std::string &file, const Settings &s, bool, std::string &) {
     return g_idle = false, true;
 }
 void PlayDemoAtStart() {}
+static looks::Variables g_variables;
+const looks::Variables &VariablesNow() { return g_variables; }
+std::string SetVariables(const looks::Variables &variables) { return g_variables = variables, ""; }
 bool IsIdle() { return g_idle; }
 bool IsRecording() { return !g_idle; }
 double Seconds() { return 1.5; }
@@ -239,8 +248,17 @@ int main(int argc, char **argv) {
     own = Say(a, "28 @layers world|depth name=\"far away\" far=5000 as=exr|hud\n");
     Expect("sets and tells the layers", g_layers.size() == 3 && Has(own, "\"layers\":[{\"kind\":\"world\"},{\"kind\":\"depth\",\"name\":\"far away\",\"far\":\"5000\",\"as\":\"exr\"},{\"kind\":\"hud\"}],"
                                                                   "\"shownLayer\":\"none\",\"drawings\":4"));
+    own = Say(a, "28 @layers clean blur=on [part=map color=#000000] [player=watched opacity=0.5]\n");
+    Expect("sets and tells rules", Has(own, "\"blur\":\"on\",\"rules\":[{\"part\":\"map\",\"color\":\"#000000\"},{\"player\":\"watched\",\"opacity\":\"0.5\"}]}]"));
+    Expect("sets the layers again", Has(Say(a, "28 @layers world|depth|hud\n"), "\"kind\":\"hud\"") && g_layers.size() == 3);
     Expect("refuses wrong layers", Has(Say(a, "29 @layers world|smoke\n"), "\"answer\":29,\"problem\":\"unknown kind of layer 'smoke'") && g_layers.size() == 3);
     Expect("removes all layers", Has(Say(a, "29 @layers\n"), "\"layers\":[],\"shownLayer\":\"none\",\"drawings\":1") && g_layers.empty());
+    own = Say(a, "29 @variables r_drawdecals=0,fog_enable=1\n30 @variables sv_cheats=1\n");
+    Expect("sets and tells the variables of recordings", Has(own, "\"variables\":\"r_drawdecals=0,fog_enable=1\"") && Has(own, "\"answer\":30,\"problem\":\"'sv_cheats' is not"));
+    Expect("waits for a click", Has(Say(a, "31 @pick 1\n"), "\"picking\":true") && Has(Say(a, "32 @pick 0\n"), "\"picking\":false"));
+    layering::g_picked = {1, {{materials::Part::Players, "models/a", "Model textures", "Character", "a.mdl", 5}, {materials::Part::Map, "wall", "World textures", "LightmappedGeneric", "", 0}}};
+    Expect("tells what was picked, once", Has(Say(a, ""), "{\"picked\":[{\"part\":\"players\",\"material\":\"models/a\",\"group\":\"Model textures\",\"shader\":\"Character\",\"model\":\"a.mdl\","
+                                                          "\"player\":\"76561198000000001\",\"name\":\"a b\"},{\"part\":\"map\"") && !Has(Say(a, "", 100), "picked"));
     Expect("tells about the record key", control::RecordKey() && Has(Say(a, ""), "{\"key\":\"record\"}"));
 
     g_done.clear();

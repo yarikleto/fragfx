@@ -1,6 +1,8 @@
 #include "../drawing.h"
 #include "rebind.h"
+#include <algorithm>
 #include <cstring>
+#include <dlfcn.h>
 #include <mach-o/dyld.h>
 
 namespace {
@@ -101,6 +103,19 @@ void HoldHudClock(bool hold) {
     g_held = false;
     if (hold) g_heldSeconds = Seconds(), g_heldMicroseconds = Microseconds();
     g_held = hold;
+}
+
+bool ReplaceOpenGl(const char *name, void *replacement, void **original) {
+    constexpr size_t kFunctions = 0x608 / sizeof(void *);
+    static void *const library = dlopen("/System/Library/Frameworks/OpenGL.framework/OpenGL", RTLD_NOW), *const game = dlopen("libtogl.dylib", RTLD_NOLOAD | RTLD_NOW);
+    static const auto getTable = game ? reinterpret_cast<void **(*)(void *)>(dlsym(game, "GetOpenGLEntryPoints")) : nullptr;
+    void **table = getTable ? getTable(nullptr) : nullptr, *const wanted = library ? dlsym(library, name) : nullptr;
+    if (!table || !wanted) return false;
+    void **entry = std::find(table, table + kFunctions, wanted);
+    if (entry == table + kFunctions) return false;
+    *original = wanted;
+    *entry = replacement;
+    return true;
 }
 
 } // namespace platform

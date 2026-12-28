@@ -63,16 +63,19 @@ static passes::Frame FrameFor(const layers::List &list) {
     f.width = 8, f.height = 6, f.nearest = 7, f.farthest = 9000;
     static unsigned long long number = 0;
     f.number = ++number;
-    const layers::Plan &p = f.plan;
     const Bgra picture(8 * 6 * 4, 90);
     const std::vector<float> depth(8 * 6, 0.5f);
     const Both both{Bgra(picture.size(), 0), Bgra(picture.size(), 200)};
-    for (auto &[wanted, into] : {std::pair{p.usual, &f.usual}, {p.clean, &f.clean}, {p.withoutWeapon, &f.withoutWeapon}, {p.withoutWeaponHud, &f.withoutWeaponHud}, {p.world, &f.world}, {p.worldHud, &f.worldHud}})
-        if (wanted) *into = picture;
-    for (auto &[wanted, into] : {std::pair{p.depth, &f.depth}, {p.depthWithoutWeapon, &f.depthWithoutWeapon}, {p.worldDepth, &f.worldDepth}})
-        if (wanted) *into = depth;
-    if (p.players) f.figures = {both, both, both};
-    if (p.hud) f.hud = both;
+    for (const layers::Scene &s : f.plan.scenes) {
+        passes::Pictures p;
+        for (auto &[wanted, into] : {std::pair{s.usual, &p.usual}, {s.clean, &p.clean}, {s.withoutWeapon, &p.withoutWeapon}, {s.withoutWeaponHud, &p.withoutWeaponHud}, {s.world, &p.world}, {s.worldHud, &p.worldHud}})
+            if (wanted) *into = picture;
+        for (auto &[wanted, into] : {std::pair{s.depth, &p.depth}, {s.depthWithoutWeapon, &p.depthWithoutWeapon}, {s.worldDepth, &p.worldDepth}})
+            if (wanted) *into = depth;
+        if (s.players) p.figures = {both, both, both};
+        if (s.hud) p.hud = both;
+        f.scenes.push_back(p);
+    }
     return f;
 }
 
@@ -81,7 +84,9 @@ static void ChangedLayers() {
         Layers({"clean"}), Layers({"clean weapon=off"}), Layers({"clean hud=on"}), Layers({"clean hud=on weapon=off"}), Layers({"world"}), Layers({"world hud=on"}),
         Layers({"players"}), Layers({"players weapon=off"}), Layers({"players background=green"}), Layers({"hud"}), Layers({"hud background=black"}), Layers({"mask"}),
         Layers({"depth"}), Layers({"depth weapon=off"}), Layers({"world-depth"}), Layers({"players-depth"}), Layers({"players-depth weapon=off"}),
-        Layers({"mask", "clean"}), Layers({"clean", "world", "players", "hud", "mask", "depth"})};
+        Layers({"mask", "clean"}), Layers({"clean", "world", "players", "hud", "mask", "depth"}),
+        Layers({"clean [part=map look=hide]"}), Layers({"clean bloom=off"}), Layers({"players [player=watched] [part=players look=cover]"}), Layers({"players [part=map look=hide]"}),
+        Layers({"mask [part=map look=hide]", "players-depth [part=map look=hide]", "world-depth [part=map look=hide]"})};
     int fits = 0, lacks = 0;
     bool right = true;
     for (const layers::List &before : kLists)
@@ -96,7 +101,7 @@ static void ChangedLayers() {
             for (const layers::Layer &layer : after) right &= layerpictures::ForFile(layer, frame).size > 0;
         }
     Expect("a frame that fits has every picture: " + std::to_string(fits) + " fit, " + std::to_string(lacks) + " do not", right && fits > 40 && lacks > 200);
-    for (const auto &[before, after] : {std::pair{"mask", "players"}, {"players", "players weapon=off"}, {"depth", "players-depth"}, {"clean", "clean hud=on"}, {"world", "world-depth"}})
+    for (const auto &[before, after] : {std::pair{"mask", "players"}, {"players", "players weapon=off"}, {"depth", "players-depth"}, {"clean", "clean hud=on"}, {"world", "world-depth"}, {"clean", "clean bloom=off"}, {"clean [look=hide]", "clean [look=cover]"}})
         Expect(std::string("a frame for ") + before + " is not one for " + after, !FrameFor(Layers({before})).plan.Has(layers::MakePlan(Layers({after}))));
 }
 

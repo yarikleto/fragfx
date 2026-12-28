@@ -9,7 +9,7 @@ CORE     := src/core/console.cpp src/core/engine.cpp src/core/encoder.cpp src/co
             src/core/killfeed.cpp src/core/killrules.cpp src/core/mute.cpp src/core/text.cpp \
             src/core/pathfile.cpp src/core/pathedit.cpp \
             src/core/pathdraw.cpp src/core/overlay.cpp src/core/flight.cpp src/core/views.cpp \
-            $(foreach name,cutout framebuffer layering layerpictures layers materials passes take,src/core/$(name).cpp)
+            $(foreach name,blur cutout exposure framebuffer layering layerpictures layers looks materials owners painting passes players take variables,src/core/$(name).cpp)
 PLATFORM := src/platform/macos/main.cpp src/platform/macos/rebind.cpp src/platform/macos/window.cpp \
             src/platform/macos/class_table.cpp src/platform/macos/drawing.cpp \
             src/platform/unix/connection.cpp src/platform/unix/locked_file.cpp
@@ -23,7 +23,7 @@ all: build/fragfx build/libafx.dylib
 # Without it, the released programs name the folders of the Mac that built them.
 RELEASE_ENV := MACOSX_DEPLOYMENT_TARGET=11.0 RUSTFLAGS='--remap-path-prefix=$(CURDIR)=/fragfx --remap-path-prefix=$(HOME)=/home'
 
-build/fragfx: $(RUST) $(foreach name,campath killrules layers pathfile text,src/core/$(name).cpp src/core/$(name).h) src/core/rotation.h Makefile
+build/fragfx: $(RUST) $(foreach name,campath killrules layers looks materials pathfile text,src/core/$(name).cpp src/core/$(name).h) src/core/rotation.h Makefile
 	$(RELEASE_ENV) cargo build --release --locked --package fragfx $(RUST_TARGETS:%=--target %)
 	lipo -create $(RUST_TARGETS:%=build/cargo/%/release/fragfx) -output $@
 
@@ -58,7 +58,7 @@ build/camera_test: tests/camera_test.cpp $(CAMERA) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/camera_test.cpp $(CAMERA) -o $@
 
-CONTROL := $(foreach name,control campath flight killrules layers pathfile text,src/core/$(name).cpp) src/platform/unix/connection.cpp
+CONTROL := $(foreach name,control campath flight killrules layers looks materials pathfile text,src/core/$(name).cpp) src/platform/unix/connection.cpp
 build/control_test: tests/control_test.cpp $(CONTROL) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/control_test.cpp $(CONTROL) -o $@
@@ -71,27 +71,37 @@ build/class_table_test.dylib: tests/class_table_test.cpp src/platform/macos/clas
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/class_table_test.cpp src/platform/macos/class_table.cpp -o $@
 
-LAYERS := $(foreach name,layers materials text,src/core/$(name).cpp)
+LAYERS := $(foreach name,killrules layers looks materials text,src/core/$(name).cpp)
 build/layers_test: tests/layers_test.cpp $(LAYERS) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/layers_test.cpp $(LAYERS) -o $@
 
-CUTOUT := $(foreach name,cutout layerpictures layers text,src/core/$(name).cpp)
+LOOKS := $(foreach name,killrules looks materials text,src/core/$(name).cpp)
+build/looks_test: tests/looks_test.cpp $(LOOKS) $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/looks_test.cpp $(LOOKS) -o $@
+
+BLUR := $(foreach name,blur framebuffer killrules looks materials text,src/core/$(name).cpp)
+build/blur_test: tests/blur_test.cpp $(BLUR) $(HEADERS) Makefile
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) tests/blur_test.cpp $(BLUR) -framework OpenGL -o $@
+
+CUTOUT := $(foreach name,cutout killrules layerpictures layers looks materials text,src/core/$(name).cpp)
 build/cutout_test: tests/cutout_test.cpp $(CUTOUT) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/cutout_test.cpp $(CUTOUT) -o $@
 
-TAKE := $(foreach name,cutout encoder layerpictures layers note take text,src/core/$(name).cpp) src/platform/unix/locked_file.cpp
+TAKE := $(foreach name,cutout encoder killrules layerpictures layers looks materials note take text,src/core/$(name).cpp) src/platform/unix/locked_file.cpp
 build/take_test: tests/take_test.cpp $(TAKE) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/take_test.cpp $(TAKE) -o $@
 
-DRAWING := $(foreach name,cutout framebuffer layers materials passes text,src/core/$(name).cpp) $(foreach name,class_table drawing rebind,src/platform/macos/$(name).cpp)
+DRAWING := $(foreach name,blur cutout exposure framebuffer killrules layers looks materials owners painting passes players text variables,src/core/$(name).cpp) $(foreach name,class_table drawing rebind,src/platform/macos/$(name).cpp)
 build/drawing_test: tests/drawing_test.cpp $(DRAWING) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/drawing_test.cpp $(DRAWING) -framework OpenGL -o $@
 
-CLEAN := src/core/killfeed.cpp src/core/killrules.cpp src/core/mute.cpp src/core/text.cpp
+CLEAN := $(foreach name,killfeed killrules mute players text,src/core/$(name).cpp)
 build/clean_test: tests/clean_test.cpp $(CLEAN) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) tests/clean_test.cpp $(CLEAN) -o $@
@@ -104,13 +114,14 @@ build/fake_game: tests/fake_game.c Makefile
 PACKAGE := build/package/fragfx
 
 # Tests that need neither the game nor a window. All tests can run at the same time: make -j test
-CHECKS := check-core check-soundtrack check-campath check-flight check-camera check-control check-class-table check-clean check-layers check-cutout check-take check-note check-render check-encoder check-launcher
+CHECKS := check-core check-soundtrack check-campath check-flight check-camera check-control check-class-table check-clean check-layers check-looks check-blur check-cutout check-take check-note check-render check-encoder check-launcher
 check: $(CHECKS)
 
 check-core:
 	cargo test --quiet --locked --package fragfx-core
 # The app only compiles with the files that go into it.
 check-app: $(PACKAGE)/THIRD-PARTY-LICENSES.txt
+	node --test tests/rules_test.ts
 	cd app && npm run build
 	cargo test --quiet --locked --package fragfx-app
 check-soundtrack: build/soundtrack_test
@@ -129,6 +140,10 @@ check-clean: build/clean_test
 	./build/clean_test
 check-layers: build/layers_test
 	./build/layers_test
+check-looks: build/looks_test
+	./build/looks_test
+check-blur: build/blur_test
+	./build/blur_test
 check-cutout: build/cutout_test
 	./build/cutout_test
 check-take: build/take_test

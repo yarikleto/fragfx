@@ -18,7 +18,7 @@ static int g_watched = 4;
 
 static constexpr uint64_t kA = 76561198000000001, kB = 76561198000000002;
 namespace engine {
-std::vector<Player> GetPlayers() { return {{kA, "a", 3, 1}, {kB, "b", 4, 6}, {0, "bot", 5, 0}}; }
+std::vector<Player> GetPlayers() { return {{kA, "a", 3, 1, 1}, {kB, "b", 4, 6, 2}, {0, "bot", 5, 0, 3}}; }
 int GetWatchedUserId() { return g_watched; }
 Demo GetDemo() { return g_demo; }
 bool HookKills(const KillFeed &feed) { return g_feed = feed, g_supported; }

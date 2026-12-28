@@ -17,5 +17,7 @@ struct DrawingWatcher {
 bool WatchDrawing(const DrawingWatcher &watcher);
 void Fill(uint32_t color); // the picture that is drawn into
 void HoldHudClock(bool hold);
+// Changes the game's own table of OpenGL functions. False if it has no such function.
+bool ReplaceOpenGl(const char *name, void *replacement, void **original);
 
 } // namespace platform

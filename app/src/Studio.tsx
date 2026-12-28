@@ -1,6 +1,6 @@
 import { GlassButton } from '@ui/liquid-glass/glass-button'
 import { GlassCard } from '@ui/liquid-glass/glass-card'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { backend, type Match, type State } from './backend'
 import { Camera, select } from './Camera'
 import { KillFeed, Sounds } from './KillFeed'
@@ -8,6 +8,7 @@ import { Layers, layersText, type Layer } from './Layers'
 import { Check, Choice, HudChoice, Icon, SwapButton } from './parts'
 import { newStep, noPath, studio, studioDialogs, studioLatest, studioNow, studioWindow, useStudio, type Point, type StudioState } from './studio-state'
 import { clock, playerOf, roundAt, Timeline, useView } from './Timeline'
+import { Variables } from './Variables'
 
 export function Studio({ state, match, start, active }: { state: State; match: Match; /** Where to begin. */ start: number; active: boolean }) {
   const { pin } = state.settings.studio
@@ -99,13 +100,13 @@ function Desk({ state, match, active }: { state: State; match: Match; active: bo
     if (!active) return
     const onKey = (e: KeyboardEvent) => {
       const at = e.target as HTMLElement
-      if (at.matches('input:not([type=range], [type=radio], [type=checkbox]), select') || document.querySelector('[role=dialog]')) return
+      if (at.matches('input:not([type=range], [type=radio], [type=checkbox]), select') || document.querySelector('[role=dialog], dialog[open]')) return
       if (e.metaKey && e.key === 'z' && !e.shiftKey) {
         e.preventDefault()
         return studio({ do: 'undo' })
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.key === ' ' && at.matches('button, input')) return
+      if (e.key === ' ' && at.matches('button, input, summary')) return
       if (e.key.startsWith('Arrow') && at.matches('input')) return
       const small = Math.max(1, Math.round(tickrate / 10))
       const actions: Record<string, () => void> = {
@@ -233,26 +234,40 @@ function ClipRow({ match, points, range, shows, onShows, state, told, onTold }: 
 
 const noLayers: Layer[] = []
 
-function StudioLayers() {
+function StudioLayers({ match }: { match: Match }) {
+  const watched = playerOf(match, useStudio((s) => s.game.watched))
+  const free = !['off', ''].includes(useStudio((s) => s.game.camera) ?? '')
+  const isPicking = useStudio((s) => s.game.picking) ?? false
+  const picked = useStudio((s) => s.picked)
+  const [picksIn, setPicksIn] = useState('')
+  const seen = useRef(picked)
+  useEffect(() => {
+    if (picked && picked !== seen.current) studio({ do: 'comeBack' })
+    seen.current = picked
+  }, [picked])
+  const pick = (layer: string, on: boolean) => { setPicksIn(layer); studio({ do: 'pick', layer, on }) }
   const layers = useStudio((s) => s.game.layers) ?? noLayers
   const shown = useStudio((s) => s.game.shownLayer)
   const drawings = useStudio((s) => s.game.drawings) ?? 1
   return (
     <details className="more" data-control="layers">
       <summary>Layers{layers.length > 0 && ` (${layers.length})`}</summary>
-      <Layers layers={layers} drawings={drawings} shown={shown} onChange={(layers) => studioLatest('layers', { do: 'setLayers', layers })} onShow={(name) => studio({ do: 'showLayer', name })} />
+      <Layers layers={layers} drawings={drawings} shown={shown} free={free} onChange={(layers) => studioLatest('layers', { do: 'setLayers', layers })} onShow={(name) => studio({ do: 'showLayer', name })}
+        players={match.players} watched={watched} picking={isPicking ? { layer: picksIn, on: true } : picked ? { ...picked, on: false } : undefined} onPick={pick} />
     </details>
   )
 }
 
 function Look({ match }: { match: Match }) {
   const hud = useStudio((s) => s.game.hud) || 'full'
+  const variables = useStudio((s) => s.game.variables) || 'none'
   return (
     <>
       <div data-control="hud"><HudChoice value={hud} onChange={(choice) => studio({ do: 'hud', choice })} /></div>
-      <StudioLayers />
+      <StudioLayers match={match} />
       <KillFeed match={match} disabled={hud === 'none'} />
       <Sounds />
+      <Variables control="record-variables" value={variables} note="Numbers of the game while you record. Afterwards they are as before." onChange={(variables) => studio({ do: 'setVariables', variables })} />
     </>
   )
 }

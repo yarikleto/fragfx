@@ -1,5 +1,6 @@
 #include "layerpictures.h"
 #include <cstring>
+#include <utility>
 
 namespace layerpictures {
 namespace {
@@ -9,36 +10,48 @@ using layers::Layer;
 
 // Layers of the same frame share what takes long to work out.
 struct Shared {
+    struct Scene {
+        bool has[2] = {}, hasCut[2] = {};
+        cutout::Shades coverage[2];
+        cutout::Straight cut[2];
+    };
     unsigned long long frame = 0;
-    bool has[2] = {}, hasCut[2] = {};
-    cutout::Shades coverage[2];
-    cutout::Straight cut[2];
+    std::vector<Scene> scenes;
 
-    void Begin(const passes::Frame &f) {
-        if (frame == f.number) return;
-        frame = f.number;
-        for (bool *known : {&has[0], &has[1], &hasCut[0], &hasCut[1]}) *known = false;
+    Scene &Of(const Layer &layer, const passes::Frame &f) {
+        if (std::exchange(frame, f.number) != f.number || scenes.size() < f.scenes.size()) {
+            scenes.resize(f.scenes.size());
+            for (Scene &scene : scenes)
+                for (bool *known : {&scene.has[0], &scene.has[1], &scene.hasCut[0], &scene.hasCut[1]}) *known = false;
+        }
+        return scenes[size_t(&f.Of(layer.look) - f.scenes.data())];
     }
-    const cutout::Shades &Coverage(const passes::Frame &f, bool weapon) {
-        Begin(f);
-        if (!has[weapon]) coverage[weapon] = cutout::Coverage(f.figures, weapon), has[weapon] = true;
-        return coverage[weapon];
+    const cutout::Shades &Coverage(const Layer &layer, const passes::Frame &f) {
+        Scene &scene = Of(layer, f);
+        cutout::Shades &coverage = scene.coverage[layer.weapon];
+        if (!std::exchange(scene.has[layer.weapon], true)) coverage = cutout::Coverage(f.Of(layer.look).figures, layer.weapon);
+        return coverage;
     }
-    const cutout::Straight &Cut(const passes::Frame &f, bool weapon) {
-        const cutout::Shades &covers = Coverage(f, weapon);
-        if (!hasCut[weapon]) cut[weapon] = cutout::CutPlayers(covers, weapon ? f.clean : f.withoutWeapon, f.world), hasCut[weapon] = true;
-        return cut[weapon];
+    const cutout::Straight &Cut(const Layer &layer, const passes::Frame &f) {
+        const cutout::Shades &covers = Coverage(layer, f);
+        Scene &scene = Of(layer, f);
+        cutout::Straight &cut = scene.cut[layer.weapon];
+        const passes::Pictures &own = f.Of(layer.look);
+        if (!std::exchange(scene.hasCut[layer.weapon], true))
+            cut = cutout::CutPlayers(covers, layer.weapon ? own.clean : own.withoutWeapon, f.Of(layers::WorldLookOf(layer)).world);
+        return cut;
     }
 } g_shared;
 
 cutout::Straight Transparent(const Layer &layer, const passes::Frame &f) {
-    return layer.kind == Kind::Hud ? cutout::CutHud(f.hud) : g_shared.Cut(f, layer.weapon);
+    return layer.kind == Kind::Hud ? cutout::CutHud(f.Of(layer.look).hud) : g_shared.Cut(layer, f);
 }
 
 cutout::Distances DistancesOf(const Layer &layer, const passes::Frame &f) {
-    const auto &depth = layer.kind == Kind::WorldDepth ? f.worldDepth : layer.weapon ? f.depth : f.depthWithoutWeapon;
+    const passes::Pictures &p = f.Of(layer.look);
+    const auto &depth = layer.kind == Kind::WorldDepth ? p.worldDepth : layer.weapon ? p.depth : p.depthWithoutWeapon;
     cutout::Distances distances = cutout::ToDistances(depth, f.nearest, f.farthest);
-    if (layer.kind == Kind::PlayersDepth) cutout::KeepPlayers(distances, f.figures, layer.weapon, f.farthest);
+    if (layer.kind == Kind::PlayersDepth) cutout::KeepPlayers(distances, p.figures, layer.weapon, f.farthest);
     return distances;
 }
 
@@ -50,13 +63,14 @@ cutout::Bgra Gray(const cutout::Shades &shades) {
 
 // Without transparency.
 cutout::Bgra Opaque(const Layer &layer, const passes::Frame &f) {
+    const passes::Pictures &p = f.Of(layer.look);
     switch (layer.kind) {
-    case Kind::Clean: return layer.weapon ? layer.hud ? f.usual : f.clean : layer.hud ? f.withoutWeaponHud : f.withoutWeapon;
-    case Kind::World: return layer.hud ? f.worldHud : f.world;
-    case Kind::Mask: return Gray(g_shared.Coverage(f, layer.weapon));
+    case Kind::Clean: return layer.weapon ? layer.hud ? p.usual : p.clean : layer.hud ? p.withoutWeaponHud : p.withoutWeapon;
+    case Kind::World: return layer.hud ? p.worldHud : p.world;
+    case Kind::Mask: return Gray(g_shared.Coverage(layer, f));
     case Kind::Hud:
-        if (layer.background == layers::Background::Black) return f.hud.black;
-        if (layer.background == layers::Background::White) return f.hud.white;
+        if (layer.background == layers::Background::Black) return p.hud.black;
+        if (layer.background == layers::Background::White) return p.hud.white;
         [[fallthrough]];
     case Kind::Players: return cutout::PutOver(Transparent(layer, f), layer.background);
     default: return Gray(cutout::ToShades(DistancesOf(layer, f), layer));

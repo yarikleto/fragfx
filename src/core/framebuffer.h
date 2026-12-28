@@ -8,6 +8,18 @@ namespace framebuffer {
 
 GLuint Current(); // that the game draws into
 
+// While it exists, pictures can be copied. Then the game goes on as if nothing had been changed.
+class KeepState {
+public:
+    KeepState();
+    ~KeepState();
+    KeepState(const KeepState &) = delete;
+
+private:
+    GLuint draw_, read_, picture_, pack_, unpack_;
+    bool srgb_;
+};
+
 // The game's own picture has its top row first. What is read here has the bottom row first, as in a window.
 class Copy {
 public:
@@ -27,6 +39,8 @@ private:
 };
 
 void Fill(GLuint framebuffer, bool white);
+// A frame around the window, and a cross in its middle if a click counts there.
+void ShowPicking(int width, int height, bool middle);
 // Shows a picture with the bottom row first. Framebuffer 0 is the window, all others have the top row first.
 void Show(const std::vector<uint8_t> &bgra, int width, int height, GLuint into, int intoWidth, int intoHeight);
 

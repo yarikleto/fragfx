@@ -7,6 +7,12 @@ usage:
     text: "Start recording to a file"
   - args: "stop"
     text: "Stop and finish the video"
+  - args: "set <variable> <value>|default"
+    text: "Give a variable of the game another value while you record"
+  - args: "set default"
+    text: "Record with the values of the game again"
+  - args: "set"
+    text: "Show these variables with their values"
 ---
 
 # afx_record
@@ -48,6 +54,26 @@ With `slow` at 5, two seconds of the game become ten seconds of video. It works 
 ## Layers
 
 If you have added [layers](/commands/afx_layer) such as `players` or `world`, `afx_record` saves each of them in a file of its own next to the video.
+
+## Values of the game
+
+The game has many numbers that change its picture. They are called variables. `afx_record set` changes one only while you record, and the game gets its own value back at the end, also after an error:
+
+```
+afx_record set mat_postprocess_enable 0
+afx_record start clip.mp4
+afx_record stop
+```
+
+| Example | What it does |
+| --- | --- |
+| `mat_postprocess_enable 0` | No glow, no dark corners and no other color changes at the end |
+| `mat_force_tonemap_scale 1` | Always the same brightness, instead of getting used to light and shadow |
+| `r_drawdecals 0` | No bullet holes, blood and graffiti |
+
+The value is for all recordings until you type `afx_record set mat_postprocess_enable default` or close the game. `afx_record set default` removes all of them.
+
+Up to 16 variables are possible, with numbers as values and names that begin with `mat_`, `r_`, `fog_`, `cl_` or `glow_`. For a single layer, use [`variables` of `afx_layer`](/commands/afx_layer#picture-settings). In job files, use [`game_settings`](/guides/render-jobs).
 
 ## Stop recording
 

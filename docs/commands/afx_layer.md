@@ -15,6 +15,18 @@ usage:
     text: "Show a layer in the game's window, all of them beside each other, or the usual picture"
   - args: "set <name> <setting> <value>"
     text: "Change a setting of a layer"
+  - args: "rule add <name> <option>=<value> ..."
+    text: "Choose how a layer draws something: hide it, color it, or show only one player"
+  - args: "rule edit <name> <number> <option>=<value> ..."
+    text: "Change a rule"
+  - args: "rule move <name> <number> <number>"
+    text: "Move a rule to another place in the list. The first rule that fits counts"
+  - args: "rule remove <name> <number>"
+    text: "Remove a rule"
+  - args: "rule list|clear <name>"
+    text: "Show all rules of a layer, or remove them"
+  - args: "pick [<x> <y>]"
+    text: "Name what is in the middle of the picture, or at another place"
 ---
 
 # afx_layer
@@ -88,7 +100,147 @@ afx_layer add depth everything
 | `curve` | `linear`, `log`, `inverse`. The last two show more differences near the camera | depth | `linear` |
 | `as` | `video`, or `exr` for [exact distances](#exact-distances) | depth | `video` |
 
+The kinds `clean` and `world` have [more settings for the picture](#picture-settings).
+
 `afx_layer list` shows the settings of every layer. If you type a wrong one, the console tells you which ones are possible.
+
+## Rules
+
+With rules you choose what a layer shows and in which color. This makes a layer with a black map, where only players and effects are left:
+
+```
+afx_layer add clean dark
+afx_layer rule add dark part=map color=#000000
+afx_layer rule add dark part=props color=#000000
+afx_layer rule add dark part=sky color=#000000
+afx_layer show dark
+```
+
+A rule says first **what it is for**, then **how that is drawn**. A rule that is for nothing in particular is for everything. If several rules fit the same thing, only the first one counts, so put exceptions at the top: `afx_layer rule move dark 3 1` makes the third rule the first.
+
+The usual video never changes. Rules are only for their layer.
+
+### What a rule is for
+
+| Option | Meaning |
+| --- | --- |
+| `part` | A part of the picture, see [the list below](#parts) |
+| `player` | One player with weapon and gloves: a SteamID64, `#5` for the number in the match, `key:4` for the key that shows this player, or `watched` for the player whose view you see. `afx_killfeed players` lists the numbers |
+| `team` | `t` for terrorists, `ct` for counter-terrorists |
+| `material`, `model`, `group`, `shader` | Names that the game uses. `*` stands for any text, as in `material=*metal*`. [`afx_layer pick`](#find-out-what-something-is-called) tells you these names |
+
+If a rule has several of them, all must be true: `part=outlines team=t` is for the outlines of terrorists.
+
+### How it is drawn
+
+| Option | Meaning |
+| --- | --- |
+| `look=show` | As usual. Good for exceptions |
+| `look=hide` | Not drawn. You see what is behind it |
+| `look=cover` | Not drawn, but it still covers what is behind it. In `players` this leaves a gap |
+| `color=#ff8000` | One flat color, without light and shadow. The six characters are the usual color code of editing programs |
+| `tint=#ff8000` | The usual look, colored |
+| `opacity=0.5` | Half transparent, from 0 to 1. A solid thing shows what the game has drawn before it: a player shows the wall behind, a wall mostly shows the sky |
+| `swap=<material>` | Drawn with another material of the game. Ropes, sprites and particles stay as they are |
+
+`color` and `tint` cannot be in the same rule. In `mask` and depth layers, a rule can only show, hide or cover. A `hud` layer has no rules.
+
+::: tip The color is not exactly mine
+The game makes bright parts glow and changes all colors a little, for example at the start of a round. For the exact color, for keying in your editing program, type `afx_layer set dark bloom off`. Colors in a layer of the kind `players` are always exact.
+:::
+
+### One player alone
+
+```
+afx_layer add players one
+afx_layer rule add one player=watched look=show
+afx_layer rule add one part=figures look=cover
+```
+
+The first rule keeps the player whose view you see. The second one covers everybody else. Put `ace one.mov` over the usual video, and it fits exactly, also where another player stands in front.
+
+For somebody else, use the number from `afx_killfeed players`, for example `player=#5`. [One player in color](/guides/one-player-in-color) shows every step in the app.
+
+### Outlines in the colors of the teams
+
+```
+afx_layer add clean
+afx_layer rule add clean part=outlines team=t color=#ff8000
+afx_layer rule add clean part=outlines team=ct color=#3080ff
+```
+
+### Change rules
+
+`afx_layer rule list one` shows the rules with their numbers. `afx_layer rule edit one 1 tint=#ff8000` changes only what you type. A minus takes something out of a rule: `afx_layer rule edit one 1 -tint`.
+
+A layer can have up to 32 rules.
+
+### Parts
+
+| `part=` | What it is |
+| --- | --- |
+| `map` | Walls, floors and everything built into the map |
+| `props` | Things that stand in the map and never move, such as cars and barrels |
+| `sky` | The sky |
+| `ropes` | Ropes and cables |
+| `decals` | Marks on surfaces, such as bullet holes, blood and graffiti |
+| `figures` | Players with their outlines and everything they carry |
+| `players` | Only the bodies of players, with arms and gloves |
+| `weapons` | Weapons |
+| `stickers`, `stattrak` | Stickers and the kill counter on weapons |
+| `shells`, `shell-smoke` | Shells that fly out of weapons, and their smoke |
+| `outlines` | Bright outlines that show players through walls, and the lines behind thrown grenades. The lines belong to no player and no team |
+| `models` | Other models that can move, such as doors and chickens |
+| `particles` | Smoke, fire, explosions, sparks |
+| `sprites` | The glow of lamps |
+| `overlays` | Effects over the whole picture, and the ones the game calls effects, such as tracers |
+| `screens` | Pictures and texts on screens in the map |
+| `depth-only` | Things that you do not see, but that cover others |
+| `missing` | Things whose material the game cannot find |
+| `other` | Everything else |
+
+### Find out what something is called
+
+Pause the demo, and move the view until the thing is in the middle of the picture. Type `afx_layer pick`. The console lists everything at this point, from front to back:
+
+```
+From front to back:
+  part=particles material=particle/vistasmokev1/vistasmokev1_smokegrenade group="Other textures" shader=Spritecard
+  part=map material=decals/plaster011a group="World textures" shader=LightmappedGeneric
+```
+
+Copy what you need into a rule, for example `material=decals/plaster011a`. For another place, add how far it is from the left and from the top in percent: `afx_layer pick 25 60`.
+
+If the window shows a layer, `pick` looks at this layer. Things that a rule hides are not in the list.
+
+## Picture settings
+
+These settings are for layers of the kinds `clean` and `world`:
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `bloom` | `on`, `off`: the glow of bright parts, and the last changes of all colors | `on` |
+| `blur` | `on`, `off`: blurs what is near or far, like a camera lens | `off` |
+| `sharp-from`, `sharp-to` | Between these distances the picture is sharp, in units of the game. A player is 72 units tall | `0`, `500` |
+| `blurred-until`, `blurred-from` | Nearer than the first and farther than the second distance, the blur is strongest | `0`, `2000` |
+| `blur-size` | How strong the blur is, from 0 to 10 | `5` |
+| `smoke-veil` | How gray the picture is while the camera is inside smoke, from 0 (not at all) to 1 (as usual). The clouds themselves are `part=particles` | `1` |
+| `hidden-parts` | `on`, `off`: also draws parts of the map that the game leaves out, because the player cannot see them. Useful when a rule hides walls | `off` |
+| `variables` | Values of the game only for this layer, such as `mat_postprocess_enable=0,r_drawdecals=0`, or `none` | `none` |
+
+A sharp player in front of a blurred street:
+
+```
+afx_layer add clean film
+afx_layer set film blur on
+afx_layer set film sharp-to 300
+afx_layer set film blurred-from 1200
+afx_layer show film
+```
+
+Smoke is blurred like the things behind it.
+
+`variables` takes up to 16 numbers, whose names begin with `mat_`, `r_`, `fog_`, `cl_` or `glow_`. The game has its own values again for all other pictures. To change a value for all pictures of a recording, use [`afx_record set`](/commands/afx_record#values-of-the-game).
 
 ## Files
 
@@ -127,6 +279,17 @@ The game draws each picture again for some layers. `afx_layer list` tells how ma
 | `players` | 3, and then `world` and `mask` cost nothing more |
 | `hud` | 2 |
 
+A layer with rules or picture settings that differ from the others is drawn on its own:
+
+| Layer with its own look | Extra drawings |
+| --- | --- |
+| `clean`, `depth` | 1 for both together |
+| `world`, `world-depth` | 1 for both together |
+| `mask`, `players-depth` | 2 for both together |
+| `players` | 4 |
+
+Layers with exactly the same rules and settings share their drawings. The first time that a rule colors something, the picture can stop for a moment. Recordings miss nothing.
+
 So a recording with layers takes longer. In our tests with 1280 x 720, `world` and `players` together took about three times as long as the usual video alone, and all eight kinds about ten times. The finished videos play smoothly all the same, and layers with `record off` cost nothing.
 
 These are the sizes for one second of video with 1280 x 720 and 60 fps. With 1920 x 1080, expect a bit more than twice as much.
@@ -142,7 +305,7 @@ These are the sizes for one second of video with 1280 x 720 and 60 fps. With 192
 
 ## Good to know
 
-- Layers work only while a demo plays.
+- Layers, rules and everything else on this page work only while a demo plays.
 - The usual video always has the usual picture, also while the window shows a layer.
 - Colors in half transparent parts of the HUD can look a little different from the game when the layer is over another picture. Editing programs mix them in another way.
 - If a layer cannot be written, the recording ends and the console says why. The other files keep what was recorded until then.

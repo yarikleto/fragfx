@@ -1,7 +1,7 @@
 //! Takes the version from Makefile, and compiles the rules for camera paths, kills and layers that the game library also uses.
 use std::fs;
 
-const SHARED: [&str; 5] = ["campath", "killrules", "layers", "pathfile", "text"];
+const SHARED: [&str; 7] = ["campath", "killrules", "layers", "looks", "materials", "pathfile", "text"];
 
 fn main() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");

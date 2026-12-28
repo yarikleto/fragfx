@@ -19,7 +19,8 @@ bool ExecNow(const std::string &command);
 bool HookQuit(void (*onQuit)());
 bool GetCvar(const char *name, std::string &value);  // reads a console variable
 // Changes the value the game works with but not the text it saves, so the user's settings stay as they are.
-bool OverrideCvar(const char *name, int value);
+bool OverrideCvar(const char *name, double value);
+bool GetCvarNumber(const char *name, double &value); // that the game works with
 
 struct Demo {
     bool playing = false, inGame = false, paused = false;
@@ -46,8 +47,10 @@ struct Player {
     std::string name;
     int userId; // what events of the game call the player
     int key;    // the number key that shows this player's view, or -1
+    int place;  // in the match, from 1
 };
 std::vector<Player> GetPlayers(); // without GOTV
+void *GetEntity(int place); // a thing in the match, or nullptr
 int GetWatchedUserId();           // the player whose view is shown, or 0
 uint64_t GetWatchedPlayer();      // SteamID64 of the player whose view is shown, or 0
 
